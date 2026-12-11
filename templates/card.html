@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#18181a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/manifest.json">
+    <title>بطاقة الولاء | نفائسُ الدَّار</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        :root {
+            --bg: #121214;
+            --card: #1d1d20;
+            --gold: #d4af37;
+            --gold-soft: #c5a059;
+            --text: #f5f2eb;
+            --muted: #a8a090;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Cairo', sans-serif;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            padding: 16px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .vip-card {
+            background: linear-gradient(145deg, #252529 0%, #161618 100%);
+            border: 1.5px solid var(--gold);
+            border-radius: 20px;
+            padding: 22px 20px;
+            text-align: center;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 0 0 4px #18181a, inset 0 0 0 5px rgba(212, 175, 55, 0.3);
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .brand-mini {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-mini img {
+            width: 46px;
+            height: 46px;
+            object-fit: cover;
+            border-radius: 10px;
+            border: 1px solid var(--gold-soft);
+        }
+
+        .tier-pill {
+            background: linear-gradient(135deg, #e0c168, #b58c32);
+            color: #141416;
+            padding: 4px 14px;
+            border-radius: 999px;
+            font-weight: 800;
+            font-size: 0.8rem;
+        }
+
+        .member-name {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin: 8px 0 4px;
+            color: #fff;
+        }
+
+        .tier-progress {
+            font-size: 0.82rem;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+
+        .tier-progress strong {
+            color: var(--gold-soft);
+        }
+
+        .progress-track {
+            width: 100%;
+            max-width: 280px;
+            height: 9px;
+            background: rgba(255, 255, 255, 0.09);
+            border: 1px solid rgba(212, 175, 55, 0.25);
+            border-radius: 999px;
+            overflow: hidden;
+            margin: 6px auto 12px;
+        }
+
+        .progress-fill {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #b58c32, #e0c168);
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+
+        .points-box {
+            margin: 8px 0 14px;
+        }
+
+        .points-num {
+            font-size: 2.8rem;
+            font-weight: 800;
+            color: var(--gold);
+            line-height: 1.1;
+        }
+
+        .points-label {
+            font-size: 0.9rem;
+            color: var(--muted);
+        }
+
+        .qr-frame {
+            background: #fff;
+            padding: 12px;
+            border-radius: 14px;
+            border: 2px solid var(--gold);
+            display: inline-block;
+            margin: 4px 0 10px;
+        }
+
+        .scan-hint {
+            font-size: 0.84rem;
+            color: var(--muted);
+        }
+
+        .section {
+            background: var(--card);
+            border: 1px solid rgba(212, 175, 55, 0.25);
+            border-radius: 16px;
+            padding: 16px 18px;
+            margin-top: 14px;
+        }
+
+        .section h3 {
+            margin: 0 0 10px;
+            font-size: 1rem;
+            color: var(--gold);
+            border-bottom: 1px solid rgba(212, 175, 55, 0.18);
+            padding-bottom: 8px;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 9px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            font-size: 0.92rem;
+        }
+
+        .row:last-child {
+            border-bottom: none;
+        }
+
+        .pts-tag {
+            color: var(--gold);
+            font-weight: 700;
+        }
+
+        .plus {
+            color: #4ade80;
+            font-weight: 700;
+            direction: ltr;
+        }
+
+        .minus {
+            color: #f87171;
+            font-weight: 700;
+            direction: ltr;
+        }
+
+        .switch-link {
+            display: block;
+            text-align: center;
+            margin-top: 14px;
+            color: var(--muted);
+            font-size: 0.82rem;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="vip-card">
+            <div class="top-bar">
+                <div class="brand-mini">
+                    <img src="/static/logo.jpg" alt="نفائسُ الدَّار">
+                    <div style="text-align:right;">
+                        <div style="font-weight:800; color:var(--gold); font-size:0.95rem;">نفائسُ الدَّار</div>
+                        <div style="font-size:0.72rem; color:var(--muted);">تفاصيل ... تصنع الفارق</div>
+                    </div>
+                </div>
+                <span class="tier-pill">{{ tier_ar }}</span>
+            </div>
+
+            <div class="member-name">{{ customer.full_name }}</div>
+
+            {% if next_tier_info.next_tier %}
+            <div class="tier-progress">
+                متبقي <strong>{{ next_tier_info.remaining_lyd }} د.ل</strong> للوصول إلى فئة <strong>{{
+                    next_tier_info.next_tier }}</strong> ({{ next_tier_info.progress_pct }}%)
+            </div>
+            {% else %}
+            <div class="tier-progress">
+                أنت في أعلى فئة عضوية: <strong>عضو ذهبي</strong>
+            </div>
+            {% endif %}
+
+            <div class="progress-track">
+                <div id="tierProgressFill" class="progress-fill"
+                    data-progress="{{ next_tier_info.progress_pct | default(0, true) }}"></div>
+            </div>
+
+            <div class="points-box">
+                <div class="points-num">{{ customer.points_balance }}</div>
+                <div class="points-label">نقطة متاحة للاستبدال</div>
+            </div>
+
+            <div class="qr-frame">
+                <div id="qrcode"></div>
+            </div>
+            <div class="scan-hint">أبرز هذا الرمز أو اذكر رقم هاتفك للكاشير عند الدفع</div>
+        </div>
+
+        <div class="section">
+            <h3>المكافآت المتاحة</h3>
+            {% for r in rewards %}
+            <div class="row">
+                <span>{{ r.title }}</span>
+                <span class="pts-tag">{{ r.points }} نقطة</span>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div class="section">
+            <h3>سجل النقاط</h3>
+            {% for tx in history %}
+            <div class="row">
+                <div>
+                    <div>{{ tx.note }}</div>
+                    <small style="color:var(--muted);">{{ tx.created_at }}</small>
+                </div>
+                <span class="{{ 'plus' if tx.points_changed > 0 else 'minus' }}">
+                    {{ '+' if tx.points_changed > 0 else '' }}{{ tx.points_changed }} pts
+                </span>
+            </div>
+            {% else %}
+            <div style="color:var(--muted); font-size:0.88rem;">لا توجد حركات حتى الآن.</div>
+            {% endfor %}
+        </div>
+
+        <a href="/login" class="switch-link">الدخول برقم هاتف آخر</a>
+    </div>
+
+    <script>
+        new QRCode(document.getElementById("qrcode"), {
+            text: window.location.href,
+            width: 165,
+            height: 165,
+            colorDark: "#161618",
+            colorLight: "#ffffff"
+        });
+
+        (function renderTierProgress() {
+            const fillEl = document.getElementById("tierProgressFill");
+            if (!fillEl) return;
+            const raw = parseFloat(fillEl.dataset.progress);
+            const pct = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+            requestAnimationFrame(() => {
+                fillEl.style.width = pct + "%";
+            });
+        })();
+    </script>
+</body>
+
+</html>

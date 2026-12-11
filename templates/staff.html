@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#18181a">
+    <title>نقطة الكاشير | نفائسُ الدَّار</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        :root {
+            --bg: #121214;
+            --card: #1d1d20;
+            --gold: #d4af37;
+            --text: #f5f2eb;
+            --muted: #a8a090;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Cairo', sans-serif;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            padding: 16px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .box {
+            width: 100%;
+            max-width: 480px;
+            background: var(--card);
+            border: 1.5px solid rgba(212, 175, 55, 0.45);
+            border-radius: 18px;
+            padding: 20px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        input,
+        select,
+        button {
+            width: 100%;
+            padding: 12px;
+            margin: 6px 0 12px;
+            border-radius: 10px;
+            font-size: 1rem;
+        }
+
+        input,
+        select {
+            background: #141416;
+            border: 1px solid rgba(212, 175, 55, 0.35);
+            color: #fff;
+        }
+
+        button {
+            background: linear-gradient(135deg, #dfbe63, #b58c32);
+            color: #141416;
+            border: none;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        button.green {
+            background: #16a34a;
+            color: #fff;
+        }
+
+        button.amber {
+            background: #d97706;
+            color: #fff;
+        }
+
+        .panel {
+            background: #151517;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            padding: 16px;
+            border-radius: 14px;
+            margin-top: 14px;
+        }
+
+        .msg {
+            padding: 10px 12px;
+            border-radius: 10px;
+            margin: 10px 0;
+            font-weight: 700;
+            font-size: 0.92rem;
+        }
+
+        .ok {
+            background: rgba(22, 163, 74, 0.2);
+            border: 1px solid #22c55e;
+            color: #86efac;
+        }
+
+        .err {
+            background: rgba(220, 38, 38, 0.2);
+            border: 1px solid #ef4444;
+            color: #fca5a5;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .wa-btn {
+            display: block;
+            text-align: center;
+            padding: 11px;
+            border-radius: 10px;
+            background: #16a34a;
+            color: #fff;
+            font-weight: 800;
+            text-decoration: none;
+        }
+
+        .divider {
+            margin: 14px 0;
+            border: 0;
+            border-top: 1px solid rgba(212, 175, 55, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="box">
+        {% if not authenticated %}
+        <div style="text-align:center; margin-bottom:14px;">
+            <img src="/static/logo.jpg" alt="نفائسُ الدَّار"
+                style="width:130px; border-radius:10px; border:1px solid var(--gold);">
+            <h2 style="color:var(--gold); margin:10px 0 0;">بوابة الكاشير</h2>
+        </div>
+        {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+        <form method="POST">
+            <input type="text" name="staff_name" placeholder="اسم الكاشير (اختياري)">
+            <input type="password" name="pin" placeholder="أدخل الرقم السري للكاشير" required>
+            <button type="submit">فتح النظام</button>
+        </form>
+        {% else %}
+        <div class="header">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <img src="/static/logo.jpg" alt="نفائسُ الدَّار" style="width:40px; height:40px; border-radius:8px;">
+                <div>
+                    <strong style="color:var(--gold); font-size:1.05rem; display:block;">كاشير نفائسُ الدَّار</strong>
+                    <small style="color:var(--muted);">المستخدم: {{ staff_actor }}</small>
+                </div>
+            </div>
+            <div class="header-actions">
+                <a href="/staff/backup" style="color:#d4af37; font-size:0.82rem; text-decoration:none;">نسخة 💾</a>
+                <a href="/staff/logout" style="color:var(--muted); font-size:0.82rem; text-decoration:none;">قفل 🔒</a>
+            </div>
+        </div>
+
+        <div id="reader" style="margin-bottom:10px; border-radius:12px; overflow:hidden;"></div>
+        <button type="button" onclick="startScanner()">📷 مسح كود QR الخاص بالعميل</button>
+
+        <div style="display:flex; gap:8px;">
+            <input type="tel" id="lookupInput" placeholder="أو ابحث برقم هاتف العميل (091...)..." style="margin:0;">
+            <button type="button" style="width:34%; margin:0;" onclick="lookupCustomer()">بحث</button>
+        </div>
+
+        <div id="statusMsg"></div>
+        <div id="waActionBox" class="hidden" style="margin-bottom:10px;">
+            <a id="waSendBtn" href="#" target="_blank" rel="noopener" class="wa-btn">
+                💬 إرسال رسالة باسم العميل عبر واتساب
+            </a>
+        </div>
+
+        <div id="customerPanel" class="panel hidden">
+            <h3 id="cName" style="margin:0 0 4px; color:#fff;"></h3>
+            <div style="font-size:0.92rem; color:var(--muted);">
+                الفئة: <strong id="cTier" style="color:var(--gold);"></strong> | الرصيد: <strong id="cPoints"
+                    style="color:#4ade80; font-size:1.1rem;"></strong> نقطة
+            </div>
+
+            <hr class="divider">
+            <strong style="color:var(--gold);">إضافة نقاط عملية شراء (د.ل)</strong>
+            <select id="category">
+                <option value="Home Goods">أدوات منزلية (1 نقطة / 5 د.ل)</option>
+                <option value="Antiques">تحف وقطع فريدة (نقاط مضاعفة 2x)</option>
+            </select>
+            <input type="number" step="any" id="amount" placeholder="إجمالي الفاتورة بالدينار الليبي (د.ل)">
+            <input type="text" id="receiptNo" placeholder="رقم الفاتورة / الإيصال">
+            <button type="button" class="green" onclick="addPoints()">إضافة النقاط</button>
+
+            <hr class="divider">
+            <strong style="color:var(--gold);">استبدال مكافأة</strong>
+            <select id="rewardSelect">
+                {% for r in rewards %}
+                <option value="{{ r.id }}">{{ r.title }} ({{ r.points }} نقطة)</option>
+                {% endfor %}
+            </select>
+            <button type="button" class="amber" onclick="redeemReward()">خصم النقاط واستبدال المكافأة</button>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        let activeCustomerId = null;
+        let activeCustomerName = "";
+        let activeCustomerWaPhone = "";
+        let activeCustomerCardUrl = "";
+        let html5QrCode = null;
+
+        function setWhatsAppLink(phone, message) {
+            const box = document.getElementById("waActionBox");
+            const btn = document.getElementById("waSendBtn");
+            if (!phone || !message) {
+                box.classList.add("hidden");
+                return;
+            }
+            btn.href = `https://wa.me/${encodeURIComponent(phone)}?text=${encodeURIComponent(message)}`;
+            box.classList.remove("hidden");
+        }
+
+        function showMsg(text, isError = false) {
+            const el = document.getElementById("statusMsg");
+            el.className = "msg " + (isError ? "err" : "ok");
+            el.innerText = text;
+            if (isError) {
+                setWhatsAppLink("", "");
+            }
+        }
+
+        async function startScanner() {
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
+                await html5QrCode.start(
+                    {facingMode: "environment"},
+                    {fps: 10, qrbox: 220},
+                    async (decodedText) => {
+                        try {
+                            await html5QrCode.stop();
+                        } catch (e) { }
+                        document.getElementById("lookupInput").value = decodedText;
+                        lookupCustomer();
+                    }
+                );
+            } catch (err) {
+                showMsg("تعذر فتح الكاميرا: " + err, true);
+            }
+        }
+
+        async function lookupCustomer() {
+            const q = document.getElementById("lookupInput").value.trim();
+            if (!q) {
+                showMsg("يرجى إدخال رقم الهاتف أو مسح رمز QR.", true);
+                return;
+            }
+            const res = await fetch(`/api/customer/lookup?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            if (!res.ok) {
+                showMsg(data.error, true);
+                document.getElementById("customerPanel").classList.add("hidden");
+                return;
+            }
+            activeCustomerId = data.customer_id;
+            activeCustomerName = data.full_name || "";
+            activeCustomerWaPhone = data.wa_phone || "";
+            activeCustomerCardUrl = window.location.origin + (data.card_path || "");
+            document.getElementById("cName").innerText = `${data.full_name} (${data.phone_number})`;
+            document.getElementById("cTier").innerText = data.tier_ar;
+            document.getElementById("cPoints").innerText = data.points_balance;
+            document.getElementById("customerPanel").classList.remove("hidden");
+            document.getElementById("statusMsg").innerText = "";
+            document.getElementById("statusMsg").className = "";
+
+            if (activeCustomerWaPhone && activeCustomerCardUrl) {
+                const cardMsg = `أهلاً بك ${activeCustomerName}، هذه بطاقتك الرقمية في نفائسُ الدَّار ✨\nرصيدك الحالي: ${data.points_balance} نقطة (${data.tier_ar}).\nرابط البطاقة: ${activeCustomerCardUrl}`;
+                setWhatsAppLink(activeCustomerWaPhone, cardMsg);
+            }
+        }
+
+        async function addPoints() {
+            if (!activeCustomerId) {
+                return showMsg("يرجى اختيار العميل أولاً.", true);
+            }
+            const payload = {
+                customer_id: activeCustomerId,
+                category: document.getElementById("category").value,
+                amount_lyd: document.getElementById("amount").value,
+                receipt_no: document.getElementById("receiptNo").value
+            };
+            const res = await fetch("/api/transaction/earn", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) return showMsg(data.error, true);
+
+            document.getElementById("cPoints").innerText = data.points_balance;
+            document.getElementById("cTier").innerText = data.tier_ar;
+            document.getElementById("amount").value = "";
+            document.getElementById("receiptNo").value = "";
+            showMsg(data.message);
+            setWhatsAppLink(data.wa_phone, data.wa_message);
+        }
+
+        async function redeemReward() {
+            if (!activeCustomerId) {
+                return showMsg("يرجى اختيار العميل أولاً.", true);
+            }
+            const payload = {
+                customer_id: activeCustomerId,
+                reward_id: document.getElementById("rewardSelect").value
+            };
+            const res = await fetch("/api/transaction/redeem", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) return showMsg(data.error, true);
+
+            document.getElementById("cPoints").innerText = data.points_balance;
+            showMsg(data.message);
+            setWhatsAppLink(data.wa_phone, data.wa_message);
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#18181a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/manifest.json">
+    <title>نفائسُ الدَّار | برنامج الولاء الرقمي</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #121214;
+            --card: #1d1d20;
+            --gold: #d4af37;
+            --gold-soft: #c5a059;
+            --text: #f5f2eb;
+            --muted: #b0a899;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: 'Cairo', sans-serif;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: radial-gradient(circle at top, #262529 0%, var(--bg) 70%);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 18px;
+        }
+
+        .frame {
+            width: 100%;
+            max-width: 420px;
+            background: var(--card);
+            border: 1.5px solid var(--gold-soft);
+            border-radius: 20px;
+            padding: 24px 22px;
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.6), inset 0 0 0 4px var(--card), inset 0 0 0 5px rgba(212, 175, 55, 0.28);
+            text-align: center;
+        }
+
+        .logo {
+            width: 165px;
+            max-width: 72%;
+            border-radius: 12px;
+            margin: 0 auto 10px;
+            display: block;
+            border: 1px solid rgba(212, 175, 55, 0.35);
+        }
+
+        .badge {
+            display: inline-block;
+            background: linear-gradient(135deg, #e0c168, #b88f35);
+            color: #161618;
+            font-weight: 800;
+            font-size: 0.88rem;
+            padding: 4px 18px;
+            border-radius: 6px;
+            margin-bottom: 14px;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 8px;
+            background: #141416;
+            padding: 5px;
+            border-radius: 12px;
+            border: 1px solid rgba(212, 175, 55, 0.25);
+            margin-bottom: 16px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 9px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--muted);
+            font-weight: 700;
+            font-size: 0.92rem;
+            cursor: pointer;
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, #dfbe63, #b58c32);
+            color: #141416;
+        }
+
+        .perks {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(212, 175, 55, 0.25);
+            border-radius: 12px;
+            padding: 11px 14px;
+            text-align: right;
+            font-size: 0.86rem;
+            color: var(--muted);
+            margin-bottom: 16px;
+            line-height: 1.7;
+        }
+
+        .perks strong {
+            color: var(--gold);
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        label {
+            display: block;
+            text-align: right;
+            font-size: 0.9rem;
+            color: var(--gold-soft);
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            background: #141416;
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            border-radius: 10px;
+            color: #fff;
+            font-size: 1rem;
+            outline: none;
+        }
+
+        input:focus {
+            border-color: var(--gold);
+            box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.2);
+        }
+
+        button.submit-btn {
+            width: 100%;
+            padding: 13px;
+            background: linear-gradient(135deg, #dfbe63, #b58c32);
+            color: #141416;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.02rem;
+            font-weight: 800;
+            cursor: pointer;
+            margin-top: 2px;
+        }
+
+        .err {
+            background: rgba(220, 38, 38, 0.15);
+            border: 1px solid #ef4444;
+            color: #fca5a5;
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 14px;
+            font-size: 0.88rem;
+        }
+
+        .foot {
+            margin-top: 14px;
+            font-size: 0.78rem;
+            color: var(--muted);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="frame">
+        <img src="/static/logo.jpg" alt="نفائسُ الدَّار" class="logo">
+        <div class="badge">برنامج الولاء الرقمي</div>
+
+        <div class="tabs">
+            <button type="button" id="tabJoin" class="tab-btn {{ 'active' if mode != 'login' else '' }}"
+                onclick="switchMode('join')">
+                تسجيل عميل جديد
+            </button>
+            <button type="button" id="tabLogin" class="tab-btn {{ 'active' if mode == 'login' else '' }}"
+                onclick="switchMode('login')">
+                دخول برقم الهاتف
+            </button>
+        </div>
+
+        <div id="perksBox" class="perks {{ 'hidden' if mode == 'login' else '' }}">
+            <div>🎁 <strong>25 نقطة</strong> هدية ترحيبية فورية عند التسجيل</div>
+            <div>🏠 <strong>1 نقطة</strong> لكل 5 د.ل على الأدوات المنزلية</div>
+            <div>🏺 <strong>نقاط مضاعفة (2x)</strong> على التحف والقطع الفريدة</div>
+        </div>
+
+        {% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+        <form method="POST" action="/join">
+            <input type="hidden" id="actionInput" name="action" value="{{ mode if mode else 'join' }}">
+
+            <div id="nameGroup" class="{{ 'hidden' if mode == 'login' else '' }}">
+                <label>الاسم بالكامل</label>
+                <input type="text" id="nameInput" name="full_name" placeholder="مثال: أحمد ساكت" {{ 'required' if mode
+                    !='login' else '' }}>
+            </div>
+
+            <label>رقم الهاتف (ليبيا)</label>
+            <input type="tel" name="phone_number" value="{{ phone_prefill }}" placeholder="091xxxxxxx" dir="ltr"
+                required>
+
+            <button type="submit" id="submitBtn" class="submit-btn">
+                {{ 'عرض بطاقتي ونقاطي' if mode == 'login' else 'استلم بطاقتك الرقمية الآن' }}
+            </button>
+        </form>
+
+        <div class="foot">يمكنك الدخول في أي وقت برقم هاتفك لمتابعة رصيد نقاطك</div>
+    </div>
+
+    <script>
+        function switchMode(mode) {
+            document.getElementById("actionInput").value = mode;
+            const isLogin = mode === "login";
+            document.getElementById("tabJoin").classList.toggle("active", !isLogin);
+            document.getElementById("tabLogin").classList.toggle("active", isLogin);
+            document.getElementById("nameGroup").classList.toggle("hidden", isLogin);
+            document.getElementById("perksBox").classList.toggle("hidden", isLogin);
+            document.getElementById("nameInput").required = !isLogin;
+            document.getElementById("submitBtn").innerText = isLogin
+                ? "عرض بطاقتي ونقاطي"
+                : "استلم بطاقتك الرقمية الآن";
+        }
+    </script>
+</body>
+
+</html>

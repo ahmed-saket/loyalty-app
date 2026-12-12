@@ -25,7 +25,7 @@ export function renderCustomerPage({ brandName, currency }) {
     a.staff-link { display: inline-block; margin-top: 8px; font-size: 13px; color: #7a542e; text-decoration: none; font-weight: 600; }
   </style>
 </head>
-<body>
+<body data-brand="${brandName}" data-currency="${currency}">
   <div class="wrap">
     <div class="box">
       <h1>${brandName}</h1>
@@ -69,15 +69,15 @@ export function renderCustomerPage({ brandName, currency }) {
   </div>
 
   <script>
-    const BRAND = ${JSON.stringify(brandName)};
-    const CURRENCY = ${JSON.stringify(currency)};
+    const BRAND = document.body.dataset.brand || "";
+    const CURRENCY = document.body.dataset.currency || "";
     let currentCustomer = null;
 
     const authSection = document.getElementById("auth-section");
     const cardSection = document.getElementById("card-section");
     const authMsg = document.getElementById("auth-msg");
 
-    function renderCustomer(customer, txs = []) {
+    function renderCustomer(customer, txs) {
       currentCustomer = customer;
       authSection.classList.add("hidden");
       cardSection.classList.remove("hidden");
@@ -100,48 +100,57 @@ export function renderCustomerPage({ brandName, currency }) {
       }
 
       const txList = document.getElementById("tx-list");
-      txList.innerHTML = txs.length
-        ? txs.map(t => '<div class="tx"><span>' + (t.note || t.tx_type) + '</span><strong>' + (t.points_delta > 0 ? '+' : '') + t.points_delta + ' نقطة</strong></div>').join("")
+      txList.innerHTML = (txs && txs.length)
+        ? txs.map(function(t) {
+            const sign = t.points_delta > 0 ? "+" : "";
+            return '<div class="tx"><span>' + (t.note || t.tx_type) + '</span><strong>' + sign + t.points_delta + ' نقطة</strong></div>';
+          }).join("")
         : '<div class="muted">لا توجد عمليات بعد.</div>';
     }
 
-    document.getElementById("login-btn").addEventListener("click", async () => {
+    document.getElementById("login-btn").addEventListener("click", async function() {
       authMsg.textContent = "";
       const phone = document.getElementById("phone-input").value.trim();
       const res = await fetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ phone: phone })
       });
       const data = await res.json();
-      if (!res.ok) return (authMsg.textContent = data.error || "تعذر الدخول");
+      if (!res.ok) {
+        authMsg.textContent = data.error || "تعذر الدخول";
+        return;
+      }
       localStorage.setItem("nafaes_phone", phone);
       renderCustomer(data.customer, data.transactions || []);
     });
 
-    document.getElementById("register-btn").addEventListener("click", async () => {
+    document.getElementById("register-btn").addEventListener("click", async function() {
       authMsg.textContent = "";
       const phone = document.getElementById("phone-input").value.trim();
       const full_name = document.getElementById("name-input").value.trim();
       const res = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, full_name }),
+        body: JSON.stringify({ phone: phone, full_name: full_name })
       });
       const data = await res.json();
-      if (!res.ok) return (authMsg.textContent = data.error || "تعذر التسجيل");
+      if (!res.ok) {
+        authMsg.textContent = data.error || "تعذر التسجيل";
+        return;
+      }
       localStorage.setItem("nafaes_phone", phone);
       renderCustomer(data.customer, []);
     });
 
-    document.getElementById("wa-btn").addEventListener("click", () => {
+    document.getElementById("wa-btn").addEventListener("click", function() {
       if (!currentCustomer) return;
       const text = "مرحباً " + currentCustomer.full_name + "، رصيدك في " + BRAND + " هو " + currentCustomer.points + " نقطة (المستوى: " + currentCustomer.tier + ").";
-      const cleanPhone = currentCustomer.phone.replace(/\D/g, "");
+      const cleanPhone = currentCustomer.phone.replace(/[^0-9]/g, "");
       window.open("https://wa.me/" + cleanPhone + "?text=" + encodeURIComponent(text), "_blank");
     });
 
-    document.getElementById("logout-btn").addEventListener("click", () => {
+    document.getElementById("logout-btn").addEventListener("click", function() {
       localStorage.removeItem("nafaes_phone");
       currentCustomer = null;
       cardSection.classList.add("hidden");
@@ -179,7 +188,7 @@ export function renderStaffPage({ brandName, currency }) {
     .result { margin-top: 14px; padding: 12px; border-radius: 10px; background: #f9fafb; font-size: 14px; white-space: pre-line; }
   </style>
 </head>
-<body>
+<body data-currency="${currency}">
   <div class="wrap">
     <div class="box">
       <h1>${brandName} — إدارة نقاط العملاء</h1>
@@ -210,20 +219,20 @@ export function renderStaffPage({ brandName, currency }) {
   </div>
 
   <script>
-    const CURRENCY = ${JSON.stringify(currency)};
+    const CURRENCY = document.body.dataset.currency || "";
     const out = document.getElementById("s-result");
 
-    document.getElementById("btn-earn").addEventListener("click", async () => {
+    document.getElementById("btn-earn").addEventListener("click", async function() {
       const payload = {
         phone: document.getElementById("s-phone").value.trim(),
         amount_lyd: document.getElementById("s-amount").value,
         multiplier: document.getElementById("s-mult").value,
-        note: document.getElementById("s-note").value.trim(),
+        note: document.getElementById("s-note").value.trim()
       };
       const res = await fetch("/api/staff/earn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       out.textContent = res.ok
@@ -231,16 +240,16 @@ export function renderStaffPage({ brandName, currency }) {
         : (data.error || "حدث خطأ");
     });
 
-    document.getElementById("btn-redeem").addEventListener("click", async () => {
+    document.getElementById("btn-redeem").addEventListener("click", async function() {
       const payload = {
         phone: document.getElementById("s-phone").value.trim(),
         points: document.getElementById("s-redeem-pts").value,
-        note: document.getElementById("s-note").value.trim(),
+        note: document.getElementById("s-note").value.trim()
       };
       const res = await fetch("/api/staff/redeem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       out.textContent = res.ok

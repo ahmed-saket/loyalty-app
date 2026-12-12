@@ -236,7 +236,7 @@ export function renderStaffPage({ brandName, currency }) {
       });
       const data = await res.json();
       out.textContent = res.ok
-        ? "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\nالرصيد الحالي: " + data.customer.points + " نقطة"
+        ? "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة"
         : (data.error || "حدث خطأ");
     });
 
@@ -253,7 +253,7 @@ export function renderStaffPage({ brandName, currency }) {
       });
       const data = await res.json();
       out.textContent = res.ok
-        ? "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\nالرصيد المتبقي: " + data.customer.points + " نقطة"
+        ? "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة"
         : (data.error || "حدث خطأ");
     });
   </script>

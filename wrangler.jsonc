@@ -9,6 +9,10 @@
     "binding": "ASSETS"
   },
   "vars": {
-    "STAFF_PIN": "2026"
+    "BRAND_NAME": "نفائس الدار",
+    "CURRENCY": "د.ل",
+    "POINTS_PER_LYD": "1",
+    "LYD_PER_POINT": "0.1",
+    "SESSION_TTL_SECONDS": "900"
   }
 }

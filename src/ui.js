@@ -22,14 +22,14 @@ export function renderCustomerPage({ brandName, currency }) {
     .msg { margin-top: 10px; font-size: 13px; color: #9e2a2b; }
     .tx { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 13px; }
     .hidden { display: none; }
-    a.staff-link { display: inline-block; margin-top: 8px; font-size: 13px; color: #7a542e; text-decoration: none; font-weight: 600; }
+    a.staff-link { display: inline-block; margin-top: 12px; font-size: 13px; color: #7a542e; text-decoration: none; font-weight: 600; }
   </style>
 </head>
 <body data-brand="${brandName}" data-currency="${currency}">
   <div class="wrap">
     <div class="box">
       <h1>${brandName}</h1>
-      <div class="muted">دخول سريع برقم الهاتف بدون رمز تحقق (OTP)</div>
+      <div class="muted">تفاصيل ... تصنع الفارق</div>
 
       <div id="auth-section">
         <label>رقم الهاتف</label>
@@ -186,6 +186,7 @@ export function renderStaffPage({ brandName, currency }) {
     .earn { background: #15803d; }
     .redeem { background: #b45309; }
     .result { margin-top: 14px; padding: 12px; border-radius: 10px; background: #f9fafb; font-size: 14px; white-space: pre-line; }
+    a.home-link { display: inline-block; margin-top: 12px; font-size: 13px; color: #374151; text-decoration: none; font-weight: 600; }
   </style>
 </head>
 <body data-currency="${currency}">
@@ -215,12 +216,20 @@ export function renderStaffPage({ brandName, currency }) {
         <button class="redeem" id="btn-redeem">استبدال نقاط</button>
       </div>
       <div id="s-result" class="result">جاهز للعمل.</div>
+      <a class="home-link" href="/">صفحة العميل (/)</a>
     </div>
   </div>
 
   <script>
     const CURRENCY = document.body.dataset.currency || "";
     const out = document.getElementById("s-result");
+
+    function clearOperationFields() {
+      document.getElementById("s-amount").value = "";
+      document.getElementById("s-redeem-pts").value = "";
+      document.getElementById("s-note").value = "";
+      document.getElementById("s-mult").value = "1";
+    }
 
     document.getElementById("btn-earn").addEventListener("click", async function() {
       const payload = {
@@ -235,9 +244,12 @@ export function renderStaffPage({ brandName, currency }) {
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      out.textContent = res.ok
-        ? "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة"
-        : (data.error || "حدث خطأ");
+      if (res.ok) {
+        out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة";
+        clearOperationFields();
+      } else {
+        out.textContent = data.error || "حدث خطأ";
+      }
     });
 
     document.getElementById("btn-redeem").addEventListener("click", async function() {
@@ -252,9 +264,12 @@ export function renderStaffPage({ brandName, currency }) {
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      out.textContent = res.ok
-        ? "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة"
-        : (data.error || "حدث خطأ");
+      if (res.ok) {
+        out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة";
+        clearOperationFields();
+      } else {
+        out.textContent = data.error || "حدث خطأ";
+      }
     });
   </script>
 </body>

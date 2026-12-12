@@ -119,7 +119,7 @@ async function ensureSchema(sql) {
   `;
 }
 
-function baseLayout(title, bodyHtml, extraHead = "") {
+function baseLayout(title, bodyHtml) {
   return new Response(
     `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -129,7 +129,6 @@ function baseLayout(title, bodyHtml, extraHead = "") {
   <meta name="theme-color" content="#6b4423" />
   <link rel="manifest" href="/manifest.json" />
   <title>${escapeHtml(title)} — نفائسُ الدَّار</title>
-  ${extraHead}
   <style>
     :root {
       --bg: #f6f2eb;
@@ -600,18 +599,18 @@ export default {
     // بوابة الكاشير
     if (path === "/staff") {
       const cookies = parseCookies(request);
-      const authed = (await verifySignedValue(cookies.staff_auth, secret)) === "ok";
+      const authed = cookies.staff_auth ? (await verifySignedValue(cookies.staff_auth, secret)) === "ok" : false;
 
       if (request.method === "POST") {
         const form = await request.formData();
         const pin = String(form.get("pin") || "").trim();
-        if (pin === staffPin) {
+        if (pin.length > 0 && pin === staffPin) {
           const signed = await signValue("ok", secret);
           return new Response(null, {
             status: 302,
             headers: {
               Location: `${url.origin}/staff`,
-              "Set-Cookie": `staff_auth=${encodeURIComponent(signed)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`
+              "Set-Cookie": `staff_auth=${encodeURIComponent(signed)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`
             }
           });
         }
@@ -679,7 +678,12 @@ export default {
             const trimmed = String(raw || "").trim();
             const idx = trimmed.indexOf("/card/");
             if (idx !== -1) {
-              return trimmed.slice(idx + 6).split(/[?#]/)[0];
+              const part = trimmed.slice(idx + 6).split(/[?#]/)[0].trim();
+              try {
+                return decodeURIComponent(part);
+              } catch {
+                return part;
+              }
             }
             return trimmed;
           }
@@ -688,7 +692,7 @@ export default {
             const inputEl = document.getElementById("lookup_q");
             const rawVal = overrideValue !== null ? overrideValue : inputEl.value;
             const q = extractTokenOrQuery(rawVal);
-            if (overrideValue !== null) inputEl.value = q;
+            if (inputEl) inputEl.value = q;
 
             const panel = document.getElementById("customer_panel");
             if (!q) {
@@ -696,20 +700,34 @@ export default {
               return;
             }
 
-            const res = await fetch("/api/customer/lookup?q=" + encodeURIComponent(q));
-            const data = await res.json();
-            if (!res.ok) {
+            panel.innerHTML = '<div class="muted">جاري البحث عن العميل...</div>';
+
+            try {
+              const res = await fetch("/api/customer/lookup?q=" + encodeURIComponent(q));
+              const data = await res.json().catch(() => ({}));
+
+              if (res.status === 401) {
+                activeCustomer = null;
+                panel.innerHTML = '<div class="alert-err">انتهت جلسة الكاشير. أعد تحميل /staff وأدخل رمز PIN.</div>';
+                return;
+              }
+
+              if (!res.ok || !data.customer) {
+                activeCustomer = null;
+                panel.innerHTML = '<div class="alert-err">' + escapeText(data.error || "العميل غير موجود") + ' (الرمز: ' + escapeText(q) + ')</div>';
+                return;
+              }
+
+              activeCustomer = data.customer;
+              renderCustomerPanel();
+            } catch (err) {
               activeCustomer = null;
-              panel.innerHTML = '<div class="alert-err">' + (data.error || "العميل غير موجود") + '</div>';
-              return;
+              panel.innerHTML = '<div class="alert-err">حدث خطأ في الاتصال بالخادم أثناء البحث.</div>';
             }
-            activeCustomer = data.customer;
-            renderCustomerPanel();
           }
 
           function renderCustomerPanel() {
             const c = activeCustomer;
-            const cardUrl = window.location.origin + "/card/" + encodeURIComponent(c.public_token);
             document.getElementById("customer_panel").innerHTML = \`
               <div class="alert-ok">
                 <div class="row">
@@ -830,34 +848,43 @@ export default {
             window.open(waUrl, "_blank", "noopener,noreferrer");
           }
 
+          async function stopScannerIfRunning() {
+            const readerDiv = document.getElementById("qr-reader");
+            if (qrScanner) {
+              await qrScanner.stop().catch(() => {});
+              await qrScanner.clear().catch(() => {});
+              qrScanner = null;
+            }
+            if (readerDiv) readerDiv.innerHTML = "";
+          }
+
           async function toggleScanner() {
             const readerDiv = document.getElementById("qr-reader");
             if (!window.Html5Qrcode) {
               alert("مكتبة قراءة QR غير متاحة حالياً.");
               return;
             }
+
             if (qrScanner) {
-              await qrScanner.stop().catch(() => {});
-              qrScanner.clear().catch(() => {});
-              qrScanner = null;
-              readerDiv.innerHTML = "";
+              await stopScannerIfRunning();
               return;
             }
+
             qrScanner = new Html5Qrcode("qr-reader");
             try {
               await qrScanner.start(
                 { facingMode: "environment" },
                 { fps: 10, qrbox: { width: 220, height: 220 } },
                 async (decodedText) => {
-                  await qrScanner.stop().catch(() => {});
-                  qrScanner.clear().catch(() => {});
-                  qrScanner = null;
-                  lookupCustomer(decodedText);
+                  const token = extractTokenOrQuery(decodedText);
+                  await stopScannerIfRunning();
+                  await lookupCustomer(token);
                 },
                 () => {}
               );
             } catch (err) {
               qrScanner = null;
+              if (readerDiv) readerDiv.innerHTML = "";
               alert("تعذر تشغيل الكاميرا. تأكد من منح إذن الكاميرا للمتصفح.");
             }
           }
@@ -869,11 +896,14 @@ export default {
     // API بحث العميل
     if (path === "/api/customer/lookup" && request.method === "GET") {
       const cookies = parseCookies(request);
-      if ((await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
+      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
         return jsonRes({ error: "غير مصرح" }, 401);
       }
 
-      const q = (url.searchParams.get("q") || "").trim();
+      let q = (url.searchParams.get("q") || "").trim();
+      try {
+        q = decodeURIComponent(q).trim();
+      } catch {}
       if (!q) return jsonRes({ error: "يرجى إدخال قيمة البحث" }, 400);
 
       const normPhone = normalizePhone(q);
@@ -892,7 +922,7 @@ export default {
     // API إضافة نقاط الفاتورة
     if (path === "/api/transaction/earn" && request.method === "POST") {
       const cookies = parseCookies(request);
-      if ((await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
+      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
         return jsonRes({ error: "غير مصرح" }, 401);
       }
 
@@ -941,7 +971,7 @@ export default {
     // API استبدال النقاط
     if (path === "/api/transaction/redeem" && request.method === "POST") {
       const cookies = parseCookies(request);
-      if ((await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
+      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
         return jsonRes({ error: "غير مصرح" }, 401);
       }
 

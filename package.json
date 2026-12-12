@@ -1,0 +1,7 @@
+{
+  "name": "nafaes-aldar-worker",
+  "private": true,
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
+  }
+}

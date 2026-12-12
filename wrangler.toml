@@ -1,0 +1,9 @@
+name = "nafaes-loyalty-worker"
+main = "src/index.js"
+compatibility_date = "2026-08-04"
+
+[vars]
+BRAND_NAME = "نفائس الدار"
+CURRENCY = "د.ل"
+POINTS_PER_LYD = "1"
+LYD_PER_POINT = "0.1"

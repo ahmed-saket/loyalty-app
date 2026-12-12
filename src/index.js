@@ -676,6 +676,7 @@ export default {
 
           function extractTokenOrQuery(raw) {
             const trimmed = String(raw || "").trim();
+            if (!trimmed) return "";
             const idx = trimmed.indexOf("/card/");
             if (idx !== -1) {
               const part = trimmed.slice(idx + 6).split(/[?#]/)[0].trim();
@@ -688,19 +689,24 @@ export default {
             return trimmed;
           }
 
-          async function lookupCustomer(overrideValue = null) {
+          async function lookupCustomer(overrideValue = null, rawScannedText = "") {
             const inputEl = document.getElementById("lookup_q");
-            const rawVal = overrideValue !== null ? overrideValue : inputEl.value;
+            const rawVal = overrideValue !== null ? overrideValue : (inputEl ? inputEl.value : "");
             const q = extractTokenOrQuery(rawVal);
-            if (inputEl) inputEl.value = q;
+            if (inputEl && q) inputEl.value = q;
 
             const panel = document.getElementById("customer_panel");
+            if (!panel) return;
+
             if (!q) {
-              panel.innerHTML = '<div class="alert-err">أدخل رقم الهاتف أو رمز البطاقة أولاً.</div>';
+              panel.innerHTML = '<div class="alert-err">لم يتم استخراج رمز أو رقم هاتف صالح من رمز QR.</div>';
               return;
             }
 
-            panel.innerHTML = '<div class="muted">جاري البحث عن العميل...</div>';
+            const scanInfo = rawScannedText
+              ? '<div class="muted" style="margin-bottom:8px;">النص المقروء: ' + escapeText(rawScannedText) + '</div>'
+              : '';
+            panel.innerHTML = scanInfo + '<div class="alert-ok">تم التقاط الرمز: <b>' + escapeText(q) + '</b> — جاري البحث...</div>';
 
             try {
               const res = await fetch("/api/customer/lookup?q=" + encodeURIComponent(q));
@@ -708,13 +714,13 @@ export default {
 
               if (res.status === 401) {
                 activeCustomer = null;
-                panel.innerHTML = '<div class="alert-err">انتهت جلسة الكاشير. أعد تحميل /staff وأدخل رمز PIN.</div>';
+                panel.innerHTML = scanInfo + '<div class="alert-err">انتهت جلسة الكاشير (401). أعد تحميل /staff وأدخل رمز PIN.</div>';
                 return;
               }
 
               if (!res.ok || !data.customer) {
                 activeCustomer = null;
-                panel.innerHTML = '<div class="alert-err">' + escapeText(data.error || "العميل غير موجود") + ' (الرمز: ' + escapeText(q) + ')</div>';
+                panel.innerHTML = scanInfo + '<div class="alert-err">' + escapeText(data.error || "العميل غير موجود") + ' (الرمز: ' + escapeText(q) + ')</div>';
                 return;
               }
 
@@ -722,7 +728,7 @@ export default {
               renderCustomerPanel();
             } catch (err) {
               activeCustomer = null;
-              panel.innerHTML = '<div class="alert-err">حدث خطأ في الاتصال بالخادم أثناء البحث.</div>';
+              panel.innerHTML = scanInfo + '<div class="alert-err">خطأ في الاتصال بالخادم: ' + escapeText(err && err.message ? err.message : err) + '</div>';
             }
           }
 
@@ -850,24 +856,35 @@ export default {
 
           async function stopScannerIfRunning() {
             const readerDiv = document.getElementById("qr-reader");
-            if (qrScanner) {
-              await qrScanner.stop().catch(() => {});
-              await qrScanner.clear().catch(() => {});
-              qrScanner = null;
+            const inst = qrScanner;
+            qrScanner = null;
+            if (inst) {
+              try {
+                await inst.stop();
+              } catch {}
+              try {
+                await inst.clear();
+              } catch {}
             }
             if (readerDiv) readerDiv.innerHTML = "";
           }
 
           async function toggleScanner() {
             const readerDiv = document.getElementById("qr-reader");
+            const panel = document.getElementById("customer_panel");
+
             if (!window.Html5Qrcode) {
-              alert("مكتبة قراءة QR غير متاحة حالياً.");
+              if (panel) panel.innerHTML = '<div class="alert-err">مكتبة قراءة QR غير متاحة حالياً.</div>';
               return;
             }
 
             if (qrScanner) {
               await stopScannerIfRunning();
               return;
+            }
+
+            if (panel) {
+              panel.innerHTML = '<div class="muted">الكاميرا جاهزة — وجّهها نحو رمز QR الخاص بالبطاقة...</div>';
             }
 
             qrScanner = new Html5Qrcode("qr-reader");
@@ -878,14 +895,16 @@ export default {
                 async (decodedText) => {
                   const token = extractTokenOrQuery(decodedText);
                   await stopScannerIfRunning();
-                  await lookupCustomer(token);
+                  await lookupCustomer(token, decodedText);
                 },
                 () => {}
               );
             } catch (err) {
               qrScanner = null;
               if (readerDiv) readerDiv.innerHTML = "";
-              alert("تعذر تشغيل الكاميرا. تأكد من منح إذن الكاميرا للمتصفح.");
+              if (panel) {
+                panel.innerHTML = '<div class="alert-err">تعذر تشغيل الكاميرا: ' + escapeText(err && err.message ? err.message : "تأكد من منح إذن الكاميرا للمتصفح") + '</div>';
+              }
             }
           }
         </script>

@@ -60,40 +60,6 @@ function escapeHtml(str) {
     .replaceAll("'", "&#39;");
 }
 
-function parseCookies(req) {
-  const header = req.headers.get("Cookie") || "";
-  const out = {};
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx > -1) {
-      out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
-    }
-  }
-  return out;
-}
-
-async function signValue(value, secret) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret || "nafaes-aldar-secret-key"),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(value));
-  const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${value}.${hex}`;
-}
-
-async function verifySignedValue(signed, secret) {
-  if (!signed || !signed.includes(".")) return null;
-  const idx = signed.lastIndexOf(".");
-  const val = signed.slice(0, idx);
-  const expected = await signValue(val, secret);
-  return expected === signed ? val : null;
-}
-
 async function ensureSchema(sql) {
   await sql`
     CREATE TABLE IF NOT EXISTS customers (
@@ -429,7 +395,6 @@ export default {
     const sql = neon(env.DATABASE_URL);
     await ensureSchema(sql);
 
-    const secret = env.SESSION_SECRET || "nafaes-aldar-worker-secret-2026";
     const staffPin = String(env.STAFF_PIN || "2026");
 
     // الصفحة الرئيسية وتسجيل / دخول العميل
@@ -596,54 +561,26 @@ export default {
       );
     }
 
-    // بوابة الكاشير
+    // بوابة الكاشير — يطلب الرمز في كل فتح
     if (path === "/staff") {
-      const cookies = parseCookies(request);
-      const authed = cookies.staff_auth ? (await verifySignedValue(cookies.staff_auth, secret)) === "ok" : false;
-
-      if (request.method === "POST") {
-        const form = await request.formData();
-        const pin = String(form.get("pin") || "").trim();
-        if (pin.length > 0 && pin === staffPin) {
-          const signed = await signValue("ok", secret);
-          return new Response(null, {
-            status: 302,
-            headers: {
-              Location: `${url.origin}/staff`,
-              "Set-Cookie": `staff_auth=${encodeURIComponent(signed)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`
-            }
-          });
-        }
-        return baseLayout(
-          "دخول الكاشير",
-          `<div class="alert-err">رمز الكاشير (PIN) غير صحيح.</div><p><a href="/staff">إعادة المحاولة</a></p>`
-        );
-      }
-
-      if (!authed) {
-        return baseLayout(
-          "دخول الكاشير",
-          `
-          <div class="brand">
-            <img src="/static/logo.jpg" alt="شعار نفائسُ الدَّار" onerror="this.style.display='none'" />
-            <div>
-              <h2>بوابة الكاشير</h2>
-              <small>نفائسُ الدَّار</small>
-            </div>
-          </div>
-          <form method="POST" action="/staff">
-            <label for="pin">الرمز السري للكاشير (PIN)</label>
-            <input id="pin" type="password" name="pin" required placeholder="أدخل الرمز السري" />
-            <button type="submit">دخول إلى البوابة</button>
-          </form>
-          <div class="links"><a href="/">العودة لصفحة العملاء</a></div>
-          `
-        );
-      }
-
       const rewardsOptions = REWARDS.map(
         (r) => `<option value="${r.cost}">${escapeHtml(r.title)} (${r.cost} نقطة)</option>`
       ).join("");
+
+      let initialError = "";
+      let unlocked = false;
+      let verifiedPin = "";
+
+      if (request.method === "POST") {
+        const form = await request.formData().catch(() => null);
+        const pin = String((form && form.get("pin")) || "").trim();
+        if (pin.length > 0 && pin === staffPin) {
+          unlocked = true;
+          verifiedPin = pin;
+        } else {
+          initialError = "رمز الكاشير (PIN) غير صحيح.";
+        }
+      }
 
       return baseLayout(
         "بوابة الكاشير",
@@ -656,23 +593,79 @@ export default {
           </div>
         </div>
 
-        <label for="lookup_q">بحث برقم الهاتف أو رمز البطاقة</label>
-        <input id="lookup_q" type="text" placeholder="0912345678 أو رمز البطاقة" />
-        <button type="button" onclick="lookupCustomer()">بحث عن العميل</button>
-        <button type="button" class="secondary" onclick="toggleScanner()">مسح رمز QR بالكاميرا</button>
-        <div id="qr-reader"></div>
+        ${initialError ? `<div class="alert-err">${escapeHtml(initialError)}</div>` : ""}
 
-        <div id="customer_panel" style="margin-top:16px;"></div>
+        <div id="pin_gate" style="${unlocked ? "display:none;" : ""}">
+          <form method="POST" action="/staff" onsubmit="return handlePinSubmit(event)">
+            <label for="pin">الرمز السري للكاشير (PIN)</label>
+            <input id="pin" type="password" name="pin" required placeholder="أدخل الرمز السري" autocomplete="off" />
+            <button type="submit">دخول إلى البوابة</button>
+          </form>
+          <div class="links"><a href="/">العودة لصفحة العملاء</a></div>
+        </div>
 
-        <div class="links">
-          <a href="/">صفحة العملاء</a>
-          <span class="muted">HTTPS نشط للكاميرا</span>
+        <div id="staff_workspace" style="${unlocked ? "" : "display:none;"}">
+          <div class="row" style="margin-bottom:8px;">
+            <span class="muted">تم التحقق من الرمز لهذا الفتح</span>
+            <button type="button" class="secondary" style="width:auto;padding:6px 12px;margin:0;" onclick="lockPortal()">قفل / إدخال الرمز مجدداً</button>
+          </div>
+
+          <label for="lookup_q">بحث برقم الهاتف أو رمز البطاقة</label>
+          <input id="lookup_q" type="text" placeholder="0912345678 أو رمز البطاقة" />
+          <button type="button" onclick="lookupCustomer()">بحث عن العميل</button>
+          <button type="button" class="secondary" onclick="toggleScanner()">مسح رمز QR بالكاميرا</button>
+          <div id="qr-reader"></div>
+
+          <div id="customer_panel" style="margin-top:16px;"></div>
+
+          <div class="links">
+            <a href="/">صفحة العملاء</a>
+            <span class="muted">HTTPS نشط للكاميرا</span>
+          </div>
         </div>
 
         <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
         <script>
           let activeCustomer = null;
           let qrScanner = null;
+          let staffPinValue = ${unlocked ? JSON.stringify(verifiedPin) : '""'};
+
+          async function handlePinSubmit(e) {
+            e.preventDefault();
+            const pinInput = document.getElementById("pin");
+            const entered = String(pinInput ? pinInput.value : "").trim();
+            if (!entered) return false;
+
+            const res = await fetch("/api/staff/verify", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ pin: entered })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+              alert(data.error || "رمز الكاشير غير صحيح.");
+              return false;
+            }
+            staffPinValue = entered;
+            if (pinInput) pinInput.value = "";
+            document.getElementById("pin_gate").style.display = "none";
+            document.getElementById("staff_workspace").style.display = "block";
+            return false;
+          }
+
+          async function lockPortal() {
+            staffPinValue = "";
+            activeCustomer = null;
+            await stopScannerIfRunning();
+            document.getElementById("customer_panel").innerHTML = "";
+            document.getElementById("staff_workspace").style.display = "none";
+            document.getElementById("pin_gate").style.display = "block";
+            const pinInput = document.getElementById("pin");
+            if (pinInput) {
+              pinInput.value = "";
+              pinInput.focus();
+            }
+          }
 
           function extractTokenOrQuery(raw) {
             const trimmed = String(raw || "").trim();
@@ -698,6 +691,12 @@ export default {
             const panel = document.getElementById("customer_panel");
             if (!panel) return;
 
+            if (!staffPinValue) {
+              await lockPortal();
+              alert("يرجى إدخال رمز الكاشير أولاً.");
+              return;
+            }
+
             if (!q) {
               panel.innerHTML = '<div class="alert-err">لم يتم استخراج رمز أو رقم هاتف صالح من رمز QR.</div>';
               return;
@@ -709,12 +708,14 @@ export default {
             panel.innerHTML = scanInfo + '<div class="alert-ok">تم التقاط الرمز: <b>' + escapeText(q) + '</b> — جاري البحث...</div>';
 
             try {
-              const res = await fetch("/api/customer/lookup?q=" + encodeURIComponent(q));
+              const res = await fetch(
+                "/api/customer/lookup?q=" + encodeURIComponent(q) + "&pin=" + encodeURIComponent(staffPinValue)
+              );
               const data = await res.json().catch(() => ({}));
 
               if (res.status === 401) {
-                activeCustomer = null;
-                panel.innerHTML = scanInfo + '<div class="alert-err">انتهت جلسة الكاشير (401). أعد تحميل /staff وأدخل رمز PIN.</div>';
+                await lockPortal();
+                alert("رمز الكاشير غير صحيح أو انتهت صلاحيته، أعد إدخال الرمز.");
                 return;
               }
 
@@ -786,7 +787,7 @@ export default {
           }
 
           async function earnPoints() {
-            if (!activeCustomer) return;
+            if (!activeCustomer || !staffPinValue) return;
             const amount = Number(document.getElementById("invoice_amount").value || 0);
             const mult = Number(document.getElementById("category_mult").value || 1);
             const noteInput = document.getElementById("tx_note").value.trim();
@@ -796,6 +797,7 @@ export default {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
+                pin: staffPinValue,
                 customer_id: activeCustomer.id,
                 amount_lyd: amount,
                 multiplier: mult,
@@ -803,6 +805,11 @@ export default {
               })
             });
             const data = await res.json();
+            if (res.status === 401) {
+              await lockPortal();
+              alert("يرجى إعادة إدخال رمز الكاشير.");
+              return;
+            }
             if (!res.ok) {
               alert(data.error || "تعذر إضافة النقاط");
               return;
@@ -813,7 +820,7 @@ export default {
           }
 
           async function redeemPoints() {
-            if (!activeCustomer) return;
+            if (!activeCustomer || !staffPinValue) return;
             const selVal = document.getElementById("reward_select").value;
             const pts = selVal === "custom"
               ? Number(document.getElementById("custom_redeem_pts").value || 0)
@@ -823,11 +830,17 @@ export default {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
+                pin: staffPinValue,
                 customer_id: activeCustomer.id,
                 points: pts
               })
             });
             const data = await res.json();
+            if (res.status === 401) {
+              await lockPortal();
+              alert("يرجى إعادة إدخال رمز الكاشير.");
+              return;
+            }
             if (!res.ok) {
               alert(data.error || "تعذر استبدال النقاط");
               return;
@@ -912,10 +925,20 @@ export default {
       );
     }
 
+    // التحقق من رمز الكاشير في كل فتح
+    if (path === "/api/staff/verify" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const pin = String((body && body.pin) || "").trim();
+      if (!pin || pin !== staffPin) {
+        return jsonRes({ ok: false, error: "رمز الكاشير غير صحيح" }, 401);
+      }
+      return jsonRes({ ok: true });
+    }
+
     // API بحث العميل
     if (path === "/api/customer/lookup" && request.method === "GET") {
-      const cookies = parseCookies(request);
-      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
+      const pin = String(url.searchParams.get("pin") || "").trim();
+      if (!pin || pin !== staffPin) {
         return jsonRes({ error: "غير مصرح" }, 401);
       }
 
@@ -940,13 +963,13 @@ export default {
 
     // API إضافة نقاط الفاتورة
     if (path === "/api/transaction/earn" && request.method === "POST") {
-      const cookies = parseCookies(request);
-      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
-        return jsonRes({ error: "غير مصرح" }, 401);
-      }
-
       const body = await request.json().catch(() => null);
       if (!body) return jsonRes({ error: "بيانات الطلب غير صالحة" }, 400);
+
+      const pin = String(body.pin || "").trim();
+      if (!pin || pin !== staffPin) {
+        return jsonRes({ error: "غير مصرح" }, 401);
+      }
 
       const customerId = Number(body.customer_id);
       const amount = Number(body.amount_lyd);
@@ -989,13 +1012,13 @@ export default {
 
     // API استبدال النقاط
     if (path === "/api/transaction/redeem" && request.method === "POST") {
-      const cookies = parseCookies(request);
-      if (!cookies.staff_auth || (await verifySignedValue(cookies.staff_auth, secret)) !== "ok") {
-        return jsonRes({ error: "غير مصرح" }, 401);
-      }
-
       const body = await request.json().catch(() => null);
       if (!body) return jsonRes({ error: "بيانات الطلب غير صالحة" }, 400);
+
+      const pin = String(body.pin || "").trim();
+      if (!pin || pin !== staffPin) {
+        return jsonRes({ error: "غير مصرح" }, 401);
+      }
 
       const customerId = Number(body.customer_id);
       const points = Math.floor(Number(body.points));

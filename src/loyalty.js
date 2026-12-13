@@ -111,6 +111,14 @@ export async function applyRedeemTransaction(txRunner, { customerId, pointsToRed
 }
 
 export async function applyRefundReversal(txRunner, { customerId, transactionId, note }) {
+  let targetTxId = null;
+  if (transactionId !== undefined && transactionId !== null && String(transactionId).trim() !== "") {
+    targetTxId = Number(transactionId);
+    if (!Number.isSafeInteger(targetTxId) || targetTxId <= 0) {
+      throw Object.assign(new Error("رقم العملية غير صالح."), { status: 400 });
+    }
+  }
+
   return runTx(txRunner, async (query) => {
     // Lock customer first to serialize concurrent refunds and balance updates.
     const locked = await query(
@@ -124,12 +132,12 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
       throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
     }
 
-    const txLookup = transactionId
+    const txLookup = targetTxId
       ? await query(
           `SELECT id, tx_type, amount_lyd, points_delta
            FROM transactions
-           WHERE id = $1 AND customer_id = $2 AND tx_type IN ('EARN', 'REDEEM')`,
-          [Number(transactionId), customerId]
+           WHERE id = $1 AND customer_id = $2`,
+          [targetTxId, customerId]
         )
       : await query(
           `SELECT id, tx_type, amount_lyd, points_delta
@@ -145,6 +153,10 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
     }
 
     const origTx = txLookup.rows[0];
+    if (origTx.tx_type !== "EARN" && origTx.tx_type !== "REDEEM") {
+      throw Object.assign(new Error("لا يمكن عكس عملية من هذا النوع."), { status: 400 });
+    }
+
     const existingReversal = await query(
       `SELECT id FROM transactions WHERE reference_tx_id = $1 LIMIT 1`,
       [origTx.id]
@@ -176,12 +188,25 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
       tx = await query(
         `INSERT INTO transactions (customer_id, tx_type, amount_lyd, points_delta, note, reference_tx_id)
          VALUES ($1, 'REFUND', $2, $3, $4, $5)
-         RETURNING id, tx_type, amount_lyd, points_delta, note, created_at`,
+         RETURNING id, tx_type, amount_lyd, points_delta, note, reference_tx_id, created_at`,
         [customerId, roundMoney(origTx.amount_lyd), reversalDelta, refundNote, origTx.id]
       );
     } catch (err) {
       if (err && err.code === "23505") {
         throw Object.assign(new Error("تم عكس هذه العملية مسبقاً."), { status: 409 });
+      }
+      if (err && err.code === "23514") {
+        console.error(
+          JSON.stringify({
+            event: "tx_type_constraint_violation",
+            constraint: err.constraint || "transactions_tx_type_check",
+            message: err.message,
+          })
+        );
+        throw Object.assign(
+          new Error("قيد قاعدة البيانات يمنع تسجيل المرتجع (REFUND). يرجى تشغيل ترحيل قاعدة البيانات."),
+          { status: 503 }
+        );
       }
       throw err;
     }

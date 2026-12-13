@@ -395,6 +395,50 @@ export function qrEncoderScriptBlock() {
   `;
 }
 
+export function whatsappShareScriptBlock() {
+  return `
+    function formatWhatsAppPhone(rawPhone) {
+      const ascii = String(rawPhone || "")
+        .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+        .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+      let digits = ascii.replace(/[^0-9]/g, "");
+      if (!digits) return null;
+      if (digits.startsWith("00218") && digits.length >= 14) {
+        digits = "218" + digits.slice(5);
+      } else if (digits.startsWith("00")) {
+        digits = digits.slice(2);
+      } else if (/^0[29]\\d{8}$/.test(digits)) {
+        digits = "218" + digits.slice(1);
+      } else if (/^9\\d{8}$/.test(digits)) {
+        digits = "218" + digits;
+      }
+      if (digits.startsWith("0") || digits.length < 8 || digits.length > 15) {
+        return null;
+      }
+      return digits;
+    }
+
+    function buildWhatsAppLoyaltyMessage(customer, brandName) {
+      return "مرحباً " + (customer.full_name || "") + "، رصيدك في " + (brandName || "") + " هو " + customer.points + " نقطة (المستوى: " + (customer.tier || "") + ").";
+    }
+
+    function shareCustomerViaWhatsApp(customer, brandName, onError) {
+      if (!customer) {
+        if (onError) onError("يرجى تحديد العميل أولاً.");
+        return false;
+      }
+      const waPhone = formatWhatsAppPhone(customer.phone);
+      if (!waPhone) {
+        if (onError) onError("لا يمكن المشاركة عبر واتساب: رقم هاتف العميل غير صالح أو غير متوفر.");
+        return false;
+      }
+      const text = buildWhatsAppLoyaltyMessage(customer, brandName);
+      window.open("https://wa.me/" + waPhone + "?text=" + encodeURIComponent(text), "_blank", "noopener");
+      return true;
+    }
+  `;
+}
+
 export function renderCustomerPage({ brandName, currency }) {
   const safeBrand = escapeHtml(brandName);
   const safeCurrency = escapeHtml(currency);
@@ -455,7 +499,6 @@ export function renderCustomerPage({ brandName, currency }) {
           </div>
         </div>
 
-        <button type="button" id="wa-btn" class="secondary full no-print">${lucideIcon("gift")} مشاركة رصيدي عبر واتساب</button>
         <button type="button" id="logout-btn" class="ghost full no-print">تغيير رقم الهاتف</button>
 
         <h3 style="margin:18px 0 8px;font-size:15px">سجل العمليات الأخيرة</h3>
@@ -471,7 +514,6 @@ export function renderCustomerPage({ brandName, currency }) {
 
   <script>
     ${qrEncoderScriptBlock()}
-    const BRAND = document.body.dataset.brand || "";
     let currentCustomer = null;
     let currentQrSvg = "";
 
@@ -561,11 +603,6 @@ export function renderCustomerPage({ brandName, currency }) {
       }
     });
     document.getElementById("c-print-qr").addEventListener("click", () => window.print());
-    document.getElementById("wa-btn").addEventListener("click", function() {
-      if (!currentCustomer) return;
-      const text = "مرحباً " + currentCustomer.full_name + "، رصيدي في " + BRAND + " هو " + currentCustomer.points + " نقطة (المستوى: " + currentCustomer.tier + ").";
-      window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
-    });
     document.getElementById("logout-btn").addEventListener("click", function() {
       localStorage.removeItem("nafaes_phone");
       currentCustomer = null;
@@ -770,7 +807,7 @@ export function renderStaffPage({ brandName, currency }) {
     .reticle { position: absolute; inset: 18%; border: 2px solid #e8be6a; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.28); }
   </style>
 </head>
-<body data-currency="${safeCurrency}">
+<body data-brand="${safeBrand}" data-currency="${safeCurrency}">
   <div class="wrap">
     <div id="pin-screen" class="box">
       <div class="brand-header">
@@ -852,6 +889,7 @@ export function renderStaffPage({ brandName, currency }) {
           الرصيد: <span id="sc-points">0</span> نقطة | المستوى: <span id="sc-tier"></span> | QR: <span id="sc-qr-status"></span>
         </div>
         <div id="sc-tx-list" class="muted" style="margin-top:8px"></div>
+        <button type="button" id="staff-wa-btn" class="secondary full no-print" style="margin-top:10px">${lucideIcon("gift")} مشاركة الرصيد عبر واتساب</button>
       </div>
 
       <label>بحث يدوي (هاتف / رقم عضوية ND-... / اسم / رمز QR)</label>
@@ -938,6 +976,8 @@ export function renderStaffPage({ brandName, currency }) {
 
   <script>
     ${qrEncoderScriptBlock()}
+    ${whatsappShareScriptBlock()}
+    const BRAND = document.body.dataset.brand || "";
     const CURRENCY = document.body.dataset.currency || "";
     const pinScreen = document.getElementById("pin-screen");
     const cashierScreen = document.getElementById("cashier-screen");
@@ -986,6 +1026,11 @@ export function renderStaffPage({ brandName, currency }) {
       const wrap = document.getElementById("sc-tx-list");
       wrap.textContent = "";
       if (!activeTransactions || activeTransactions.length === 0) return;
+      const reversedIds = new Set(
+        activeTransactions
+          .filter((t) => t && t.reference_tx_id)
+          .map((t) => Number(t.reference_tx_id))
+      );
       const title = document.createElement("div");
       title.textContent = "آخر العمليات (اضغط على رقم العملية لاختيارها للعكس):";
       wrap.appendChild(title);
@@ -994,8 +1039,9 @@ export function renderStaffPage({ brandName, currency }) {
         chip.type = "button";
         chip.className = "tx-chip";
         const sign = Number(tx.points_delta) > 0 ? "+" : "";
-        chip.textContent = "#" + tx.id + " " + tx.tx_type + " (" + sign + tx.points_delta + ")";
-        if (tx.tx_type === "EARN" || tx.tx_type === "REDEEM") {
+        const isReversed = reversedIds.has(Number(tx.id));
+        chip.textContent = "#" + tx.id + " " + tx.tx_type + " (" + sign + tx.points_delta + ")" + (isReversed ? " [معكوسة]" : "");
+        if ((tx.tx_type === "EARN" || tx.tx_type === "REDEEM") && !isReversed) {
           chip.addEventListener("click", function() {
             document.getElementById("s-refund-tx-id").value = String(tx.id);
           });
@@ -1181,6 +1227,19 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("s-search").value = "";
     });
 
+    document.getElementById("staff-wa-btn").addEventListener("click", function() {
+      if (!activeCustomer) {
+        setBanner(out, "يرجى تحديد العميل أولاً قبل المشاركة عبر واتساب.", "err");
+        return;
+      }
+      const ok = shareCustomerViaWhatsApp(activeCustomer, BRAND, function(errMsg) {
+        setBanner(out, errMsg, "err");
+      });
+      if (ok) {
+        setBanner(out, "تم فتح واتساب لمشاركة رصيد العميل " + activeCustomer.full_name + ".", "ok");
+      }
+    });
+
     function resetInactivityTimer() {
       if (inactivityTimer) clearTimeout(inactivityTimer);
       if (cashierScreen.classList.contains("hidden")) return;
@@ -1207,6 +1266,9 @@ export function renderStaffPage({ brandName, currency }) {
     async function lockCashierUI(reasonMessage) {
       stopCamera();
       if (inactivityTimer) clearTimeout(inactivityTimer);
+      setActiveCustomer(null);
+      document.getElementById("s-search").value = "";
+      clearOperationFields();
       await fetch("/api/staff/lock", { method: "POST" }).catch(() => {});
       pinInput.value = "";
       cashierScreen.classList.add("hidden");

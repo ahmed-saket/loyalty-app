@@ -657,7 +657,7 @@ export default {
       }
 
       const txs = await sql`
-        SELECT id, tx_type, amount_lyd, points_delta, note, created_at
+        SELECT id, tx_type, amount_lyd, points_delta, note, reference_tx_id, created_at
         FROM transactions
         WHERE customer_id = ${found.customer.id}
         ORDER BY id DESC

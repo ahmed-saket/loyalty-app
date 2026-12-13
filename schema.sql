@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS customers (
 CREATE TABLE IF NOT EXISTS transactions (
   id SERIAL PRIMARY KEY,
   customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
-  tx_type TEXT NOT NULL,
+  tx_type TEXT NOT NULL CONSTRAINT transactions_tx_type_check CHECK (tx_type IN ('EARN', 'REDEEM', 'REFUND')),
   amount_lyd DOUBLE PRECISION NOT NULL DEFAULT 0,
   points_delta INTEGER NOT NULL,
   note TEXT,

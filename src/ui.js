@@ -1088,7 +1088,14 @@ export function renderStaffPage({ brandName, currency }) {
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة";
+          out.textContent =
+            "تمت إضافة " +
+            data.earned_points +
+            " نقطة للعميل " +
+            data.customer.full_name +
+            "\nالرصيد الحالي: " +
+            data.customer.points +
+            " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";

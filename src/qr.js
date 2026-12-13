@@ -1,7 +1,47 @@
 import { computeTier } from "./loyalty.js";
 
+function toAsciiDigits(raw = "") {
+  return String(raw)
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
 export function normalizePhone(raw = "") {
-  return String(raw).replace(/[^\d+]/g, "").trim();
+  const ascii = toAsciiDigits(raw).trim();
+  const hasPlus = ascii.startsWith("+");
+  const digits = ascii.replace(/\D/g, "");
+  if (!digits) return "";
+
+  if (digits.startsWith("00218") && digits.length >= 14) {
+    return "0" + digits.slice(5);
+  }
+  if (digits.startsWith("218") && digits.length >= 12) {
+    return "0" + digits.slice(3);
+  }
+  if (/^9\d{8}$/.test(digits)) {
+    return "0" + digits;
+  }
+  if (/^0[29]\d{8}$/.test(digits)) {
+    return digits;
+  }
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function phoneCandidates(raw = "") {
+  const ascii = toAsciiDigits(raw).trim();
+  const stripped = ascii.replace(/[^\d+]/g, "");
+  const norm = normalizePhone(raw);
+  const digits = norm.replace(/\D/g, "");
+  const set = new Set();
+  if (norm) set.add(norm);
+  if (stripped) set.add(stripped);
+  if (digits) set.add(digits);
+  if (/^0[29]\d{8}$/.test(digits)) {
+    set.add(`+218${digits.slice(1)}`);
+    set.add(`218${digits.slice(1)}`);
+    set.add(`00218${digits.slice(1)}`);
+  }
+  return Array.from(set).filter(Boolean);
 }
 
 export function isValidPhone(phone) {
@@ -80,9 +120,18 @@ export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM") {
         qr_status = 'ACTIVE',
         qr_created_at = COALESCE(qr_created_at, NOW()),
         qr_revoked_at = NULL
-    WHERE id = ${customerId}
+    WHERE id = ${customerId} AND qr_token IS NULL
     RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at
   `;
+
+  if (updated.length === 0) {
+    const retry = await sql`
+      SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
+      FROM customers
+      WHERE id = ${customerId}
+    `;
+    return retry[0] || null;
+  }
 
   await sql`
     INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
@@ -92,7 +141,8 @@ export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM") {
 }
 
 export async function identifyCustomer(sql, { qrToken = "", query = "", phone = "" }) {
-  const cleanToken = String(qrToken || "").trim();
+  const rawQuery = String(query || "").trim();
+  const cleanToken = String(qrToken || (rawQuery.startsWith("nfq_") ? rawQuery : "")).trim();
   if (cleanToken) {
     const rows = await sql`SELECT * FROM customers WHERE qr_token = ${cleanToken}`;
     if (rows.length === 0) {
@@ -109,7 +159,7 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
     return { ok: true, customer: rows[0] };
   }
 
-  const rawSearch = String(phone || query || "").trim();
+  const rawSearch = String(phone || rawQuery || "").trim();
   if (!rawSearch) {
     return { ok: false, status: 400, error: "يرجى مسح رمز QR أو إدخال رقم الهاتف أو العضوية أو الاسم." };
   }
@@ -120,9 +170,10 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
     if (byId.length > 0) return { ok: true, customer: byId[0] };
   }
 
-  const normPhone = normalizePhone(rawSearch);
-  if (normPhone.replace(/\D/g, "").length >= 6) {
-    const byPhone = await sql`SELECT * FROM customers WHERE phone = ${normPhone}`;
+  const candidates = phoneCandidates(rawSearch);
+  const normDigits = normalizePhone(rawSearch).replace(/\D/g, "");
+  if (normDigits.length >= 6 && candidates.length > 0) {
+    const byPhone = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
     if (byPhone.length > 0) return { ok: true, customer: byPhone[0] };
   }
 
@@ -130,9 +181,16 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
     SELECT * FROM customers
     WHERE LOWER(full_name) LIKE ${"%" + rawSearch.toLowerCase() + "%"}
     ORDER BY id DESC
-    LIMIT 1
+    LIMIT 2
   `;
-  if (byName.length > 0) return { ok: true, customer: byName[0] };
+  if (byName.length > 1) {
+    return {
+      ok: false,
+      status: 409,
+      error: "يوجد أكثر من عميل مطابق لهذا الاسم. يرجى البحث برقم الهاتف أو رقم العضوية.",
+    };
+  }
+  if (byName.length === 1) return { ok: true, customer: byName[0] };
 
   return { ok: false, status: 404, error: "لم يتم العثور على عميل مطابق." };
 }

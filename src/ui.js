@@ -1,3 +1,12 @@
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 function sharedStyles() {
   return `
     :root {
@@ -32,7 +41,9 @@ function sharedStyles() {
     .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 10px; font-weight: 600; white-space: pre-line; }
     .banner.ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #bbf7d0; }
     .banner.err { background: var(--err-bg); color: var(--err-ink); border: 1px solid #fecaca; }
+    .banner.neutral { background: #f9f7f3; color: #1f1d1a; border: 1px solid #ebe5da; }
     .tx { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 13px; }
+    .tx-chip { display: inline-flex; align-items: center; gap: 4px; background: #eee8dd; color: var(--ink); border-radius: 8px; padding: 4px 8px; font-size: 12px; margin: 3px 0 0 4px; cursor: pointer; border: 0; font-weight: 600; }
     .nav-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee6d8; font-size: 13px; }
     .nav-link { display: inline-flex; align-items: center; gap: 6px; color: var(--brand-gold); text-decoration: none; font-weight: 700; }
     .hidden { display: none !important; }
@@ -73,30 +84,52 @@ function lucideIcon(name) {
   return icons[name] || "";
 }
 
-function qrEncoderScriptBlock() {
+export function qrEncoderScriptBlock() {
   return `
     function generateRealQrMatrix(text) {
-      const N = 25;
-      const bytes = Array.from(new TextEncoder().encode(String(text || ""))).slice(0, 32);
+      const VERSIONS = [
+        { v: 1, size: 21, dataCw: 19, ecCw: 7, maxBytes: 17, align: [] },
+        { v: 2, size: 25, dataCw: 34, ecCw: 10, maxBytes: 32, align: [6, 18] },
+        { v: 3, size: 29, dataCw: 55, ecCw: 15, maxBytes: 53, align: [6, 22] },
+        { v: 4, size: 33, dataCw: 80, ecCw: 20, maxBytes: 78, align: [6, 26] },
+        { v: 5, size: 37, dataCw: 108, ecCw: 26, maxBytes: 106, align: [6, 30] },
+      ];
+
+      const rawBytes = Array.from(new TextEncoder().encode(String(text || "")));
+      const spec = VERSIONS.find((item) => rawBytes.length <= item.maxBytes) || VERSIONS[VERSIONS.length - 1];
+      const bytes = rawBytes.slice(0, spec.maxBytes);
+      const N = spec.size;
+
+      // Byte mode bit stream (ISO/IEC 18004)
+      const dataBits = [];
+      function pushBits(val, len) {
+        for (let b = len - 1; b >= 0; b--) dataBits.push(((val >>> b) & 1) === 1);
+      }
+      pushBits(0b0100, 4);
+      pushBits(bytes.length, 8);
+      for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+
+      const maxDataBits = spec.dataCw * 8;
+      const termLen = Math.min(4, maxDataBits - dataBits.length);
+      for (let i = 0; i < termLen; i++) dataBits.push(false);
+      while (dataBits.length % 8 !== 0) dataBits.push(false);
 
       const dataCw = [];
-      dataCw.push((4 << 4) | ((bytes.length >>> 4) & 0x0f));
-      dataCw.push(((bytes.length << 4) & 0xf0) | ((bytes[0] >>> 4) & 0x0f));
-      for (let i = 0; i < bytes.length; i++) {
-        const hi = (bytes[i] << 4) & 0xf0;
-        const lo = (i + 1 < bytes.length) ? ((bytes[i + 1] >>> 4) & 0x0f) : 0;
-        if (i > 0) dataCw.push(hi | lo);
-      }
-      if (bytes.length > 0) {
-        dataCw.push((bytes[bytes.length - 1] << 4) & 0xf0);
+      for (let i = 0; i < dataBits.length; i += 8) {
+        let byte = 0;
+        for (let b = 0; b < 8; b++) {
+          byte = (byte << 1) | (dataBits[i + b] ? 1 : 0);
+        }
+        dataCw.push(byte);
       }
       const padBytes = [0xec, 0x11];
       let pIdx = 0;
-      while (dataCw.length < 44) {
+      while (dataCw.length < spec.dataCw) {
         dataCw.push(padBytes[pIdx % 2]);
         pIdx++;
       }
 
+      // GF(256) with primitive polynomial 0x11d
       const exp = new Array(256);
       const log = new Array(256);
       let x = 1;
@@ -114,7 +147,7 @@ function qrEncoderScriptBlock() {
       }
 
       let gen = [1];
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < spec.ecCw; i++) {
         const next = new Array(gen.length + 1).fill(0);
         for (let j = 0; j < gen.length; j++) {
           next[j] ^= gen[j];
@@ -123,12 +156,12 @@ function qrEncoderScriptBlock() {
         gen = next;
       }
 
-      const ecc = new Array(10).fill(0);
+      const ecc = new Array(spec.ecCw).fill(0);
       for (let i = 0; i < dataCw.length; i++) {
         const factor = dataCw[i] ^ ecc[0];
-        for (let j = 0; j < 9; j++) ecc[j] = ecc[j + 1];
-        ecc[9] = 0;
-        for (let j = 0; j < 10; j++) {
+        for (let j = 0; j < spec.ecCw - 1; j++) ecc[j] = ecc[j + 1];
+        ecc[spec.ecCw - 1] = 0;
+        for (let j = 0; j < spec.ecCw; j++) {
           ecc[j] ^= gfMul(gen[j + 1], factor);
         }
       }
@@ -138,7 +171,7 @@ function qrEncoderScriptBlock() {
         for (let b = 7; b >= 0; b--) bits.push(((cw >>> b) & 1) === 1);
       });
 
-      const grid = Array.from({ length: N }, () => Array(N).fill(null));
+      const baseGrid = Array.from({ length: N }, () => Array(N).fill(false));
       const reserved = Array.from({ length: N }, () => Array(N).fill(false));
 
       function drawFinder(r0, c0) {
@@ -149,7 +182,7 @@ function qrEncoderScriptBlock() {
             const border = r === -1 || r === 7 || c === -1 || c === 7;
             const outer = r === 0 || r === 6 || c === 0 || c === 6;
             const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-            grid[rr][cc] = !border && (outer || inner);
+            baseGrid[rr][cc] = !border && (outer || inner);
             reserved[rr][cc] = true;
           }
         }
@@ -158,22 +191,28 @@ function qrEncoderScriptBlock() {
       drawFinder(0, N - 7);
       drawFinder(N - 7, 0);
 
-      for (let r = -2; r <= 2; r++) {
-        for (let c = -2; c <= 2; c++) {
-          const rr = 18 + r, cc = 18 + c;
-          grid[rr][cc] = Math.max(Math.abs(r), Math.abs(c)) !== 1;
-          reserved[rr][cc] = true;
+      for (let i = 0; i < spec.align.length; i++) {
+        for (let j = 0; j < spec.align.length; j++) {
+          const cr = spec.align[i], cc = spec.align[j];
+          if (reserved[cr][cc]) continue;
+          for (let dr = -2; dr <= 2; dr++) {
+            for (let dc = -2; dc <= 2; dc++) {
+              baseGrid[cr + dr][cc + dc] = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+              reserved[cr + dr][cc + dc] = true;
+            }
+          }
         }
       }
 
       for (let i = 8; i < N - 8; i++) {
         const val = i % 2 === 0;
-        if (!reserved[6][i]) { grid[6][i] = val; reserved[6][i] = true; }
-        if (!reserved[i][6]) { grid[i][6] = val; reserved[i][6] = true; }
+        if (!reserved[6][i]) { baseGrid[6][i] = val; reserved[6][i] = true; }
+        if (!reserved[i][6]) { baseGrid[i][6] = val; reserved[i][6] = true; }
       }
 
-      grid[17][8] = true;
-      reserved[17][8] = true;
+      // Dark module at (4*version + 9, 8)
+      baseGrid[4 * spec.v + 9][8] = true;
+      reserved[4 * spec.v + 9][8] = true;
 
       for (let i = 0; i < 9; i++) {
         reserved[8][i] = true;
@@ -184,43 +223,152 @@ function qrEncoderScriptBlock() {
         reserved[N - 1 - i][8] = true;
       }
 
-      let bitIdx = 0;
-      let upward = true;
-      for (let col = N - 1; col >= 1; col -= 2) {
-        if (col === 6) col = 5;
-        for (let step = 0; step < N; step++) {
-          const row = upward ? (N - 1 - step) : step;
-          for (let d = 0; d < 2; d++) {
-            const c = col - d;
-            if (!reserved[row][c]) {
-              const rawBit = bitIdx < bits.length ? bits[bitIdx++] : false;
-              const mask0 = (row + c) % 2 === 0;
-              grid[row][c] = mask0 ? !rawBit : rawBit;
+      function computeFormatBits(mask) {
+        const fmtData = (1 << 3) | mask; // EC Level L = 01
+        let rem = fmtData << 10;
+        const poly = 0x537;
+        for (let bit = 14; bit >= 10; bit--) {
+          if ((rem >>> bit) & 1) rem ^= poly << (bit - 10);
+        }
+        const raw = ((fmtData << 10) | rem) ^ 0x5412;
+        const out = [];
+        for (let i = 14; i >= 0; i--) out.push(((raw >>> i) & 1) === 1);
+        return out;
+      }
+
+      function maskPredicate(mask, r, c) {
+        switch (mask) {
+          case 0: return (r + c) % 2 === 0;
+          case 1: return r % 2 === 0;
+          case 2: return c % 3 === 0;
+          case 3: return (r + c) % 3 === 0;
+          case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+          case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
+          case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+          default: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+        }
+      }
+
+      function buildMaskedGrid(mask) {
+        const g = baseGrid.map((row) => row.slice());
+        let bitIdx = 0;
+        let upward = true;
+        for (let col = N - 1; col >= 1; col -= 2) {
+          if (col === 6) col = 5;
+          for (let step = 0; step < N; step++) {
+            const row = upward ? (N - 1 - step) : step;
+            for (let d = 0; d < 2; d++) {
+              const c = col - d;
+              if (!reserved[row][c]) {
+                const rawBit = bitIdx < bits.length ? bits[bitIdx++] : false;
+                g[row][c] = maskPredicate(mask, row, c) ? !rawBit : rawBit;
+              }
             }
           }
+          upward = !upward;
         }
-        upward = !upward;
+
+        const fmtBits = computeFormatBits(mask);
+        const tlCoords = [
+          [8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],
+          [7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]
+        ];
+        for (let i = 0; i < 15; i++) {
+          g[tlCoords[i][0]][tlCoords[i][1]] = fmtBits[i];
+        }
+        for (let i = 0; i < 7; i++) {
+          g[N - 1 - i][8] = fmtBits[i];
+        }
+        for (let i = 7; i < 15; i++) {
+          g[8][N - 15 + i] = fmtBits[i];
+        }
+        return g;
       }
 
-      const fmtBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
-      const topLeftR = [0,1,2,3,4,5,7,8,8,8,8,8,8,8,8];
-      const topLeftC = [8,8,8,8,8,8,8,8,7,5,4,3,2,1,0];
-      for (let i = 0; i < 15; i++) {
-        grid[topLeftR[i]][topLeftC[i]] = fmtBits[i] === 1;
-      }
-      for (let i = 0; i < 8; i++) {
-        grid[8][N - 1 - i] = fmtBits[i] === 1;
-      }
-      for (let i = 8; i < 15; i++) {
-        grid[N - 15 + i][8] = fmtBits[i] === 1;
+      function penaltyScore(g) {
+        let score = 0;
+        for (let r = 0; r < N; r++) {
+          let runColor = g[r][0], runLen = 1;
+          for (let c = 1; c < N; c++) {
+            if (g[r][c] === runColor) {
+              runLen++;
+            } else {
+              if (runLen >= 5) score += 3 + (runLen - 5);
+              runColor = g[r][c];
+              runLen = 1;
+            }
+          }
+          if (runLen >= 5) score += 3 + (runLen - 5);
+        }
+        for (let c = 0; c < N; c++) {
+          let runColor = g[0][c], runLen = 1;
+          for (let r = 1; r < N; r++) {
+            if (g[r][c] === runColor) {
+              runLen++;
+            } else {
+              if (runLen >= 5) score += 3 + (runLen - 5);
+              runColor = g[r][c];
+              runLen = 1;
+            }
+          }
+          if (runLen >= 5) score += 3 + (runLen - 5);
+        }
+        for (let r = 0; r < N - 1; r++) {
+          for (let c = 0; c < N - 1; c++) {
+            const v = g[r][c];
+            if (v === g[r][c + 1] && v === g[r + 1][c] && v === g[r + 1][c + 1]) score += 3;
+          }
+        }
+        const patA = [true, false, true, true, true, false, true, false, false, false, false];
+        const patB = [false, false, false, false, true, false, true, true, true, false, true];
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c <= N - 11; c++) {
+            let mA = true, mB = true;
+            for (let k = 0; k < 11; k++) {
+              if (g[r][c + k] !== patA[k]) mA = false;
+              if (g[r][c + k] !== patB[k]) mB = false;
+            }
+            if (mA) score += 40;
+            if (mB) score += 40;
+          }
+        }
+        for (let c = 0; c < N; c++) {
+          for (let r = 0; r <= N - 11; r++) {
+            let mA = true, mB = true;
+            for (let k = 0; k < 11; k++) {
+              if (g[r + k][c] !== patA[k]) mA = false;
+              if (g[r + k][c] !== patB[k]) mB = false;
+            }
+            if (mA) score += 40;
+            if (mB) score += 40;
+          }
+        }
+        let dark = 0;
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) if (g[r][c]) dark++;
+        }
+        const pct = (dark * 100) / (N * N);
+        score += Math.floor(Math.abs(pct - 50) / 5) * 10;
+        return score;
       }
 
-      return { grid, size: N };
+      let bestGrid = null;
+      let bestScore = Infinity;
+      for (let m = 0; m < 8; m++) {
+        const candidate = buildMaskedGrid(m);
+        const s = penaltyScore(candidate);
+        if (s < bestScore) {
+          bestScore = s;
+          bestGrid = candidate;
+        }
+      }
+
+      return { grid: bestGrid, size: N };
     }
 
     function buildQrSvg(text, pxSize = 180) {
       const { grid, size } = generateRealQrMatrix(text);
-      const pad = 3;
+      const pad = 4;
       const total = size + pad * 2;
       let rects = "";
       for (let r = 0; r < size; r++) {
@@ -248,23 +396,25 @@ function qrEncoderScriptBlock() {
 }
 
 export function renderCustomerPage({ brandName, currency }) {
+  const safeBrand = escapeHtml(brandName);
+  const safeCurrency = escapeHtml(currency);
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
-  <title>${brandName} — بطاقة الولاء</title>
+  <title>${safeBrand} — بطاقة الولاء</title>
   <style>${sharedStyles()}</style>
 </head>
-<body data-brand="${brandName}" data-currency="${currency}">
+<body data-brand="${safeBrand}" data-currency="${safeCurrency}">
   <div class="wrap">
     <div class="box">
       <div class="brand-header">
         <div class="brand-identity">
           ${brandLogoSvg()}
           <div>
-            <h1>${brandName}</h1>
+            <h1>${safeBrand}</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
           </div>
         </div>
@@ -289,7 +439,7 @@ export function renderCustomerPage({ brandName, currency }) {
           </div>
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="c-member-no"></span></div>
           <div class="pts"><span id="c-points">0</span> نقطة</div>
-          <div class="muted" style="color:#efe6d8">إجمالي المشتريات: <span id="c-spent">0</span> ${currency}</div>
+          <div class="muted" style="color:#efe6d8">إجمالي المشتريات: <span id="c-spent">0</span> ${safeCurrency}</div>
           <div id="tier-progress-text" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
           <div class="bar-bg"><div id="tier-bar" class="bar-fill"></div></div>
         </div>
@@ -355,27 +505,54 @@ export function renderCustomerPage({ brandName, currency }) {
       }
 
       const txList = document.getElementById("tx-list");
-      txList.innerHTML = (txs && txs.length)
-        ? txs.map(function(t) {
-            const sign = t.points_delta > 0 ? "+" : "";
-            return '<div class="tx"><span>' + (t.note || t.tx_type) + '</span><strong>' + sign + t.points_delta + ' نقطة</strong></div>';
-          }).join("")
-        : '<div class="muted">لا توجد عمليات بعد.</div>';
+      txList.textContent = "";
+      if (txs && txs.length) {
+        txs.forEach(function(t) {
+          const row = document.createElement("div");
+          row.className = "tx";
+          const labelSpan = document.createElement("span");
+          labelSpan.textContent = t.note || t.tx_type || "";
+          const ptsStrong = document.createElement("strong");
+          const sign = Number(t.points_delta) > 0 ? "+" : "";
+          ptsStrong.textContent = sign + t.points_delta + " نقطة";
+          row.appendChild(labelSpan);
+          row.appendChild(ptsStrong);
+          txList.appendChild(row);
+        });
+      } else {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "لا توجد عمليات بعد.";
+        txList.appendChild(empty);
+      }
     }
 
-    document.getElementById("login-btn").addEventListener("click", async function() {
+    async function doCustomerLogin() {
       const authMsg = document.getElementById("auth-msg");
       authMsg.textContent = "";
       const phone = document.getElementById("phone-input").value.trim();
-      const res = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone })
-      });
-      const data = await res.json();
-      if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
-      localStorage.setItem("nafaes_phone", phone);
-      renderCustomer(data.customer, data.transactions || []);
+      if (!phone) {
+        authMsg.textContent = "يرجى إدخال رقم الهاتف.";
+        return;
+      }
+      try {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
+        localStorage.setItem("nafaes_phone", phone);
+        renderCustomer(data.customer, data.transactions || []);
+      } catch (_) {
+        authMsg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
+      }
+    }
+
+    document.getElementById("login-btn").addEventListener("click", doCustomerLogin);
+    document.getElementById("phone-input").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); doCustomerLogin(); }
     });
 
     document.getElementById("c-dl-qr").addEventListener("click", function() {
@@ -386,8 +563,8 @@ export function renderCustomerPage({ brandName, currency }) {
     document.getElementById("c-print-qr").addEventListener("click", () => window.print());
     document.getElementById("wa-btn").addEventListener("click", function() {
       if (!currentCustomer) return;
-      const text = "مرحباً " + currentCustomer.full_name + "، رصيدك في " + BRAND + " هو " + currentCustomer.points + " نقطة (المستوى: " + currentCustomer.tier + ").";
-      window.open("https://wa.me/" + String(currentCustomer.phone || "").replace(/[^0-9]/g, "") + "?text=" + encodeURIComponent(text), "_blank");
+      const text = "مرحباً " + currentCustomer.full_name + "، رصيدي في " + BRAND + " هو " + currentCustomer.points + " نقطة (المستوى: " + currentCustomer.tier + ").";
+      window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
     });
     document.getElementById("logout-btn").addEventListener("click", function() {
       localStorage.removeItem("nafaes_phone");
@@ -397,9 +574,11 @@ export function renderCustomerPage({ brandName, currency }) {
     });
 
     const savedPhone = localStorage.getItem("nafaes_phone");
-    if (savedPhone) {
+    if (savedPhone && savedPhone !== "undefined" && savedPhone !== "null") {
       document.getElementById("phone-input").value = savedPhone;
-      document.getElementById("login-btn").click();
+      doCustomerLogin();
+    } else if (savedPhone) {
+      localStorage.removeItem("nafaes_phone");
     }
   </script>
 </body>
@@ -407,23 +586,25 @@ export function renderCustomerPage({ brandName, currency }) {
 }
 
 export function renderRegistrationPage({ brandName, currency, otpRequired }) {
+  const safeBrand = escapeHtml(brandName);
+  const safeCurrency = escapeHtml(currency);
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
-  <title>${brandName} — تسجيل عضوية جديدة</title>
+  <title>${safeBrand} — تسجيل عضوية جديدة</title>
   <style>${sharedStyles()}</style>
 </head>
-<body data-brand="${brandName}" data-currency="${currency}" data-otp-required="${otpRequired ? "1" : "0"}">
+<body data-brand="${safeBrand}" data-currency="${safeCurrency}" data-otp-required="${otpRequired ? "1" : "0"}">
   <div class="wrap">
     <div class="box">
       <div class="brand-header">
         <div class="brand-identity">
           ${brandLogoSvg()}
           <div>
-            <h1>${brandName}</h1>
+            <h1>${safeBrand}</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
           </div>
         </div>
@@ -455,7 +636,7 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500;margin-top:12px">
           <input id="r-terms" type="checkbox" checked style="width:auto;margin-top:3px" />
-          <span>أوافق على سياسة الخصوصية وشروط وأحكام برنامج الولاء لمتجر ${brandName}.</span>
+          <span>أوافق على سياسة الخصوصية وشروط وأحكام برنامج الولاء لمتجر ${safeBrand}.</span>
         </label>
 
         <button type="button" id="r-submit" class="full">${lucideIcon("userPlus")} إتمام التسجيل وإصدار رمز QR</button>
@@ -467,7 +648,7 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
       </div>
 
       <div id="reg-success-view" class="hidden">
-        <div class="banner ok">أهلاً بك في ${brandName}! تم تفعيل عضويتك وإصدار رمز QR الخاص بك.</div>
+        <div class="banner ok">أهلاً بك في ${safeBrand}! تم تفعيل عضويتك وإصدار رمز QR الخاص بك.</div>
         <div class="card">
           <strong id="s-cust-name"></strong>
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="s-cust-member"></span></div>
@@ -499,50 +680,60 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
       msg.style.color = "#991b1b";
       msg.textContent = "";
       const phone = document.getElementById("r-phone").value.trim();
-      const res = await fetch("/api/register/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone })
-      });
-      const data = await res.json();
-      if (!res.ok) { msg.textContent = data.error || "تعذر إرسال الرمز"; return; }
-      if (data.sent) document.getElementById("otp-row").classList.remove("hidden");
-      msg.style.color = "#166534";
-      msg.textContent = data.message || "";
+      try {
+        const res = await fetch("/api/register/otp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.textContent = data.error || "تعذر إرسال الرمز"; return; }
+        if (data.sent) document.getElementById("otp-row").classList.remove("hidden");
+        msg.style.color = "#166534";
+        msg.textContent = data.message || "";
+      } catch (_) {
+        msg.textContent = "تعذر الاتصال بالخادم.";
+      }
     });
 
     document.getElementById("r-submit").addEventListener("click", async function() {
       const msg = document.getElementById("r-msg");
       msg.style.color = "#991b1b";
       msg.textContent = "";
+      const submittedPhone = document.getElementById("r-phone").value.trim();
 
-      const res = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          full_name: document.getElementById("r-name").value.trim(),
-          phone: document.getElementById("r-phone").value.trim(),
-          email: document.getElementById("r-email").value.trim(),
-          date_of_birth: document.getElementById("r-dob").value.trim(),
-          otp_code: document.getElementById("r-otp").value.trim(),
-          accept_terms: document.getElementById("r-terms").checked
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) { msg.textContent = data.error || "تعذر التسجيل"; return; }
+      try {
+        const res = await fetch("/api/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            full_name: document.getElementById("r-name").value.trim(),
+            phone: submittedPhone,
+            email: document.getElementById("r-email").value.trim(),
+            date_of_birth: document.getElementById("r-dob").value.trim(),
+            otp_code: document.getElementById("r-otp").value.trim(),
+            accept_terms: document.getElementById("r-terms").checked
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.textContent = data.error || "تعذر التسجيل"; return; }
 
-      const c = data.customer;
-      localStorage.setItem("nafaes_phone", c.phone);
-      lastMemberNo = c.membership_number || "";
-      lastQrSvg = buildQrSvg(c.qr_token || "", 184);
+        const c = data.customer;
+        const phoneToStore = c.phone || submittedPhone;
+        if (phoneToStore) localStorage.setItem("nafaes_phone", phoneToStore);
+        lastMemberNo = c.membership_number || "";
+        lastQrSvg = buildQrSvg(c.qr_token || "", 184);
 
-      document.getElementById("s-cust-name").textContent = c.full_name;
-      document.getElementById("s-cust-member").textContent = lastMemberNo;
-      document.getElementById("s-cust-tier").textContent = c.tier;
-      document.getElementById("s-cust-pts").textContent = c.points;
-      document.getElementById("s-qr-wrap").innerHTML = lastQrSvg;
-      document.getElementById("reg-form-view").classList.add("hidden");
-      document.getElementById("reg-success-view").classList.remove("hidden");
+        document.getElementById("s-cust-name").textContent = c.full_name;
+        document.getElementById("s-cust-member").textContent = lastMemberNo;
+        document.getElementById("s-cust-tier").textContent = c.tier;
+        document.getElementById("s-cust-pts").textContent = c.points;
+        document.getElementById("s-qr-wrap").innerHTML = lastQrSvg;
+        document.getElementById("reg-form-view").classList.add("hidden");
+        document.getElementById("reg-success-view").classList.remove("hidden");
+      } catch (_) {
+        msg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
+      }
     });
 
     document.getElementById("s-dl-qr").addEventListener("click", () => {
@@ -555,13 +746,15 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
 }
 
 export function renderStaffPage({ brandName, currency }) {
+  const safeBrand = escapeHtml(brandName);
+  const safeCurrency = escapeHtml(currency);
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
-  <title>${brandName} — الكاشير</title>
+  <title>${safeBrand} — الكاشير</title>
   <style>
     ${sharedStyles()}
     .pin-display { text-align: center; font-size: 28px; letter-spacing: 10px; font-weight: 800; padding: 14px; background: #f6f4f0; border: 2px solid #d8d2c7; border-radius: 12px; margin: 12px 0; direction: ltr; }
@@ -577,14 +770,14 @@ export function renderStaffPage({ brandName, currency }) {
     .reticle { position: absolute; inset: 18%; border: 2px solid #e8be6a; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.28); }
   </style>
 </head>
-<body data-currency="${currency}">
+<body data-currency="${safeCurrency}">
   <div class="wrap">
     <div id="pin-screen" class="box">
       <div class="brand-header">
         <div class="brand-identity">
           ${brandLogoSvg()}
           <div>
-            <h1>${brandName} — الكاشير</h1>
+            <h1>${safeBrand} — الكاشير</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
           </div>
         </div>
@@ -620,7 +813,7 @@ export function renderStaffPage({ brandName, currency }) {
         <div class="brand-identity">
           ${brandLogoSvg()}
           <div>
-            <h1>${brandName} — الكاشير</h1>
+            <h1>${safeBrand} — الكاشير</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
           </div>
         </div>
@@ -658,6 +851,7 @@ export function renderStaffPage({ brandName, currency }) {
         <div style="margin-top:6px;font-weight:700">
           الرصيد: <span id="sc-points">0</span> نقطة | المستوى: <span id="sc-tier"></span> | QR: <span id="sc-qr-status"></span>
         </div>
+        <div id="sc-tx-list" class="muted" style="margin-top:8px"></div>
       </div>
 
       <label>بحث يدوي (هاتف / رقم عضوية ND-... / اسم / رمز QR)</label>
@@ -666,8 +860,8 @@ export function renderStaffPage({ brandName, currency }) {
         <button type="button" id="btn-search-customer" class="ghost" style="white-space:nowrap">بحث</button>
       </div>
 
-      <label>قيمة الفاتورة (${currency}) — لإضافة النقاط</label>
-      <input id="s-amount" type="number" step="0.01" placeholder="100" />
+      <label>قيمة الفاتورة (${safeCurrency}) — لإضافة النقاط</label>
+      <input id="s-amount" type="number" step="0.01" min="0.01" placeholder="100" />
 
       <label>نوع احتساب النقاط</label>
       <select id="s-mult">
@@ -676,10 +870,13 @@ export function renderStaffPage({ brandName, currency }) {
       </select>
 
       <label>عدد النقاط — للاستبدال</label>
-      <input id="s-redeem-pts" type="number" placeholder="50" />
+      <input id="s-redeem-pts" type="number" step="1" min="1" placeholder="50" />
 
-      <label>ملاحظة أو رقم عملية لعكسها (اختياري)</label>
+      <label>ملاحظة العملية (اختياري)</label>
       <input id="s-note" type="text" placeholder="مثال: فاتورة #104" />
+
+      <label>رقم عملية محدد للعكس (اختياري — اتركه فارغاً لعكس آخر عملية)</label>
+      <input id="s-refund-tx-id" type="number" step="1" min="1" placeholder="مثال: 42" />
 
       <div class="row3">
         <button type="button" class="secondary" id="btn-earn">${lucideIcon("gift")} إضافة نقاط</button>
@@ -687,7 +884,7 @@ export function renderStaffPage({ brandName, currency }) {
         <button type="button" class="ghost" id="btn-refund">عكس / مرتجع</button>
       </div>
 
-      <div id="s-result" class="banner ok" style="background:#f9f7f3;color:#1f1d1a;border-color:#ebe5da">جاهز للعمل.</div>
+      <div id="s-result" class="banner neutral">جاهز للعمل.</div>
 
       <div class="nav-row">
         <a class="nav-link" href="/">${lucideIcon("qr")} بطاقة العميل</a>
@@ -735,7 +932,7 @@ export function renderStaffPage({ brandName, currency }) {
         <button type="button" id="admin-enable-pin" class="secondary">تفعيل الحماية</button>
         <button type="button" id="admin-disable-pin" class="ghost">إيقاف الحماية</button>
       </div>
-      <div id="admin-msg" class="banner ok" style="background:#f9f7f3;color:#1f1d1a;border-color:#ebe5da">في انتظار إجراء المدير.</div>
+      <div id="admin-msg" class="banner neutral">في انتظار إجراء المدير.</div>
     </div>
   </div>
 
@@ -754,12 +951,18 @@ export function renderStaffPage({ brandName, currency }) {
     let sessionTtlMs = 15 * 60 * 1000;
     let inactivityTimer = null;
     let activeCustomer = null;
+    let activeTransactions = [];
     let txInFlight = false;
     let scanProcessing = false;
     let camStream = null;
     let scanRaf = null;
     let facingMode = "environment";
     let torchOn = false;
+
+    function setBanner(el, text, type = "neutral") {
+      el.textContent = text;
+      el.className = "banner " + type;
+    }
 
     function showPinBanner(text, type = "err") {
       pinStatus.textContent = text;
@@ -775,15 +978,48 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("s-amount").value = "";
       document.getElementById("s-redeem-pts").value = "";
       document.getElementById("s-note").value = "";
+      document.getElementById("s-refund-tx-id").value = "";
       document.getElementById("s-mult").value = "1";
     }
 
-    function setActiveCustomer(cust) {
+    function renderStaffTxList() {
+      const wrap = document.getElementById("sc-tx-list");
+      wrap.textContent = "";
+      if (!activeTransactions || activeTransactions.length === 0) return;
+      const title = document.createElement("div");
+      title.textContent = "آخر العمليات (اضغط على رقم العملية لاختيارها للعكس):";
+      wrap.appendChild(title);
+      activeTransactions.slice(0, 6).forEach(function(tx) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "tx-chip";
+        const sign = Number(tx.points_delta) > 0 ? "+" : "";
+        chip.textContent = "#" + tx.id + " " + tx.tx_type + " (" + sign + tx.points_delta + ")";
+        if (tx.tx_type === "EARN" || tx.tx_type === "REDEEM") {
+          chip.addEventListener("click", function() {
+            document.getElementById("s-refund-tx-id").value = String(tx.id);
+          });
+        } else {
+          chip.disabled = true;
+          chip.style.opacity = "0.65";
+        }
+        wrap.appendChild(chip);
+      });
+    }
+
+    function setActiveCustomer(cust, txs) {
       activeCustomer = cust;
       const box = document.getElementById("selected-customer-box");
       if (!cust) {
+        activeTransactions = [];
         box.classList.add("hidden");
+        document.getElementById("sc-tx-list").textContent = "";
         return;
+      }
+      if (Array.isArray(txs)) {
+        activeTransactions = txs.slice(0, 10);
+      } else if (txs && typeof txs === "object") {
+        activeTransactions = [txs].concat(activeTransactions).slice(0, 10);
       }
       box.classList.remove("hidden");
       document.getElementById("sc-name").textContent = cust.full_name;
@@ -793,6 +1029,7 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("sc-tier").textContent = cust.tier;
       document.getElementById("sc-qr-status").textContent = cust.qr_status || "ACTIVE";
       if (cust.phone) document.getElementById("s-search").value = cust.phone;
+      renderStaffTxList();
     }
 
     function stopCamera() {
@@ -803,25 +1040,32 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("scanner-box").classList.add("hidden");
     }
 
+    window.addEventListener("pagehide", stopCamera);
+
     async function identifyOnServer({ qr_token = "", query = "" }) {
-      const res = await fetch("/api/staff/identify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ qr_token, query })
-      });
-      const data = await res.json();
-      if (res.status === 401 && data.auth_required) {
-        stopCamera();
-        lockCashierUI(data.error);
+      try {
+        const res = await fetch("/api/staff/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qr_token, query })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && data.auth_required) {
+          stopCamera();
+          lockCashierUI(data.error);
+          return false;
+        }
+        if (!res.ok) {
+          setBanner(out, data.error || "تعذر تحديد العميل.", "err");
+          return false;
+        }
+        setActiveCustomer(data.customer, data.transactions || []);
+        setBanner(out, "تم تحديد العميل: " + data.customer.full_name + " (" + data.customer.points + " نقطة)", "ok");
+        return true;
+      } catch (_) {
+        setBanner(out, "تعذر الاتصال بالخادم أثناء البحث.", "err");
         return false;
       }
-      if (!res.ok) {
-        out.textContent = data.error || "تعذر تحديد العميل.";
-        return false;
-      }
-      setActiveCustomer(data.customer);
-      out.textContent = "تم تحديد العميل: " + data.customer.full_name + " (" + data.customer.points + " نقطة)";
-      return true;
     }
 
     async function startCamera() {
@@ -854,12 +1098,21 @@ export function renderStaffPage({ brandName, currency }) {
         await video.play();
         camStatus.textContent = "وجّه الكاميرا نحو رمز QR الخاص بالعميل...";
 
-        if (!("BarcodeDetector" in window)) {
-          camStatus.textContent = "الكاميرا تعمل، لكن قارئ الباركود المدمج غير مدعوم في هذا المتصفح؛ استخدم البحث اليدوي أو رمز QR.";
+        let qrSupported = "BarcodeDetector" in window;
+        if (qrSupported && typeof window.BarcodeDetector.getSupportedFormats === "function") {
+          try {
+            const formats = await window.BarcodeDetector.getSupportedFormats();
+            qrSupported = Array.isArray(formats) && formats.includes("qr_code");
+          } catch (_) {
+            qrSupported = false;
+          }
+        }
+        if (!qrSupported) {
+          camStatus.textContent = "الكاميرا تعمل، لكن قارئ QR المدمج غير مدعوم في هذا المتصفح؛ استخدم البحث اليدوي أو قارئ QR خارجي.";
           return;
         }
 
-        const detector = new BarcodeDetector({ formats: ["qr_code"] });
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
         const tick = async function() {
           if (!camStream || scanProcessing) return;
           if (video.readyState >= 2) {
@@ -907,15 +1160,19 @@ export function renderStaffPage({ brandName, currency }) {
       await track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => {});
     });
 
-    document.getElementById("btn-search-customer").addEventListener("click", async function() {
+    async function runCustomerSearch() {
       const q = document.getElementById("s-search").value.trim();
       await identifyOnServer(q.startsWith("nfq_") ? { qr_token: q } : { query: q });
+    }
+
+    document.getElementById("btn-search-customer").addEventListener("click", runCustomerSearch);
+    document.getElementById("s-search").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); runCustomerSearch(); }
     });
 
     document.getElementById("s-search").addEventListener("input", function() {
       if (activeCustomer && this.value.trim() !== activeCustomer.phone) {
-        activeCustomer = null;
-        document.getElementById("selected-customer-box").classList.add("hidden");
+        setActiveCustomer(null);
       }
     });
 
@@ -980,19 +1237,23 @@ export function renderStaffPage({ brandName, currency }) {
     async function submitPin() {
       const pin = pinInput.value.replace(/[^0-9]/g, "");
       if (!pin) { showPinBanner("يرجى إدخال رمز PIN.", "err"); return; }
-      const res = await fetch("/api/staff/pin/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        pinInput.value = "";
-        showPinBanner(data.error || "رمز PIN غير صحيح.", "err");
-        pinInput.focus();
-        return;
+      try {
+        const res = await fetch("/api/staff/pin/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          pinInput.value = "";
+          showPinBanner(data.error || "رمز PIN غير صحيح.", "err");
+          pinInput.focus();
+          return;
+        }
+        unlockCashierUI("تم التحقق من رمز PIN بنجاح.", data.ttl_seconds);
+      } catch (_) {
+        showPinBanner("تعذر الاتصال بالخادم.", "err");
       }
-      unlockCashierUI("تم التحقق من رمز PIN بنجاح.", data.ttl_seconds);
     }
 
     document.getElementById("keypad").addEventListener("click", function(e) {
@@ -1025,21 +1286,38 @@ export function renderStaffPage({ brandName, currency }) {
 
     async function callAdminApi(payload, endpoint = "/api/admin/pin") {
       const secret = document.getElementById("admin-secret-input").value;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Admin-Secret": secret },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      adminMsg.textContent = res.ok ? data.message : (data.error || "فشل تنفيذ الأمر");
-      if (res.ok && data.customer && data.customer.qr_token) {
-        const prev = document.getElementById("adm-qr-preview");
-        prev.classList.remove("hidden");
-        prev.innerHTML = '<div style="font-weight:700;margin-bottom:6px">' + data.customer.full_name + ' (' + data.customer.membership_number + ') — ' + data.customer.qr_status + '</div>' + buildQrSvg(data.customer.qr_token, 150);
+      if (!secret) {
+        setBanner(adminMsg, "يرجى إدخال كلمة مرور المدير أولاً.", "err");
+        return;
       }
-      if (res.ok && endpoint === "/api/admin/pin") {
-        document.getElementById("admin-new-pin").value = "";
-        await checkInitialSession();
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Admin-Secret": secret },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        setBanner(adminMsg, res.ok ? (data.message || "تم التنفيذ.") : (data.error || "فشل تنفيذ الأمر"), res.ok ? "ok" : "err");
+        if (res.ok && data.customer && data.customer.qr_token) {
+          const prev = document.getElementById("adm-qr-preview");
+          prev.classList.remove("hidden");
+          prev.textContent = "";
+          const header = document.createElement("div");
+          header.style.fontWeight = "700";
+          header.style.marginBottom = "6px";
+          header.textContent = data.customer.full_name + " (" + data.customer.membership_number + ") — " + data.customer.qr_status;
+          const qrWrap = document.createElement("div");
+          qrWrap.className = "qr-canvas-wrap";
+          qrWrap.innerHTML = buildQrSvg(data.customer.qr_token, 150);
+          prev.appendChild(header);
+          prev.appendChild(qrWrap);
+        }
+        if (res.ok && endpoint === "/api/admin/pin") {
+          document.getElementById("admin-new-pin").value = "";
+          await checkInitialSession();
+        }
+      } catch (_) {
+        setBanner(adminMsg, "تعذر الاتصال بالخادم.", "err");
       }
     }
 
@@ -1049,14 +1327,21 @@ export function renderStaffPage({ brandName, currency }) {
     }
 
     document.getElementById("adm-qr-inspect").addEventListener("click", () => callAdminApi(qrAdminPayload("inspect"), "/api/admin/qr"));
+    document.getElementById("adm-qr-query").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); callAdminApi(qrAdminPayload("inspect"), "/api/admin/qr"); }
+    });
     document.getElementById("adm-qr-regen").addEventListener("click", () => callAdminApi(qrAdminPayload("regenerate"), "/api/admin/qr"));
     document.getElementById("adm-qr-revoke").addEventListener("click", () => callAdminApi(qrAdminPayload("revoke"), "/api/admin/qr"));
     document.getElementById("adm-qr-reactivate").addEventListener("click", () => callAdminApi(qrAdminPayload("reactivate"), "/api/admin/qr"));
 
     document.getElementById("admin-save-pin").addEventListener("click", function() {
       const newPin = document.getElementById("admin-new-pin").value.trim();
+      if (!/^\\d{4,8}$/.test(newPin)) {
+        setBanner(adminMsg, "يجب أن يتكون رمز PIN الجديد من 4 إلى 8 أرقام.", "err");
+        return;
+      }
       const ttlMin = Number(document.getElementById("admin-ttl-min").value || 15);
-      callAdminApi({ action: "set", new_pin: newPin, session_ttl_seconds: Math.max(60, ttlMin * 60) });
+      callAdminApi({ action: "set", new_pin: newPin, session_ttl_seconds: Math.max(60, Math.round(ttlMin * 60)) });
     });
     document.getElementById("admin-reset-pin").addEventListener("click", () => callAdminApi({ action: "reset" }));
     document.getElementById("admin-enable-pin").addEventListener("click", () => callAdminApi({ action: "toggle", pin_enabled: true }));
@@ -1084,22 +1369,27 @@ export function renderStaffPage({ brandName, currency }) {
             note: document.getElementById("s-note").value.trim()
           })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer);
-          out.textContent =
+          setActiveCustomer(data.customer, data.transaction);
+          setBanner(
+            out,
             "تمت إضافة " +
-            data.earned_points +
-            " نقطة للعميل " +
-            data.customer.full_name +
-            "\\nالرصيد الحالي: " +
-            data.customer.points +
-            " نقطة";
+              data.earned_points +
+              " نقطة للعميل " +
+              data.customer.full_name +
+              "\\nالرصيد الحالي: " +
+              data.customer.points +
+              " نقطة",
+            "ok"
+          );
           clearOperationFields();
         } else {
-          out.textContent = data.error || "حدث خطأ";
+          setBanner(out, data.error || "حدث خطأ", "err");
         }
+      } catch (_) {
+        setBanner(out, "تعذر الاتصال بالخادم.", "err");
       } finally {
         txInFlight = false;
       }
@@ -1118,15 +1408,29 @@ export function renderStaffPage({ brandName, currency }) {
             note: document.getElementById("s-note").value.trim()
           })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer);
-          out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة";
+          setActiveCustomer(data.customer, data.transaction);
+          setBanner(
+            out,
+            "تم استبدال " +
+              data.redeemed_points +
+              " نقطة (خصم " +
+              data.discount_lyd +
+              " " +
+              CURRENCY +
+              ")\\nالرصيد المتبقي: " +
+              data.customer.points +
+              " نقطة",
+            "ok"
+          );
           clearOperationFields();
         } else {
-          out.textContent = data.error || "حدث خطأ";
+          setBanner(out, data.error || "حدث خطأ", "err");
         }
+      } catch (_) {
+        setBanner(out, "تعذر الاتصال بالخادم.", "err");
       } finally {
         txInFlight = false;
       }
@@ -1134,28 +1438,48 @@ export function renderStaffPage({ brandName, currency }) {
 
     document.getElementById("btn-refund").addEventListener("click", async function() {
       if (txInFlight) return;
+      const txIdRaw = document.getElementById("s-refund-tx-id").value.trim();
+      if (txIdRaw && !/^\\d+$/.test(txIdRaw)) {
+        setBanner(out, "رقم العملية غير صالح.", "err");
+        return;
+      }
+      const confirmLabel = txIdRaw ? ("عكس العملية #" + txIdRaw) : "عكس آخر عملية للعميل";
+      if (!window.confirm("هل أنت متأكد من تنفيذ " + confirmLabel + "؟")) {
+        return;
+      }
       txInFlight = true;
       try {
         const noteField = document.getElementById("s-note").value.trim();
-        const maybeTxId = /^\\d+$/.test(noteField) ? Number(noteField) : undefined;
         const res = await fetch("/api/staff/refund", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...targetIdentityPayload(),
-            transaction_id: maybeTxId,
-            note: maybeTxId ? "" : noteField
+            transaction_id: txIdRaw ? Number(txIdRaw) : undefined,
+            note: noteField
           })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer);
-          out.textContent = "تم عكس العملية #" + data.reversed_tx_id + " (" + data.reversed_points + " نقطة)\\nالرصيد الحالي: " + data.customer.points + " نقطة";
+          setActiveCustomer(data.customer, data.transaction);
+          setBanner(
+            out,
+            "تم عكس العملية #" +
+              data.reversed_tx_id +
+              " (" +
+              data.reversed_points +
+              " نقطة)\\nالرصيد الحالي: " +
+              data.customer.points +
+              " نقطة",
+            "ok"
+          );
           clearOperationFields();
         } else {
-          out.textContent = data.error || "حدث خطأ";
+          setBanner(out, data.error || "حدث خطأ", "err");
         }
+      } catch (_) {
+        setBanner(out, "تعذر الاتصال بالخادم.", "err");
       } finally {
         txInFlight = false;
       }

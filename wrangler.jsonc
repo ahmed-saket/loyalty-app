@@ -8,6 +8,12 @@
     "directory": "./static",
     "binding": "ASSETS"
   },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
   "vars": {
     "BRAND_NAME": "نفائس الدار",
     "CURRENCY": "د.ل",

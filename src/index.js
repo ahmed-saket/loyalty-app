@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, Pool } from "@neondatabase/serverless";
 import { renderCustomerPage, renderRegistrationPage, renderStaffPage } from "./ui.js";
 import {
   buildClearSessionCookie,
@@ -26,6 +26,7 @@ import {
   isValidEmail,
   isValidPhone,
   normalizePhone,
+  phoneCandidates,
   serializeCustomer,
 } from "./qr.js";
 import {
@@ -33,6 +34,28 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
 } from "./loyalty.js";
+
+function createPoolTxRunner(databaseUrl) {
+  return async (fn) => {
+    const pool = new Pool({ connectionString: databaseUrl });
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const result = await fn((text, params) => client.query(text, params));
+        await client.query("COMMIT");
+        return result;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
+  };
+}
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -59,7 +82,7 @@ function htmlResponse(html, status = 200) {
   });
 }
 
-async function requireStaffAuth(request, sql, env) {
+async function requireStaffAuth(request, sql, env, isHttps) {
   const auth = await validateStaffRequest(request, sql, env);
   if (!auth.authorized) {
     return {
@@ -73,33 +96,89 @@ async function requireStaffAuth(request, sql, env) {
           auth_required: true,
         },
         401,
-        { "Set-Cookie": buildClearSessionCookie() }
+        { "Set-Cookie": buildClearSessionCookie({ secure: isHttps }) }
       ),
     };
   }
 
   const sessionHeaders = auth.refreshedToken
-    ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds) }
+    ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds, { secure: isHttps }) }
     : {};
 
   return { ok: true, sessionHeaders };
+}
+
+async function requireAdminAuth(request, body, sql, env) {
+  const adminIpKey = `admin:${getClientIp(request)}`;
+  const rate = await checkRateLimit(sql, adminIpKey);
+  if (!rate.allowed) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          error: `تم إيقاف محاولات المدير مؤقتاً لكثرة الإدخالات الخاطئة. يرجى الانتظار ${rate.retryAfterSeconds} ثانية.`,
+          locked: true,
+          retry_after_seconds: rate.retryAfterSeconds,
+        },
+        429
+      ),
+    };
+  }
+
+  const adminCheck = await verifyAdminSecret(request, body, env);
+  if (!adminCheck.ok) {
+    if (adminCheck.status === 403) {
+      const attempt = await recordFailedAttempt(sql, adminIpKey);
+      if (attempt.locked) {
+        return {
+          ok: false,
+          response: jsonResponse(
+            {
+              error: `كلمة مرور المدير غير صحيحة. تم قفل المحاولات لمدة ${Math.ceil(attempt.lockoutSeconds / 60)} دقائق.`,
+              locked: true,
+              retry_after_seconds: attempt.lockoutSeconds,
+            },
+            429
+          ),
+        };
+      }
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            error: `${adminCheck.error} المحاولات المتبقية: ${attempt.remainingAttempts}`,
+            remaining_attempts: attempt.remainingAttempts,
+          },
+          403
+        ),
+      };
+    }
+    return { ok: false, response: jsonResponse({ error: adminCheck.error }, adminCheck.status) };
+  }
+
+  await clearFailedAttempts(sql, adminIpKey);
+  return { ok: true };
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
+    const isHttps = url.protocol === "https:";
 
     if (!env.DATABASE_URL) {
       return jsonResponse({ error: "DATABASE_URL is not configured." }, 500);
     }
 
     const sql = neon(env.DATABASE_URL);
+    const txRunner = createPoolTxRunner(env.DATABASE_URL);
     const brandName = env.BRAND_NAME || "نفائس الدار";
     const currency = env.CURRENCY || "د.ل";
     const pointsPerLyd = Number(env.POINTS_PER_LYD || "1");
     const lydPerPoint = Number(env.LYD_PER_POINT || "0.1");
     const otpRequired = String(env.SMS_OTP_REQUIRED || "").toLowerCase() === "true";
+
+    try {
 
     // HTML Pages
     if (request.method === "GET" && pathname === "/") {
@@ -119,9 +198,9 @@ export default {
       const auth = await validateStaffRequest(request, sql, env);
       const headers = {};
       if (auth.authorized && auth.refreshedToken) {
-        headers["Set-Cookie"] = buildSessionCookie(auth.refreshedToken, auth.ttlSeconds);
+        headers["Set-Cookie"] = buildSessionCookie(auth.refreshedToken, auth.ttlSeconds, { secure: isHttps });
       } else if (!auth.authorized && auth.reason === "expired_session") {
-        headers["Set-Cookie"] = buildClearSessionCookie();
+        headers["Set-Cookie"] = buildClearSessionCookie({ secure: isHttps });
       }
 
       return jsonResponse(
@@ -209,23 +288,21 @@ export default {
           ttl_seconds: config.sessionTtlSeconds,
         },
         200,
-        { "Set-Cookie": buildSessionCookie(session.token, config.sessionTtlSeconds) }
+        { "Set-Cookie": buildSessionCookie(session.token, config.sessionTtlSeconds, { secure: isHttps }) }
       );
     }
 
     // API: Lock / Logout Cashier Session
     if (request.method === "POST" && pathname === "/api/staff/lock") {
       await destroyStaffSession(sql, request);
-      return jsonResponse({ locked: true }, 200, { "Set-Cookie": buildClearSessionCookie() });
+      return jsonResponse({ locked: true }, 200, { "Set-Cookie": buildClearSessionCookie({ secure: isHttps }) });
     }
 
     // API: Admin PIN Management (Create, Change, Reset, Enable/Disable)
     if (request.method === "POST" && pathname === "/api/admin/pin") {
       const body = await request.json().catch(() => ({}));
-      const adminCheck = verifyAdminSecret(request, body, env);
-      if (!adminCheck.ok) {
-        return jsonResponse({ error: adminCheck.error }, adminCheck.status);
-      }
+      const adminAuth = await requireAdminAuth(request, body, sql, env);
+      if (!adminAuth.ok) return adminAuth.response;
 
       const action = String(body.action || "set").trim();
       const currentConfig = await getSecurityConfig(sql, env);
@@ -269,9 +346,15 @@ export default {
         return jsonResponse({ error: "يجب أن يتكون رمز PIN الجديد من 4 إلى 8 أرقام." }, 400);
       }
 
-      const ttlSeconds = body.session_ttl_seconds
-        ? Math.max(60, Math.min(86400, parseInt(body.session_ttl_seconds, 10)))
-        : currentConfig.sessionTtlSeconds;
+      const rawTtl = body.session_ttl_seconds;
+      let ttlSeconds = currentConfig.sessionTtlSeconds;
+      if (rawTtl !== undefined && rawTtl !== null && String(rawTtl).trim() !== "") {
+        const parsedTtl = Number(rawTtl);
+        if (!Number.isFinite(parsedTtl) || parsedTtl <= 0) {
+          return jsonResponse({ error: "مهلة الجلسة غير صالحة." }, 400);
+        }
+        ttlSeconds = Math.max(60, Math.min(86400, Math.floor(parsedTtl)));
+      }
 
       const { saltHex, hashHex } = await hashPin(newPin);
       await sql`
@@ -293,17 +376,15 @@ export default {
           ttl_seconds: ttlSeconds,
         },
         200,
-        { "Set-Cookie": buildClearSessionCookie() }
+        { "Set-Cookie": buildClearSessionCookie({ secure: isHttps }) }
       );
     }
 
     // API: Admin Customer QR Management (Inspect, Regenerate, Revoke, Reactivate)
     if (request.method === "POST" && pathname === "/api/admin/qr") {
       const body = await request.json().catch(() => ({}));
-      const adminCheck = verifyAdminSecret(request, body, env);
-      if (!adminCheck.ok) {
-        return jsonResponse({ error: adminCheck.error }, adminCheck.status);
-      }
+      const adminAuth = await requireAdminAuth(request, body, sql, env);
+      if (!adminAuth.ok) return adminAuth.response;
 
       const action = String(body.action || "inspect").trim();
       const lookup = await identifyCustomer(sql, {
@@ -488,7 +569,8 @@ export default {
         await sql`DELETE FROM phone_otp_challenges WHERE phone = ${phone}`;
       }
 
-      const existing = await sql`SELECT * FROM customers WHERE phone = ${phone}`;
+      const candidates = phoneCandidates(phone);
+      const existing = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
       if (existing.length > 0) {
         const ensured = await ensureCustomerQr(sql, existing[0].id, "SELF_SERVICE");
         return jsonResponse(
@@ -529,11 +611,12 @@ export default {
     if (request.method === "POST" && pathname === "/api/login") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
-      if (!phone) {
+      const candidates = phoneCandidates(body.phone);
+      if (!phone || candidates.length === 0) {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
       }
 
-      const rows = await sql`SELECT * FROM customers WHERE phone = ${phone}`;
+      const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
       if (rows.length === 0) {
         return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
       }
@@ -544,7 +627,7 @@ export default {
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at
         FROM transactions
         WHERE customer_id = ${customerRow.id}
-        ORDER BY created_at DESC
+        ORDER BY id DESC
         LIMIT 20
       `;
 
@@ -556,7 +639,7 @@ export default {
 
     // API: Unified Cashier Customer Identification (QR Token or Manual Query)
     if (request.method === "POST" && pathname === "/api/staff/identify") {
-      const guard = await requireStaffAuth(request, sql, env);
+      const guard = await requireStaffAuth(request, sql, env, isHttps);
       if (!guard.ok) return guard.response;
 
       const body = await request.json().catch(() => ({}));
@@ -573,8 +656,19 @@ export default {
         );
       }
 
+      const txs = await sql`
+        SELECT id, tx_type, amount_lyd, points_delta, note, created_at
+        FROM transactions
+        WHERE customer_id = ${found.customer.id}
+        ORDER BY id DESC
+        LIMIT 10
+      `;
+
       return jsonResponse(
-        { customer: serializeCustomer(found.customer, { scope: "staff" }) },
+        {
+          customer: serializeCustomer(found.customer, { scope: "staff" }),
+          transactions: txs,
+        },
         200,
         guard.sessionHeaders
       );
@@ -582,12 +676,13 @@ export default {
 
     // API: Staff Earn Points
     if (request.method === "POST" && pathname === "/api/staff/earn") {
-      const guard = await requireStaffAuth(request, sql, env);
+      const guard = await requireStaffAuth(request, sql, env, isHttps);
       if (!guard.ok) return guard.response;
 
       const body = await request.json().catch(() => ({}));
-      const amountLyd = Number(body.amount_lyd || 0);
-      if (amountLyd <= 0) {
+      const rawAmount = String(body.amount_lyd ?? "").trim();
+      const amountLyd = Number(rawAmount);
+      if (!rawAmount || !Number.isFinite(amountLyd) || amountLyd <= 0 || amountLyd > 1000000) {
         return jsonResponse(
           { error: "يرجى إدخال قيمة فاتورة صحيحة أكبر من صفر." },
           400,
@@ -601,14 +696,18 @@ export default {
         phone: body.phone,
       });
       if (!found.ok) {
-        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+        return jsonResponse(
+          { error: found.error, qr_status: found.qr_status },
+          found.status,
+          guard.sessionHeaders
+        );
       }
 
       const note =
         String(body.note || "").trim() || (Number(body.multiplier) === 2 ? "نقاط مضاعفة" : "شراء");
 
       try {
-        const result = await applyEarnTransaction(sql, {
+        const result = await applyEarnTransaction(txRunner, {
           customerId: found.customer.id,
           amountLyd,
           pointsPerLyd,
@@ -625,8 +724,11 @@ export default {
           guard.sessionHeaders
         );
       } catch (err) {
+        if (!err.status) {
+          console.error(JSON.stringify({ event: "staff_earn_error", message: err.message }));
+        }
         return jsonResponse(
-          { error: err.message || "تعذر تسجيل العملية." },
+          { error: err.status ? err.message : "تعذر تسجيل العملية." },
           err.status || 500,
           guard.sessionHeaders
         );
@@ -635,12 +737,13 @@ export default {
 
     // API: Staff Redeem Points
     if (request.method === "POST" && pathname === "/api/staff/redeem") {
-      const guard = await requireStaffAuth(request, sql, env);
+      const guard = await requireStaffAuth(request, sql, env, isHttps);
       if (!guard.ok) return guard.response;
 
       const body = await request.json().catch(() => ({}));
-      const pointsToRedeem = parseInt(body.points, 10);
-      if (!pointsToRedeem || pointsToRedeem <= 0) {
+      const rawPts = String(body.points ?? "").trim();
+      const pointsToRedeem = /^\d+$/.test(rawPts) ? Number(rawPts) : NaN;
+      if (!Number.isSafeInteger(pointsToRedeem) || pointsToRedeem <= 0) {
         return jsonResponse(
           { error: "يرجى إدخال عدد نقاط صحيح للاستبدال." },
           400,
@@ -654,13 +757,17 @@ export default {
         phone: body.phone,
       });
       if (!found.ok) {
-        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+        return jsonResponse(
+          { error: found.error, qr_status: found.qr_status },
+          found.status,
+          guard.sessionHeaders
+        );
       }
 
       const note = String(body.note || "").trim() || "استبدال نقاط";
 
       try {
-        const result = await applyRedeemTransaction(sql, {
+        const result = await applyRedeemTransaction(txRunner, {
           customerId: found.customer.id,
           pointsToRedeem,
           lydPerPoint,
@@ -677,8 +784,11 @@ export default {
           guard.sessionHeaders
         );
       } catch (err) {
+        if (!err.status) {
+          console.error(JSON.stringify({ event: "staff_redeem_error", message: err.message }));
+        }
         return jsonResponse(
-          { error: err.message || "تعذر استبدال النقاط." },
+          { error: err.status ? err.message : "تعذر استبدال النقاط." },
           err.status || 500,
           guard.sessionHeaders
         );
@@ -687,23 +797,43 @@ export default {
 
     // API: Staff Refund / Reversal
     if (request.method === "POST" && pathname === "/api/staff/refund") {
-      const guard = await requireStaffAuth(request, sql, env);
+      const guard = await requireStaffAuth(request, sql, env, isHttps);
       if (!guard.ok) return guard.response;
 
       const body = await request.json().catch(() => ({}));
+      const rawTxId = body.transaction_id === undefined || body.transaction_id === null
+        ? ""
+        : String(body.transaction_id).trim();
+      let transactionId;
+      if (rawTxId !== "") {
+        const parsedTxId = /^\d+$/.test(rawTxId) ? Number(rawTxId) : NaN;
+        if (!Number.isSafeInteger(parsedTxId) || parsedTxId <= 0) {
+          return jsonResponse(
+            { error: "رقم العملية غير صالح." },
+            400,
+            guard.sessionHeaders
+          );
+        }
+        transactionId = parsedTxId;
+      }
+
       const found = await identifyCustomer(sql, {
         qrToken: body.qr_token,
         query: body.query,
         phone: body.phone,
       });
       if (!found.ok) {
-        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+        return jsonResponse(
+          { error: found.error, qr_status: found.qr_status },
+          found.status,
+          guard.sessionHeaders
+        );
       }
 
       try {
-        const result = await applyRefundReversal(sql, {
+        const result = await applyRefundReversal(txRunner, {
           customerId: found.customer.id,
-          transactionId: body.transaction_id,
+          transactionId,
           note: String(body.note || "").trim(),
         });
         return jsonResponse(
@@ -717,8 +847,11 @@ export default {
           guard.sessionHeaders
         );
       } catch (err) {
+        if (!err.status) {
+          console.error(JSON.stringify({ event: "staff_refund_error", message: err.message }));
+        }
         return jsonResponse(
-          { error: err.message || "تعذر عكس العملية." },
+          { error: err.status ? err.message : "تعذر عكس العملية." },
           err.status || 500,
           guard.sessionHeaders
         );
@@ -726,5 +859,16 @@ export default {
     }
 
     return jsonResponse({ error: "Not found" }, 404);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: "unhandled_error",
+          method: request.method,
+          path: pathname,
+          message: err?.message || String(err),
+        })
+      );
+      return jsonResponse({ error: "حدث خطأ غير متوقع في الخادم." }, 500);
+    }
   },
 };

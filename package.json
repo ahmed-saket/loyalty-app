@@ -2,9 +2,11 @@
   "name": "nafaes-loyalty-worker",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test test/system.test.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4"

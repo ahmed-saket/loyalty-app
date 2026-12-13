@@ -90,12 +90,20 @@ export function parseSessionCookie(request) {
   return null;
 }
 
-export function buildSessionCookie(token, maxAgeSeconds) {
-  return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
+export function buildSessionCookie(token, maxAgeSeconds, { secure = true } = {}) {
+  const secFlag = secure ? " Secure;" : "";
+  return `${COOKIE_NAME}=${token}; Path=/; HttpOnly;${secFlag} SameSite=Strict; Max-Age=${maxAgeSeconds}`;
 }
 
-export function buildClearSessionCookie() {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+export function buildClearSessionCookie({ secure = true } = {}) {
+  const secFlag = secure ? " Secure;" : "";
+  return `${COOKIE_NAME}=; Path=/; HttpOnly;${secFlag} SameSite=Strict; Max-Age=0`;
+}
+
+function normalizeTtl(val, fallback = 900) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.max(60, Math.min(86400, Math.floor(n)));
 }
 
 export async function getSecurityConfig(sql, env) {
@@ -107,7 +115,7 @@ export async function getSecurityConfig(sql, env) {
 
   let config = rows[0];
   if (!config) {
-    const defaultTtl = Number(env.SESSION_TTL_SECONDS || 900);
+    const defaultTtl = normalizeTtl(env.SESSION_TTL_SECONDS, 900);
     const inserted = await sql`
       INSERT INTO staff_security_config (id, pin_enabled, session_ttl_seconds)
       VALUES (1, TRUE, ${defaultTtl})
@@ -134,7 +142,7 @@ export async function getSecurityConfig(sql, env) {
     pinConfigured: Boolean(config.pin_hash && config.pin_salt),
     pinHash: config.pin_hash,
     pinSalt: config.pin_salt,
-    sessionTtlSeconds: Number(config.session_ttl_seconds || env.SESSION_TTL_SECONDS || 900),
+    sessionTtlSeconds: normalizeTtl(config.session_ttl_seconds, normalizeTtl(env.SESSION_TTL_SECONDS, 900)),
   };
 }
 
@@ -204,6 +212,7 @@ export async function createStaffSession(sql, ttlSeconds) {
   const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
+  await sql`DELETE FROM staff_sessions WHERE expires_at <= NOW()`;
   await sql`
     INSERT INTO staff_sessions (token_hash, created_at, last_activity_at, expires_at)
     VALUES (${tokenHash}, NOW(), NOW(), ${expiresAt})
@@ -299,14 +308,21 @@ export async function validateStaffRequest(request, sql, env) {
   };
 }
 
-export function verifyAdminSecret(request, body, env) {
+export async function verifyAdminSecret(request, body, env) {
   if (!env.ADMIN_SECRET) {
     return { ok: false, status: 503, error: "ADMIN_SECRET غير مضبوط في إعدادات الخادم." };
   }
   const provided =
     request.headers.get("X-Admin-Secret") ||
     (body && typeof body.admin_secret === "string" ? body.admin_secret : "");
-  if (!provided || !constantTimeEqual(provided, env.ADMIN_SECRET)) {
+  if (!provided) {
+    return { ok: false, status: 403, error: "كلمة مرور المدير غير صحيحة." };
+  }
+  const [providedDigest, expectedDigest] = await Promise.all([
+    sha256Hex(provided),
+    sha256Hex(env.ADMIN_SECRET),
+  ]);
+  if (!constantTimeEqual(providedDigest, expectedDigest)) {
     return { ok: false, status: 403, error: "كلمة مرور المدير غير صحيحة." };
   }
   return { ok: true };

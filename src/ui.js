@@ -73,14 +73,12 @@ function lucideIcon(name) {
   return icons[name] || "";
 }
 
-// Genuine ISO/IEC 18004 QR Code (Version 2-L, 25x25, Byte Mode, GF(256) Reed-Solomon ECC)
 function qrEncoderScriptBlock() {
   return `
     function generateRealQrMatrix(text) {
-      const N = 25; // Version 2 (25x25)
+      const N = 25;
       const bytes = Array.from(new TextEncoder().encode(String(text || ""))).slice(0, 32);
 
-      // Version 2-L: 44 data codewords + 10 EC codewords = 54 total
       const dataCw = [];
       dataCw.push((4 << 4) | ((bytes.length >>> 4) & 0x0f));
       dataCw.push(((bytes.length << 4) & 0xf0) | ((bytes[0] >>> 4) & 0x0f));
@@ -99,7 +97,6 @@ function qrEncoderScriptBlock() {
         pIdx++;
       }
 
-      // GF(256) with primitive polynomial 0x11d
       const exp = new Array(256);
       const log = new Array(256);
       let x = 1;
@@ -116,7 +113,6 @@ function qrEncoderScriptBlock() {
         return exp[(log[a] + log[b]) % 255];
       }
 
-      // Generator polynomial of degree 10
       let gen = [1];
       for (let i = 0; i < 10; i++) {
         const next = new Array(gen.length + 1).fill(0);
@@ -162,7 +158,6 @@ function qrEncoderScriptBlock() {
       drawFinder(0, N - 7);
       drawFinder(N - 7, 0);
 
-      // Alignment pattern at (18, 18) for Version 2
       for (let r = -2; r <= 2; r++) {
         for (let c = -2; c <= 2; c++) {
           const rr = 18 + r, cc = 18 + c;
@@ -177,11 +172,9 @@ function qrEncoderScriptBlock() {
         if (!reserved[i][6]) { grid[i][6] = val; reserved[i][6] = true; }
       }
 
-      // Dark module at (4 * V + 9, 8) -> (17, 8)
       grid[17][8] = true;
       reserved[17][8] = true;
 
-      // Reserve format info cells (mask 0: 101010000010010)
       for (let i = 0; i < 9; i++) {
         reserved[8][i] = true;
         reserved[i][8] = true;
@@ -191,7 +184,6 @@ function qrEncoderScriptBlock() {
         reserved[N - 1 - i][8] = true;
       }
 
-      // Place data bits upward/downward in 2-column zig-zag
       let bitIdx = 0;
       let upward = true;
       for (let col = N - 1; col >= 1; col -= 2) {
@@ -210,7 +202,6 @@ function qrEncoderScriptBlock() {
         upward = !upward;
       }
 
-      // Write format bits for Level L (01) and Mask 0 (000) -> 0x77c0
       const fmtBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
       const topLeftR = [0,1,2,3,4,5,7,8,8,8,8,8,8,8,8];
       const topLeftC = [8,8,8,8,8,8,8,8,7,5,4,3,2,1,0];
@@ -1097,7 +1088,7 @@ export function renderStaffPage({ brandName, currency }) {
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\nالرصيد الحالي: " + data.customer.points + " نقطة";
+          out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";
@@ -1124,7 +1115,7 @@ export function renderStaffPage({ brandName, currency }) {
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\nالرصيد المتبقي: " + data.customer.points + " نقطة";
+          out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";
@@ -1139,7 +1130,7 @@ export function renderStaffPage({ brandName, currency }) {
       txInFlight = true;
       try {
         const noteField = document.getElementById("s-note").value.trim();
-        const maybeTxId = /^\d+$/.test(noteField) ? Number(noteField) : undefined;
+        const maybeTxId = /^\\d+$/.test(noteField) ? Number(noteField) : undefined;
         const res = await fetch("/api/staff/refund", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1153,7 +1144,7 @@ export function renderStaffPage({ brandName, currency }) {
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تم عكس العملية #" + data.reversed_tx_id + " (" + data.reversed_points + " نقطة)\nالرصيد الحالي: " + data.customer.points + " نقطة";
+          out.textContent = "تم عكس العملية #" + data.reversed_tx_id + " (" + data.reversed_points + " نقطة)\\nالرصيد الحالي: " + data.customer.points + " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";

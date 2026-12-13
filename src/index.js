@@ -20,49 +20,19 @@ import {
 import {
   checkAndIncrementRegRateLimit,
   ensureCustomerQr,
-  formatMembershipNumber,
   generateQrToken,
+  identifyCustomer,
   isValidDob,
   isValidEmail,
+  isValidPhone,
+  normalizePhone,
+  serializeCustomer,
 } from "./qr.js";
-
-function normalizePhone(raw = "") {
-  return String(raw).replace(/[^\d+]/g, "").trim();
-}
-
-function isValidPhone(phone) {
-  const digits = phone.replace(/\D/g, "");
-  return digits.length >= 8 && digits.length <= 15;
-}
-
-function computeTier(points) {
-  if (points >= 1000) return { tier: "ذهبي", nextTier: null, min: 1000, max: 1000 };
-  if (points >= 300) return { tier: "فضي", nextTier: "ذهبي", min: 300, max: 1000 };
-  return { tier: "برونزي", nextTier: "فضي", min: 0, max: 300 };
-}
-
-function serializeCustomer(row, { includePhone = true } = {}) {
-  const tierInfo = computeTier(row.points);
-  const out = {
-    membership_number: formatMembershipNumber(row.id),
-    full_name: row.full_name,
-    points: row.points,
-    total_spent_lyd: row.total_spent_lyd,
-    tier: row.tier || tierInfo.tier,
-    created_at: row.created_at,
-    qr_token: row.qr_token,
-    qr_status: row.qr_status || "ACTIVE",
-    qr_created_at: row.qr_created_at,
-    qr_revoked_at: row.qr_revoked_at,
-    ...tierInfo,
-  };
-  if (includePhone) {
-    out.phone = row.phone;
-    out.email = row.email || null;
-    out.date_of_birth = row.date_of_birth || null;
-  }
-  return out;
-}
+import {
+  applyEarnTransaction,
+  applyRedeemTransaction,
+  applyRefundReversal,
+} from "./loyalty.js";
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -71,6 +41,7 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN",
       ...extraHeaders,
     },
   });
@@ -83,8 +54,35 @@ function htmlResponse(html, status = 200) {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN",
     },
   });
+}
+
+async function requireStaffAuth(request, sql, env) {
+  const auth = await validateStaffRequest(request, sql, env);
+  if (!auth.authorized) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          error:
+            auth.reason === "expired_session"
+              ? "انتهت الجلسة بسبب عدم النشاط. يرجى إدخال رمز PIN مجدداً."
+              : "غير مصرح. يرجى إدخال رمز PIN للكاشير أولاً.",
+          auth_required: true,
+        },
+        401,
+        { "Set-Cookie": buildClearSessionCookie() }
+      ),
+    };
+  }
+
+  const sessionHeaders = auth.refreshedToken
+    ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds) }
+    : {};
+
+  return { ok: true, sessionHeaders };
 }
 
 export default {
@@ -125,6 +123,7 @@ export default {
       } else if (!auth.authorized && auth.reason === "expired_session") {
         headers["Set-Cookie"] = buildClearSessionCookie();
       }
+
       return jsonResponse(
         {
           authenticated: auth.authorized,
@@ -155,7 +154,11 @@ export default {
 
       const config = await getSecurityConfig(sql, env);
       if (!config.pinEnabled) {
-        return jsonResponse({ authenticated: true, pin_enabled: false, ttl_seconds: config.sessionTtlSeconds });
+        return jsonResponse({
+          authenticated: true,
+          pin_enabled: false,
+          ttl_seconds: config.sessionTtlSeconds,
+        });
       }
 
       if (!config.pinConfigured) {
@@ -170,7 +173,6 @@ export default {
 
       const body = await request.json().catch(() => ({}));
       const pin = String(body.pin || "").trim();
-
       if (!isValidPinFormat(pin)) {
         return jsonResponse({ error: "يرجى إدخال رمز PIN مكون من 4 إلى 8 أرقام." }, 400);
       }
@@ -207,9 +209,7 @@ export default {
           ttl_seconds: config.sessionTtlSeconds,
         },
         200,
-        {
-          "Set-Cookie": buildSessionCookie(session.token, config.sessionTtlSeconds),
-        }
+        { "Set-Cookie": buildSessionCookie(session.token, config.sessionTtlSeconds) }
       );
     }
 
@@ -219,7 +219,7 @@ export default {
       return jsonResponse({ locked: true }, 200, { "Set-Cookie": buildClearSessionCookie() });
     }
 
-    // API: Admin PIN Management
+    // API: Admin PIN Management (Create, Change, Reset, Enable/Disable)
     if (request.method === "POST" && pathname === "/api/admin/pin") {
       const body = await request.json().catch(() => ({}));
       const adminCheck = verifyAdminSecret(request, body, env);
@@ -305,23 +305,17 @@ export default {
         return jsonResponse({ error: adminCheck.error }, adminCheck.status);
       }
 
-      const phone = normalizePhone(body.phone || "");
-      const tokenQuery = String(body.qr_token || "").trim();
       const action = String(body.action || "inspect").trim();
-
-      if (!phone && !tokenQuery) {
-        return jsonResponse({ error: "يرجى إدخال رقم هاتف العميل أو رمز QR." }, 400);
+      const lookup = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+      });
+      if (!lookup.ok) {
+        return jsonResponse({ error: lookup.error }, lookup.status);
       }
 
-      const rows = phone
-        ? await sql`SELECT * FROM customers WHERE phone = ${phone}`
-        : await sql`SELECT * FROM customers WHERE qr_token = ${tokenQuery}`;
-
-      if (rows.length === 0) {
-        return jsonResponse({ error: "لم يتم العثور على العميل." }, 404);
-      }
-
-      let customer = rows[0];
+      let customer = lookup.customer;
       if (!customer.qr_token) {
         await ensureCustomerQr(sql, customer.id, "ADMIN");
         const refreshed = await sql`SELECT * FROM customers WHERE id = ${customer.id}`;
@@ -345,7 +339,7 @@ export default {
         `;
         return jsonResponse({
           message: "تم إنشاء رمز QR جديد وإبطال الرمز السابق نهائياً.",
-          customer: serializeCustomer(updated[0]),
+          customer: serializeCustomer(updated[0], { scope: "admin" }),
         });
       }
 
@@ -362,8 +356,8 @@ export default {
           VALUES (${customer.id}, ${customer.qr_token}, 'REVOKED', 'ADMIN')
         `;
         return jsonResponse({
-          message: "تم إيقاف (إلغاء) رمز QR للعميل.",
-          customer: serializeCustomer(updated[0]),
+          message: "تم إلغاء رمز QR للعميل.",
+          customer: serializeCustomer(updated[0], { scope: "admin" }),
         });
       }
 
@@ -381,13 +375,13 @@ export default {
         `;
         return jsonResponse({
           message: "تم إعادة تفعيل رمز QR للعميل.",
-          customer: serializeCustomer(updated[0]),
+          customer: serializeCustomer(updated[0], { scope: "admin" }),
         });
       }
 
       return jsonResponse({
-        message: "تم جلب بيانات رمز QR بنجاح.",
-        customer: serializeCustomer(customer),
+        message: "تم جلب حالة رمز QR بنجاح.",
+        customer: serializeCustomer(customer, { scope: "admin" }),
       });
     }
 
@@ -397,7 +391,7 @@ export default {
       const rate = await checkAndIncrementRegRateLimit(sql, ipKey);
       if (!rate.allowed) {
         return jsonResponse(
-          { error: `تم تجاوز الحد المسموح للطلبات. يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
+          { error: `يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
           429
         );
       }
@@ -442,13 +436,13 @@ export default {
       });
     }
 
-    // API: Register new customer (Public self-service, no OTP required unless SMS_OTP_REQUIRED=true)
+    // API: Register new customer (Public self-service)
     if (request.method === "POST" && pathname === "/api/register") {
       const ipKey = getClientIp(request);
       const rate = await checkAndIncrementRegRateLimit(sql, ipKey);
       if (!rate.allowed) {
         return jsonResponse(
-          { error: `تم تجاوز الحد المسموح للتسجيل. يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
+          { error: `تم تجاوز الحد المسموح. يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
           429
         );
       }
@@ -461,11 +455,8 @@ export default {
       const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
       const otpCode = String(body.otp_code || "").trim();
 
-      if (!fullName || fullName.length < 2) {
-        return jsonResponse({ error: "الاسم الكامل ورقم الهاتف مطلوبان." }, 400);
-      }
-      if (!isValidPhone(phone)) {
-        return jsonResponse({ error: "يرجى إدخال رقم هاتف صحيح." }, 400);
+      if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
+        return jsonResponse({ error: "الاسم الكامل ورقم الهاتف الصحيح مطلوبان." }, 400);
       }
       if (!isValidEmail(email)) {
         return jsonResponse({ error: "صيغة البريد الإلكتروني غير صحيحة." }, 400);
@@ -479,12 +470,12 @@ export default {
 
       if (otpRequired && env.SMS_OTP_WEBHOOK_URL) {
         const otpRows = await sql`
-          SELECT otp_code, expires_at, attempts
+          SELECT otp_code, expires_at
           FROM phone_otp_challenges
           WHERE phone = ${phone}
         `;
         if (otpRows.length === 0 || new Date(otpRows[0].expires_at).getTime() < Date.now()) {
-          return jsonResponse({ error: "يرجى طلب رمز تحقق جديد (OTP) لهاتفك." }, 400);
+          return jsonResponse({ error: "يرجى طلب رمز تحقق جديد (OTP)." }, 400);
         }
         if (otpRows[0].otp_code !== otpCode) {
           await sql`
@@ -500,12 +491,11 @@ export default {
       const existing = await sql`SELECT * FROM customers WHERE phone = ${phone}`;
       if (existing.length > 0) {
         const ensured = await ensureCustomerQr(sql, existing[0].id, "SELF_SERVICE");
-        const merged = { ...existing[0], ...ensured };
         return jsonResponse(
           {
             duplicate: true,
-            message: "هذا الرقم مسجل مسبقاً. تم عرض بطاقتك ورمز QR الخاص بك.",
-            customer: serializeCustomer(merged),
+            message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقتك ورمز QR الخاص بك.",
+            customer: serializeCustomer({ ...existing[0], ...ensured }, { scope: "customer" }),
           },
           200
         );
@@ -530,18 +520,15 @@ export default {
       `;
 
       return jsonResponse(
-        {
-          customer: serializeCustomer(inserted[0]),
-        },
+        { customer: serializeCustomer(inserted[0], { scope: "customer" }) },
         201
       );
     }
 
-    // API: Phone-number-only login / QR lookup (no OTP)
+    // API: Phone-number-only login / QR recovery (no OTP)
     if (request.method === "POST" && pathname === "/api/login") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
-
       if (!phone) {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
       }
@@ -553,213 +540,189 @@ export default {
 
       const ensured = await ensureCustomerQr(sql, rows[0].id, "CUSTOMER_LOOKUP");
       const customerRow = { ...rows[0], ...ensured };
-
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at
-        FROM transactions WHERE customer_id = ${customerRow.id}
-        ORDER BY created_at DESC LIMIT 20
+        FROM transactions
+        WHERE customer_id = ${customerRow.id}
+        ORDER BY created_at DESC
+        LIMIT 20
       `;
 
       return jsonResponse({
-        customer: serializeCustomer(customerRow),
+        customer: serializeCustomer(customerRow, { scope: "customer" }),
         transactions: txs,
       });
     }
 
-    // API: Staff QR Lookup (Protected by Cashier PIN Session)
-    if (request.method === "POST" && pathname === "/api/staff/qr/lookup") {
-      const auth = await validateStaffRequest(request, sql, env);
-      if (!auth.authorized) {
-        return jsonResponse(
-          { error: "غير مصرح. يرجى إدخال رمز PIN للكاشير أولاً.", auth_required: true },
-          401,
-          { "Set-Cookie": buildClearSessionCookie() }
-        );
-      }
+    // API: Unified Cashier Customer Identification (QR Token or Manual Query)
+    if (request.method === "POST" && pathname === "/api/staff/identify") {
+      const guard = await requireStaffAuth(request, sql, env);
+      if (!guard.ok) return guard.response;
 
       const body = await request.json().catch(() => ({}));
-      const qrToken = String(body.qr_token || "").trim();
-      const phone = normalizePhone(body.phone || "");
-
-      if (!qrToken && !phone) {
-        return jsonResponse({ error: "يرجى مسح رمز QR أو إدخال رقم الهاتف." }, 400);
-      }
-
-      const rows = qrToken
-        ? await sql`SELECT * FROM customers WHERE qr_token = ${qrToken}`
-        : await sql`SELECT * FROM customers WHERE phone = ${phone}`;
-
-      if (rows.length === 0) {
-        return jsonResponse({ error: "رمز QR أو بيانات العميل غير معروفة أو غير صحيحة." }, 404);
-      }
-
-      const customer = rows[0];
-      if (customer.qr_status === "REVOKED") {
+      const found = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+      });
+      if (!found.ok) {
         return jsonResponse(
-          {
-            error: "رمز QR هذا ملغى (REVOKED). يرجى مراجعة الإدارة لإعادة إصداره.",
-            qr_status: "REVOKED",
-            customer: serializeCustomer(customer),
-          },
-          403
+          { error: found.error, qr_status: found.qr_status },
+          found.status,
+          guard.sessionHeaders
         );
       }
-
-      const headers = auth.refreshedToken
-        ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds) }
-        : {};
-
-      return jsonResponse({ customer: serializeCustomer(customer) }, 200, headers);
-    }
-
-    // API: Staff earn points (Protected by Cashier PIN Session)
-    if (request.method === "POST" && pathname === "/api/staff/earn") {
-      const auth = await validateStaffRequest(request, sql, env);
-      if (!auth.authorized) {
-        return jsonResponse(
-          {
-            error:
-              auth.reason === "expired_session"
-                ? "انتهت الجلسة بسبب عدم النشاط. يرجى إدخال رمز PIN مجدداً."
-                : "غير مصرح. يرجى إدخال رمز PIN للكاشير أولاً.",
-            auth_required: true,
-          },
-          401,
-          { "Set-Cookie": buildClearSessionCookie() }
-        );
-      }
-
-      const body = await request.json().catch(() => ({}));
-      const qrToken = String(body.qr_token || "").trim();
-      const phone = normalizePhone(body.phone || "");
-      const amountLyd = Number(body.amount_lyd || 0);
-      const multiplier = Number(body.multiplier || 1) === 2 ? 2 : 1;
-      const note = String(body.note || "").trim() || (multiplier === 2 ? "نقاط مضاعفة" : "شراء");
-
-      if ((!phone && !qrToken) || amountLyd <= 0) {
-        return jsonResponse({ error: "رقم الهاتف أو رمز QR وقيمة الفاتورة مطلوبة." }, 400);
-      }
-
-      const earnedPoints = Math.max(1, Math.round(amountLyd * pointsPerLyd * multiplier));
-      const rows = qrToken
-        ? await sql`SELECT * FROM customers WHERE qr_token = ${qrToken}`
-        : await sql`SELECT * FROM customers WHERE phone = ${phone}`;
-
-      if (rows.length === 0) {
-        return jsonResponse({ error: "العميل غير موجود." }, 404);
-      }
-
-      const customer = rows[0];
-      if (qrToken && customer.qr_status === "REVOKED") {
-        return jsonResponse({ error: "رمز QR ملغى ولا يمكن استخدامه." }, 403);
-      }
-
-      const newPoints = customer.points + earnedPoints;
-      const newSpent = Number(customer.total_spent_lyd) + amountLyd;
-      const tierInfo = computeTier(newPoints);
-
-      const updated = await sql`
-        UPDATE customers
-        SET points = ${newPoints},
-            total_spent_lyd = ${newSpent},
-            tier = ${tierInfo.tier}
-        WHERE id = ${customer.id}
-        RETURNING *
-      `;
-
-      await sql`
-        INSERT INTO transactions (customer_id, tx_type, amount_lyd, points_delta, note)
-        VALUES (${customer.id}, 'EARN', ${amountLyd}, ${earnedPoints}, ${note})
-      `;
-
-      const headers = auth.refreshedToken
-        ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds) }
-        : {};
 
       return jsonResponse(
-        {
-          customer: serializeCustomer(updated[0]),
-          earned_points: earnedPoints,
-        },
+        { customer: serializeCustomer(found.customer, { scope: "staff" }) },
         200,
-        headers
+        guard.sessionHeaders
       );
     }
 
-    // API: Staff redeem points (Protected by Cashier PIN Session)
-    if (request.method === "POST" && pathname === "/api/staff/redeem") {
-      const auth = await validateStaffRequest(request, sql, env);
-      if (!auth.authorized) {
+    // API: Staff Earn Points
+    if (request.method === "POST" && pathname === "/api/staff/earn") {
+      const guard = await requireStaffAuth(request, sql, env);
+      if (!guard.ok) return guard.response;
+
+      const body = await request.json().catch(() => ({}));
+      const amountLyd = Number(body.amount_lyd || 0);
+      if (amountLyd <= 0) {
         return jsonResponse(
-          {
-            error:
-              auth.reason === "expired_session"
-                ? "انتهت الجلسة بسبب عدم النشاط. يرجى إدخال رمز PIN مجدداً."
-                : "غير مصرح. يرجى إدخال رمز PIN للكاشير أولاً.",
-            auth_required: true,
-          },
-          401,
-          { "Set-Cookie": buildClearSessionCookie() }
+          { error: "يرجى إدخال قيمة فاتورة صحيحة أكبر من صفر." },
+          400,
+          guard.sessionHeaders
         );
       }
 
+      const found = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+      });
+      if (!found.ok) {
+        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+      }
+
+      const note =
+        String(body.note || "").trim() || (Number(body.multiplier) === 2 ? "نقاط مضاعفة" : "شراء");
+
+      try {
+        const result = await applyEarnTransaction(sql, {
+          customerId: found.customer.id,
+          amountLyd,
+          pointsPerLyd,
+          multiplier: body.multiplier,
+          note,
+        });
+        return jsonResponse(
+          {
+            customer: serializeCustomer(result.customer, { scope: "staff" }),
+            earned_points: result.earnedPoints,
+            transaction: result.transaction,
+          },
+          200,
+          guard.sessionHeaders
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: err.message || "تعذر تسجيل العملية." },
+          err.status || 500,
+          guard.sessionHeaders
+        );
+      }
+    }
+
+    // API: Staff Redeem Points
+    if (request.method === "POST" && pathname === "/api/staff/redeem") {
+      const guard = await requireStaffAuth(request, sql, env);
+      if (!guard.ok) return guard.response;
+
       const body = await request.json().catch(() => ({}));
-      const qrToken = String(body.qr_token || "").trim();
-      const phone = normalizePhone(body.phone || "");
       const pointsToRedeem = parseInt(body.points, 10);
+      if (!pointsToRedeem || pointsToRedeem <= 0) {
+        return jsonResponse(
+          { error: "يرجى إدخال عدد نقاط صحيح للاستبدال." },
+          400,
+          guard.sessionHeaders
+        );
+      }
+
+      const found = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+      });
+      if (!found.ok) {
+        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+      }
+
       const note = String(body.note || "").trim() || "استبدال نقاط";
 
-      if ((!phone && !qrToken) || !pointsToRedeem || pointsToRedeem <= 0) {
-        return jsonResponse({ error: "رقم الهاتف أو رمز QR وعدد النقاط مطلوبان." }, 400);
+      try {
+        const result = await applyRedeemTransaction(sql, {
+          customerId: found.customer.id,
+          pointsToRedeem,
+          lydPerPoint,
+          note,
+        });
+        return jsonResponse(
+          {
+            customer: serializeCustomer(result.customer, { scope: "staff" }),
+            redeemed_points: result.redeemedPoints,
+            discount_lyd: result.discountLyd,
+            transaction: result.transaction,
+          },
+          200,
+          guard.sessionHeaders
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: err.message || "تعذر استبدال النقاط." },
+          err.status || 500,
+          guard.sessionHeaders
+        );
+      }
+    }
+
+    // API: Staff Refund / Reversal
+    if (request.method === "POST" && pathname === "/api/staff/refund") {
+      const guard = await requireStaffAuth(request, sql, env);
+      if (!guard.ok) return guard.response;
+
+      const body = await request.json().catch(() => ({}));
+      const found = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+      });
+      if (!found.ok) {
+        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
       }
 
-      const rows = qrToken
-        ? await sql`SELECT * FROM customers WHERE qr_token = ${qrToken}`
-        : await sql`SELECT * FROM customers WHERE phone = ${phone}`;
-
-      if (rows.length === 0) {
-        return jsonResponse({ error: "العميل غير موجود." }, 404);
+      try {
+        const result = await applyRefundReversal(sql, {
+          customerId: found.customer.id,
+          transactionId: body.transaction_id,
+          note: String(body.note || "").trim(),
+        });
+        return jsonResponse(
+          {
+            customer: serializeCustomer(result.customer, { scope: "staff" }),
+            reversed_points: result.reversedPoints,
+            reversed_tx_id: result.reversedTxId,
+            transaction: result.transaction,
+          },
+          200,
+          guard.sessionHeaders
+        );
+      } catch (err) {
+        return jsonResponse(
+          { error: err.message || "تعذر عكس العملية." },
+          err.status || 500,
+          guard.sessionHeaders
+        );
       }
-
-      const customer = rows[0];
-      if (qrToken && customer.qr_status === "REVOKED") {
-        return jsonResponse({ error: "رمز QR ملغى ولا يمكن استخدامه." }, 403);
-      }
-
-      if (customer.points < pointsToRedeem) {
-        return jsonResponse({ error: "رصيد النقاط غير كافٍ." }, 400);
-      }
-
-      const discountLyd = Number((pointsToRedeem * lydPerPoint).toFixed(2));
-      const newPoints = customer.points - pointsToRedeem;
-      const tierInfo = computeTier(newPoints);
-
-      const updated = await sql`
-        UPDATE customers
-        SET points = ${newPoints},
-            tier = ${tierInfo.tier}
-        WHERE id = ${customer.id}
-        RETURNING *
-      `;
-
-      await sql`
-        INSERT INTO transactions (customer_id, tx_type, amount_lyd, points_delta, note)
-        VALUES (${customer.id}, 'REDEEM', ${discountLyd}, ${-pointsToRedeem}, ${note})
-      `;
-
-      const headers = auth.refreshedToken
-        ? { "Set-Cookie": buildSessionCookie(auth.refreshedToken, auth.ttlSeconds) }
-        : {};
-
-      return jsonResponse(
-        {
-          customer: serializeCustomer(updated[0]),
-          redeemed_points: pointsToRedeem,
-          discount_lyd: discountLyd,
-        },
-        200,
-        headers
-      );
     }
 
     return jsonResponse({ error: "Not found" }, 404);

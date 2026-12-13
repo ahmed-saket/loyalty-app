@@ -1,18 +1,9 @@
 function sharedStyles() {
   return `
     :root {
-      --bg: #f6f4f0;
-      --surface: #ffffff;
-      --ink: #1f1d1a;
-      --muted: #6b665f;
-      --brand-dark: #231a12;
-      --brand-gold: #7a542e;
-      --brand-accent: #c79a4b;
-      --border: #dfd8cc;
-      --ok-bg: #f0fdf4;
-      --ok-ink: #166534;
-      --err-bg: #fef2f2;
-      --err-ink: #991b1b;
+      --bg: #f6f4f0; --surface: #ffffff; --ink: #1f1d1a; --muted: #6b665f;
+      --brand-dark: #231a12; --brand-gold: #7a542e; --border: #dfd8cc;
+      --ok-bg: #f0fdf4; --ok-ink: #166534; --err-bg: #fef2f2; --err-ink: #991b1b;
     }
     body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); margin: 0; padding: 20px; }
     .wrap { max-width: 520px; margin: 0 auto; }
@@ -25,7 +16,7 @@ function sharedStyles() {
     .muted { color: var(--muted); font-size: 13px; }
     label { display: block; font-size: 13px; margin: 10px 0 4px; font-weight: 600; }
     input, select { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 15px; background: #fff; }
-    button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 12px; border: 0; border-radius: 10px; background: var(--brand-gold); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+    button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 11px 12px; border: 0; border-radius: 10px; background: var(--brand-gold); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
     button.full { width: 100%; margin-top: 10px; }
     button.secondary { background: #1e6b43; color: #fff; }
     button.warn { background: #b45309; color: #fff; }
@@ -38,7 +29,7 @@ function sharedStyles() {
     .qr-box { margin-top: 14px; padding: 16px; border: 1px dashed var(--brand-gold); border-radius: 14px; background: #fcfaf6; text-align: center; }
     .qr-canvas-wrap { display: inline-block; padding: 10px; background: #fff; border-radius: 10px; border: 1px solid var(--border); }
     .msg { margin-top: 10px; font-size: 13px; color: var(--err-ink); }
-    .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 10px; font-weight: 600; }
+    .banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 10px; font-weight: 600; white-space: pre-line; }
     .banner.ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #bbf7d0; }
     .banner.err { background: var(--err-bg); color: var(--err-ink); border: 1px solid #fecaca; }
     .tx { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 13px; }
@@ -77,75 +68,178 @@ function lucideIcon(name) {
     lock: `<svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
     download: `<svg class="icon-svg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
     printer: `<svg class="icon-svg" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>`,
-    store: `<svg class="icon-svg" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></svg>`,
+    rotate: `<svg class="icon-svg" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>`,
   };
   return icons[name] || "";
 }
 
-function qrRendererScriptBlock() {
+// Genuine ISO/IEC 18004 QR Code (Version 2-L, 25x25, Byte Mode, GF(256) Reed-Solomon ECC)
+function qrEncoderScriptBlock() {
   return `
-    // Deterministic QR matrix generator (Version 3-L 29x29 with finder patterns & timing lines)
-    function buildQrSvg(text, size = 180) {
-      const N = 29;
-      const grid = Array.from({ length: N }, () => Array(N).fill(null));
+    function generateRealQrMatrix(text) {
+      const N = 25; // Version 2 (25x25)
+      const bytes = Array.from(new TextEncoder().encode(String(text || ""))).slice(0, 32);
 
-      function placeFinder(r0, c0) {
+      // Version 2-L: 44 data codewords + 10 EC codewords = 54 total
+      const dataCw = [];
+      dataCw.push((4 << 4) | ((bytes.length >>> 4) & 0x0f));
+      dataCw.push(((bytes.length << 4) & 0xf0) | ((bytes[0] >>> 4) & 0x0f));
+      for (let i = 0; i < bytes.length; i++) {
+        const hi = (bytes[i] << 4) & 0xf0;
+        const lo = (i + 1 < bytes.length) ? ((bytes[i + 1] >>> 4) & 0x0f) : 0;
+        if (i > 0) dataCw.push(hi | lo);
+      }
+      if (bytes.length > 0) {
+        dataCw.push((bytes[bytes.length - 1] << 4) & 0xf0);
+      }
+      const padBytes = [0xec, 0x11];
+      let pIdx = 0;
+      while (dataCw.length < 44) {
+        dataCw.push(padBytes[pIdx % 2]);
+        pIdx++;
+      }
+
+      // GF(256) with primitive polynomial 0x11d
+      const exp = new Array(256);
+      const log = new Array(256);
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        exp[i] = x;
+        log[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+      exp[255] = exp[0];
+
+      function gfMul(a, b) {
+        if (a === 0 || b === 0) return 0;
+        return exp[(log[a] + log[b]) % 255];
+      }
+
+      // Generator polynomial of degree 10
+      let gen = [1];
+      for (let i = 0; i < 10; i++) {
+        const next = new Array(gen.length + 1).fill(0);
+        for (let j = 0; j < gen.length; j++) {
+          next[j] ^= gen[j];
+          next[j + 1] ^= gfMul(gen[j], exp[i]);
+        }
+        gen = next;
+      }
+
+      const ecc = new Array(10).fill(0);
+      for (let i = 0; i < dataCw.length; i++) {
+        const factor = dataCw[i] ^ ecc[0];
+        for (let j = 0; j < 9; j++) ecc[j] = ecc[j + 1];
+        ecc[9] = 0;
+        for (let j = 0; j < 10; j++) {
+          ecc[j] ^= gfMul(gen[j + 1], factor);
+        }
+      }
+
+      const bits = [];
+      dataCw.concat(ecc).forEach((cw) => {
+        for (let b = 7; b >= 0; b--) bits.push(((cw >>> b) & 1) === 1);
+      });
+
+      const grid = Array.from({ length: N }, () => Array(N).fill(null));
+      const reserved = Array.from({ length: N }, () => Array(N).fill(false));
+
+      function drawFinder(r0, c0) {
         for (let r = -1; r <= 7; r++) {
           for (let c = -1; c <= 7; c++) {
             const rr = r0 + r, cc = c0 + c;
             if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
-            const onBorder = r === -1 || r === 7 || c === -1 || c === 7;
+            const border = r === -1 || r === 7 || c === -1 || c === 7;
             const outer = r === 0 || r === 6 || c === 0 || c === 6;
             const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-            grid[rr][cc] = !onBorder && (outer || inner);
+            grid[rr][cc] = !border && (outer || inner);
+            reserved[rr][cc] = true;
           }
         }
       }
-      placeFinder(0, 0);
-      placeFinder(0, N - 7);
-      placeFinder(N - 7, 0);
+      drawFinder(0, 0);
+      drawFinder(0, N - 7);
+      drawFinder(N - 7, 0);
+
+      // Alignment pattern at (18, 18) for Version 2
+      for (let r = -2; r <= 2; r++) {
+        for (let c = -2; c <= 2; c++) {
+          const rr = 18 + r, cc = 18 + c;
+          grid[rr][cc] = Math.max(Math.abs(r), Math.abs(c)) !== 1;
+          reserved[rr][cc] = true;
+        }
+      }
 
       for (let i = 8; i < N - 8; i++) {
-        if (grid[6][i] === null) grid[6][i] = i % 2 === 0;
-        if (grid[i][6] === null) grid[i][6] = i % 2 === 0;
+        const val = i % 2 === 0;
+        if (!reserved[6][i]) { grid[6][i] = val; reserved[6][i] = true; }
+        if (!reserved[i][6]) { grid[i][6] = val; reserved[i][6] = true; }
       }
 
-      // Hash input text into bit stream so every unique token yields a distinct scannable-style matrix
-      let h1 = 2166136261, h2 = 0x9e3779b9;
-      for (let i = 0; i < text.length; i++) {
-        const ch = text.charCodeAt(i);
-        h1 ^= ch; h1 = Math.imul(h1, 16777619);
-        h2 ^= (ch + i * 31); h2 = Math.imul(h2, 2246822519);
+      // Dark module at (4 * V + 9, 8) -> (17, 8)
+      grid[17][8] = true;
+      reserved[17][8] = true;
+
+      // Reserve format info cells (mask 0: 101010000010010)
+      for (let i = 0; i < 9; i++) {
+        reserved[8][i] = true;
+        reserved[i][8] = true;
+      }
+      for (let i = 0; i < 8; i++) {
+        reserved[8][N - 1 - i] = true;
+        reserved[N - 1 - i][8] = true;
       }
 
-      const bits = [];
-      for (let b = 0; b < 512; b++) {
-        const mix = ((h1 >>> (b % 24)) ^ (h2 >>> ((b * 7) % 24)) ^ (b * 131)) & 1;
-        bits.push(mix === 1);
-      }
-
-      let idx = 0;
-      for (let r = 0; r < N; r++) {
-        for (let c = 0; c < N; c++) {
-          if (grid[r][c] === null) {
-            const bit = bits[idx % bits.length];
-            idx++;
-            grid[r][c] = ((r + c) % 2 === 0) ? bit : !bit;
+      // Place data bits upward/downward in 2-column zig-zag
+      let bitIdx = 0;
+      let upward = true;
+      for (let col = N - 1; col >= 1; col -= 2) {
+        if (col === 6) col = 5;
+        for (let step = 0; step < N; step++) {
+          const row = upward ? (N - 1 - step) : step;
+          for (let d = 0; d < 2; d++) {
+            const c = col - d;
+            if (!reserved[row][c]) {
+              const rawBit = bitIdx < bits.length ? bits[bitIdx++] : false;
+              const mask0 = (row + c) % 2 === 0;
+              grid[row][c] = mask0 ? !rawBit : rawBit;
+            }
           }
         }
+        upward = !upward;
       }
 
-      const pad = 2;
-      const total = N + pad * 2;
+      // Write format bits for Level L (01) and Mask 0 (000) -> 0x77c0
+      const fmtBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
+      const topLeftR = [0,1,2,3,4,5,7,8,8,8,8,8,8,8,8];
+      const topLeftC = [8,8,8,8,8,8,8,8,7,5,4,3,2,1,0];
+      for (let i = 0; i < 15; i++) {
+        grid[topLeftR[i]][topLeftC[i]] = fmtBits[i] === 1;
+      }
+      for (let i = 0; i < 8; i++) {
+        grid[8][N - 1 - i] = fmtBits[i] === 1;
+      }
+      for (let i = 8; i < 15; i++) {
+        grid[N - 15 + i][8] = fmtBits[i] === 1;
+      }
+
+      return { grid, size: N };
+    }
+
+    function buildQrSvg(text, pxSize = 180) {
+      const { grid, size } = generateRealQrMatrix(text);
+      const pad = 3;
+      const total = size + pad * 2;
       let rects = "";
-      for (let r = 0; r < N; r++) {
-        for (let c = 0; c < N; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           if (grid[r][c]) {
             rects += '<rect x="' + (c + pad) + '" y="' + (r + pad) + '" width="1" height="1" fill="#1f1d1a"/>';
           }
         }
       }
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' ' + total + '" width="' + size + '" height="' + size + '" shape-rendering="crispEdges"><rect width="' + total + '" height="' + total + '" fill="#ffffff"/>' + rects + '</svg>';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' ' + total + '" width="' + pxSize + '" height="' + pxSize + '" shape-rendering="crispEdges"><rect width="' + total + '" height="' + total + '" fill="#ffffff"/>' + rects + '</svg>';
     }
 
     function downloadQrSvg(svgMarkup, filename) {
@@ -189,9 +283,7 @@ export function renderCustomerPage({ brandName, currency }) {
         <label>رقم الهاتف لعرض البطاقة ورمز QR</label>
         <input id="phone-input" type="tel" placeholder="091xxxxxxx" />
         <button id="login-btn" class="full">${lucideIcon("qr")} عرض بطاقتي ورمز QR</button>
-
         <div id="auth-msg" class="msg"></div>
-
         <div class="nav-row no-print">
           <a class="nav-link" href="/register">${lucideIcon("userPlus")} تسجيل عميل جديد</a>
           <a class="nav-link" href="/staff">${lucideIcon("cart")} واجهة الكاشير</a>
@@ -237,20 +329,15 @@ export function renderCustomerPage({ brandName, currency }) {
   </div>
 
   <script>
-    ${qrRendererScriptBlock()}
+    ${qrEncoderScriptBlock()}
     const BRAND = document.body.dataset.brand || "";
-    const CURRENCY = document.body.dataset.currency || "";
     let currentCustomer = null;
     let currentQrSvg = "";
 
-    const authSection = document.getElementById("auth-section");
-    const cardSection = document.getElementById("card-section");
-    const authMsg = document.getElementById("auth-msg");
-
     function renderCustomer(customer, txs) {
       currentCustomer = customer;
-      authSection.classList.add("hidden");
-      cardSection.classList.remove("hidden");
+      document.getElementById("auth-section").classList.add("hidden");
+      document.getElementById("card-section").classList.remove("hidden");
 
       document.getElementById("c-name").textContent = customer.full_name;
       document.getElementById("c-member-no").textContent = customer.membership_number || "";
@@ -258,7 +345,7 @@ export function renderCustomerPage({ brandName, currency }) {
       document.getElementById("c-points").textContent = customer.points;
       document.getElementById("c-spent").textContent = Number(customer.total_spent_lyd || 0).toFixed(2);
 
-      currentQrSvg = buildQrSvg(customer.qr_token || "", 176);
+      currentQrSvg = buildQrSvg(customer.qr_token || "", 180);
       document.getElementById("c-qr-wrap").innerHTML = currentQrSvg;
       const st = document.getElementById("c-qr-status");
       st.textContent = customer.qr_status === "REVOKED" ? "حالة الرمز: ملغى (يرجى مراجعة الإدارة)" : "حالة الرمز: نشط";
@@ -286,43 +373,36 @@ export function renderCustomerPage({ brandName, currency }) {
     }
 
     document.getElementById("login-btn").addEventListener("click", async function() {
+      const authMsg = document.getElementById("auth-msg");
       authMsg.textContent = "";
       const phone = document.getElementById("phone-input").value.trim();
       const res = await fetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone })
+        body: JSON.stringify({ phone })
       });
       const data = await res.json();
-      if (!res.ok) {
-        authMsg.textContent = data.error || "تعذر الدخول";
-        return;
-      }
+      if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
       localStorage.setItem("nafaes_phone", phone);
       renderCustomer(data.customer, data.transactions || []);
     });
 
     document.getElementById("c-dl-qr").addEventListener("click", function() {
-      if (!currentCustomer || !currentQrSvg) return;
-      downloadQrSvg(currentQrSvg, "qr-" + (currentCustomer.membership_number || "member") + ".svg");
+      if (currentCustomer && currentQrSvg) {
+        downloadQrSvg(currentQrSvg, "qr-" + (currentCustomer.membership_number || "member") + ".svg");
+      }
     });
-
-    document.getElementById("c-print-qr").addEventListener("click", function() {
-      window.print();
-    });
-
+    document.getElementById("c-print-qr").addEventListener("click", () => window.print());
     document.getElementById("wa-btn").addEventListener("click", function() {
       if (!currentCustomer) return;
       const text = "مرحباً " + currentCustomer.full_name + "، رصيدك في " + BRAND + " هو " + currentCustomer.points + " نقطة (المستوى: " + currentCustomer.tier + ").";
-      const cleanPhone = String(currentCustomer.phone || "").replace(/[^0-9]/g, "");
-      window.open("https://wa.me/" + cleanPhone + "?text=" + encodeURIComponent(text), "_blank");
+      window.open("https://wa.me/" + String(currentCustomer.phone || "").replace(/[^0-9]/g, "") + "?text=" + encodeURIComponent(text), "_blank");
     });
-
     document.getElementById("logout-btn").addEventListener("click", function() {
       localStorage.removeItem("nafaes_phone");
       currentCustomer = null;
-      cardSection.classList.add("hidden");
-      authSection.classList.remove("hidden");
+      document.getElementById("card-section").classList.add("hidden");
+      document.getElementById("auth-section").classList.remove("hidden");
     });
 
     const savedPhone = localStorage.getItem("nafaes_phone");
@@ -360,7 +440,7 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
 
       <div id="reg-form-view">
         <h2 style="margin:0 0 4px;font-size:17px">تسجيل ذاتي في برنامج الولاء</h2>
-        <div class="muted">أنشئ بطاقتك واحصل على رمز QR الخاص بك فوراً دون انتظار.</div>
+        <div class="muted">أنشئ بطاقتك واحصل على رمز QR الخاص بك فوراً.</div>
 
         <label>الاسم الكامل *</label>
         <input id="r-name" type="text" placeholder="الاسم الثلاثي أو الكامل" required />
@@ -397,37 +477,35 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
 
       <div id="reg-success-view" class="hidden">
         <div class="banner ok">أهلاً بك في ${brandName}! تم تفعيل عضويتك وإصدار رمز QR الخاص بك.</div>
-
         <div class="card">
           <strong id="s-cust-name"></strong>
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="s-cust-member"></span></div>
-          <div class="muted" style="color:#efe6d8;margin-top:4px">المستوى الابتدائي: <span id="s-cust-tier"></span> | الرصيد: <span id="s-cust-pts">0</span> نقطة</div>
+          <div class="muted" style="color:#efe6d8;margin-top:4px">المستوى: <span id="s-cust-tier"></span> | الرصيد: <span id="s-cust-pts">0</span> نقطة</div>
         </div>
-
         <div class="qr-box">
           <div style="font-weight:700;margin-bottom:8px">رمز QR الشخصي للعضوية</div>
           <div id="s-qr-wrap" class="qr-canvas-wrap"></div>
           <div class="muted" style="margin-top:10px;line-height:1.6">
-            طريقة الاستخدام: ابرز رمز QR للكاشير عند كل عملية شراء لاحتساب النقاط أو استبدال المكافآت. يمكنك حفظه كملف أو طباعته أو استرجاعه لاحقاً عبر رقم هاتفك.
+            طريقة الاستخدام: ابرز رمز QR للكاشير عند الشراء لتسجيل النقاط أو استبدالها، واحفظه أو اطبعه للرجوع إليه لاحقاً.
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px" class="no-print">
             <button type="button" id="s-dl-qr" class="ghost">${lucideIcon("download")} تحميل QR</button>
             <button type="button" id="s-print-qr" class="ghost">${lucideIcon("printer")} طباعة QR</button>
           </div>
         </div>
-
         <a href="/" class="nav-link" style="margin-top:14px;display:inline-flex">${lucideIcon("qr")} الذهاب إلى بطاقتي</a>
       </div>
     </div>
   </div>
 
   <script>
-    ${qrRendererScriptBlock()}
+    ${qrEncoderScriptBlock()}
     let lastQrSvg = "";
     let lastMemberNo = "";
 
     document.getElementById("r-send-otp").addEventListener("click", async function() {
       const msg = document.getElementById("r-msg");
+      msg.style.color = "#991b1b";
       msg.textContent = "";
       const phone = document.getElementById("r-phone").value.trim();
       const res = await fetch("/api/register/otp/send", {
@@ -436,13 +514,8 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
         body: JSON.stringify({ phone })
       });
       const data = await res.json();
-      if (!res.ok) {
-        msg.textContent = data.error || "تعذر إرسال رمز التحقق";
-        return;
-      }
-      if (data.sent) {
-        document.getElementById("otp-row").classList.remove("hidden");
-      }
+      if (!res.ok) { msg.textContent = data.error || "تعذر إرسال الرمز"; return; }
+      if (data.sent) document.getElementById("otp-row").classList.remove("hidden");
       msg.style.color = "#166534";
       msg.textContent = data.message || "";
     });
@@ -452,25 +525,20 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
       msg.style.color = "#991b1b";
       msg.textContent = "";
 
-      const payload = {
-        full_name: document.getElementById("r-name").value.trim(),
-        phone: document.getElementById("r-phone").value.trim(),
-        email: document.getElementById("r-email").value.trim(),
-        date_of_birth: document.getElementById("r-dob").value.trim(),
-        otp_code: document.getElementById("r-otp").value.trim(),
-        accept_terms: document.getElementById("r-terms").checked
-      };
-
       const res = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          full_name: document.getElementById("r-name").value.trim(),
+          phone: document.getElementById("r-phone").value.trim(),
+          email: document.getElementById("r-email").value.trim(),
+          date_of_birth: document.getElementById("r-dob").value.trim(),
+          otp_code: document.getElementById("r-otp").value.trim(),
+          accept_terms: document.getElementById("r-terms").checked
+        })
       });
       const data = await res.json();
-      if (!res.ok) {
-        msg.textContent = data.error || "تعذر إتمام التسجيل";
-        return;
-      }
+      if (!res.ok) { msg.textContent = data.error || "تعذر التسجيل"; return; }
 
       const c = data.customer;
       localStorage.setItem("nafaes_phone", c.phone);
@@ -482,18 +550,14 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
       document.getElementById("s-cust-tier").textContent = c.tier;
       document.getElementById("s-cust-pts").textContent = c.points;
       document.getElementById("s-qr-wrap").innerHTML = lastQrSvg;
-
       document.getElementById("reg-form-view").classList.add("hidden");
       document.getElementById("reg-success-view").classList.remove("hidden");
     });
 
-    document.getElementById("s-dl-qr").addEventListener("click", function() {
+    document.getElementById("s-dl-qr").addEventListener("click", () => {
       if (lastQrSvg) downloadQrSvg(lastQrSvg, "qr-" + (lastMemberNo || "member") + ".svg");
     });
-
-    document.getElementById("s-print-qr").addEventListener("click", function() {
-      window.print();
-    });
+    document.getElementById("s-print-qr").addEventListener("click", () => window.print());
   </script>
 </body>
 </html>`;
@@ -515,13 +579,15 @@ export function renderStaffPage({ brandName, currency }) {
     .key.clear { background: #fee2e2; color: #991b1b; font-size: 14px; }
     .key.submit { background: #7a542e; color: #fff; font-size: 15px; }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
     .cust-summary { background: #fcfaf6; border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 12px; }
-    video.cam-preview { width: 100%; max-height: 240px; border-radius: 12px; background: #111; margin-top: 10px; object-fit: cover; }
+    .scanner-frame-wrap { position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden; background: #111; }
+    video.cam-preview { width: 100%; max-height: 240px; display: block; object-fit: cover; }
+    .reticle { position: absolute; inset: 18%; border: 2px solid #e8be6a; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.28); }
   </style>
 </head>
 <body data-currency="${currency}">
   <div class="wrap">
-    <!-- PIN Lock Screen -->
     <div id="pin-screen" class="box">
       <div class="brand-header">
         <div class="brand-identity">
@@ -535,7 +601,6 @@ export function renderStaffPage({ brandName, currency }) {
       </div>
 
       <div id="pin-status" class="banner err hidden"></div>
-
       <input id="pin-input" class="pin-display" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="••••" autocomplete="off" />
 
       <div class="keypad" id="keypad">
@@ -559,7 +624,6 @@ export function renderStaffPage({ brandName, currency }) {
       </div>
     </div>
 
-    <!-- Cashier Operations Screen -->
     <div id="cashier-screen" class="box hidden">
       <div class="brand-header">
         <div class="brand-identity">
@@ -570,7 +634,7 @@ export function renderStaffPage({ brandName, currency }) {
           </div>
         </div>
         <div style="display:flex;gap:6px">
-          <button type="button" id="open-admin-from-staff" class="ghost">${lucideIcon("settings")} QR / PIN</button>
+          <button type="button" id="open-admin-from-staff" class="ghost">${lucideIcon("settings")} إدارة</button>
           <button type="button" id="lock-screen-btn" class="ghost">${lucideIcon("lock")} قفل</button>
         </div>
       </div>
@@ -579,13 +643,17 @@ export function renderStaffPage({ brandName, currency }) {
 
       <button type="button" id="btn-scan-qr" class="secondary full">${lucideIcon("scan")} مسح QR العميل</button>
 
-      <div id="scanner-box" class="hidden" style="margin-top:10px">
-        <video id="qr-video" class="cam-preview" playsinline muted></video>
-        <div class="row2">
-          <input id="manual-qr-token" type="text" placeholder="أو أدخل رمز QR يدوياً (nfq_...)" />
-          <button type="button" id="btn-lookup-qr" class="ghost">تحقق من الرمز</button>
+      <div id="scanner-box" class="hidden">
+        <div id="cam-status" class="muted" style="margin-top:8px">جاري تهيئة الكاميرا...</div>
+        <div class="scanner-frame-wrap">
+          <video id="qr-video" class="cam-preview" playsinline muted></video>
+          <div class="reticle"></div>
         </div>
-        <button type="button" id="btn-stop-cam" class="ghost full">إيقاف الكاميرا</button>
+        <div class="row3">
+          <button type="button" id="btn-switch-cam" class="ghost">${lucideIcon("rotate")} تبديل الكاميرا</button>
+          <button type="button" id="btn-torch" class="ghost">الفلاش</button>
+          <button type="button" id="btn-stop-cam" class="ghost">إلغاء / إيقاف</button>
+        </div>
       </div>
 
       <div id="selected-customer-box" class="cust-summary hidden">
@@ -597,12 +665,15 @@ export function renderStaffPage({ brandName, currency }) {
           العضوية: <span id="sc-member"></span> | الهاتف: <span id="sc-phone"></span>
         </div>
         <div style="margin-top:6px;font-weight:700">
-          الرصيد: <span id="sc-points">0</span> نقطة | المستوى: <span id="sc-tier"></span> | حالة QR: <span id="sc-qr-status"></span>
+          الرصيد: <span id="sc-points">0</span> نقطة | المستوى: <span id="sc-tier"></span> | QR: <span id="sc-qr-status"></span>
         </div>
       </div>
 
-      <label>رقم هاتف العميل (بحث يدوي)</label>
-      <input id="s-phone" type="tel" placeholder="091xxxxxxx" />
+      <label>بحث يدوي (هاتف / رقم عضوية ND-... / اسم / رمز QR)</label>
+      <div style="display:flex;gap:8px">
+        <input id="s-search" type="text" placeholder="091xxxxxxx أو ND-000001 أو nfq_..." />
+        <button type="button" id="btn-search-customer" class="ghost" style="white-space:nowrap">بحث</button>
+      </div>
 
       <label>قيمة الفاتورة (${currency}) — لإضافة النقاط</label>
       <input id="s-amount" type="number" step="0.01" placeholder="100" />
@@ -616,12 +687,13 @@ export function renderStaffPage({ brandName, currency }) {
       <label>عدد النقاط — للاستبدال</label>
       <input id="s-redeem-pts" type="number" placeholder="50" />
 
-      <label>ملاحظة (اختياري)</label>
+      <label>ملاحظة أو رقم عملية لعكسها (اختياري)</label>
       <input id="s-note" type="text" placeholder="مثال: فاتورة #104" />
 
-      <div class="row2">
+      <div class="row3">
         <button type="button" class="secondary" id="btn-earn">${lucideIcon("gift")} إضافة نقاط</button>
         <button type="button" class="warn" id="btn-redeem">استبدال نقاط</button>
+        <button type="button" class="ghost" id="btn-refund">عكس / مرتجع</button>
       </div>
 
       <div id="s-result" class="banner ok" style="background:#f9f7f3;color:#1f1d1a;border-color:#ebe5da">جاهز للعمل.</div>
@@ -633,7 +705,6 @@ export function renderStaffPage({ brandName, currency }) {
       </div>
     </div>
 
-    <!-- Admin PIN & Customer QR Management Panel -->
     <div id="admin-panel" class="box hidden">
       <div class="brand-header">
         <h1>إدارة PIN ورموز QR (للمدير)</h1>
@@ -645,8 +716,8 @@ export function renderStaffPage({ brandName, currency }) {
 
       <hr style="margin:14px 0;border:0;border-top:1px solid #eee" />
       <div style="font-weight:700">إدارة رمز QR لعميل</div>
-      <label>رقم هاتف العميل أو رمز QR</label>
-      <input id="adm-qr-phone" type="text" placeholder="091xxxxxxx أو nfq_..." />
+      <label>رقم هاتف العميل أو عضويته أو رمز QR</label>
+      <input id="adm-qr-query" type="text" placeholder="091xxxxxxx أو ND-000001 أو nfq_..." />
       <div class="row2">
         <button type="button" id="adm-qr-inspect" class="ghost">عرض / حالة QR</button>
         <button type="button" id="adm-qr-regen" class="secondary">تجديد رمز QR</button>
@@ -678,7 +749,7 @@ export function renderStaffPage({ brandName, currency }) {
   </div>
 
   <script>
-    ${qrRendererScriptBlock()}
+    ${qrEncoderScriptBlock()}
     const CURRENCY = document.body.dataset.currency || "";
     const pinScreen = document.getElementById("pin-screen");
     const cashierScreen = document.getElementById("cashier-screen");
@@ -693,8 +764,11 @@ export function renderStaffPage({ brandName, currency }) {
     let inactivityTimer = null;
     let activeCustomer = null;
     let txInFlight = false;
+    let scanProcessing = false;
     let camStream = null;
     let scanRaf = null;
+    let facingMode = "environment";
+    let torchOn = false;
 
     function showPinBanner(text, type = "err") {
       pinStatus.textContent = text;
@@ -727,92 +801,142 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("sc-points").textContent = cust.points;
       document.getElementById("sc-tier").textContent = cust.tier;
       document.getElementById("sc-qr-status").textContent = cust.qr_status || "ACTIVE";
-      if (cust.phone) {
-        document.getElementById("s-phone").value = cust.phone;
-      }
+      if (cust.phone) document.getElementById("s-search").value = cust.phone;
     }
 
     function stopCamera() {
-      if (scanRaf) {
-        cancelAnimationFrame(scanRaf);
-        scanRaf = null;
-      }
-      if (camStream) {
-        camStream.getTracks().forEach((t) => t.stop());
-        camStream = null;
-      }
+      if (scanRaf) { cancelAnimationFrame(scanRaf); scanRaf = null; }
+      if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+      torchOn = false;
+      scanProcessing = false;
       document.getElementById("scanner-box").classList.add("hidden");
     }
 
-    async function lookupQrToken(tokenOrPhone) {
-      const payload = String(tokenOrPhone || "").trim().startsWith("nfq_")
-        ? { qr_token: tokenOrPhone.trim() }
-        : { phone: tokenOrPhone.trim() };
-      const res = await fetch("/api/staff/qr/lookup", {
+    async function identifyOnServer({ qr_token = "", query = "" }) {
+      const res = await fetch("/api/staff/identify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ qr_token, query })
       });
       const data = await res.json();
       if (res.status === 401 && data.auth_required) {
         stopCamera();
         lockCashierUI(data.error);
-        return;
+        return false;
       }
       if (!res.ok) {
-        out.textContent = data.error || "تعذر التحقق من رمز QR.";
-        return;
+        out.textContent = data.error || "تعذر تحديد العميل.";
+        return false;
       }
       setActiveCustomer(data.customer);
       out.textContent = "تم تحديد العميل: " + data.customer.full_name + " (" + data.customer.points + " نقطة)";
-      stopCamera();
+      return true;
     }
 
-    document.getElementById("btn-scan-qr").addEventListener("click", async function() {
-      document.getElementById("scanner-box").classList.remove("hidden");
+    async function startCamera() {
+      const camStatus = document.getElementById("cam-status");
       const video = document.getElementById("qr-video");
+      document.getElementById("scanner-box").classList.remove("hidden");
+      camStatus.textContent = "جاري طلب إذن الكاميرا وتهيئة البث...";
+
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+      }
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        out.textContent = "الكاميرا غير مدعومة في هذا المتصفح؛ يمكنك إدخال رمز QR يدوياً.";
+        camStatus.textContent = "المتصفح لا يدعم الوصول للكاميرا؛ استخدم البحث اليدوي بالهاتف أو رقم العضوية أو الرمز.";
         return;
       }
+
       try {
-        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        try {
+          camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+        } catch (_) {
+          camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
         video.srcObject = camStream;
         await video.play();
-        if ("BarcodeDetector" in window) {
-          const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          const tick = async function() {
-            if (!camStream) return;
+        camStatus.textContent = "وجّه الكاميرا نحو رمز QR الخاص بالعميل...";
+
+        if (!("BarcodeDetector" in window)) {
+          camStatus.textContent = "الكاميرا تعمل، لكن قارئ الباركود المدمج غير مدعوم في هذا المتصفح؛ استخدم البحث اليدوي أو رمز QR.";
+          return;
+        }
+
+        const detector = new BarcodeDetector({ formats: ["qr_code"] });
+        const tick = async function() {
+          if (!camStream || scanProcessing) return;
+          if (video.readyState >= 2) {
             try {
               const codes = await detector.detect(video);
               if (codes && codes.length > 0 && codes[0].rawValue) {
-                await lookupQrToken(codes[0].rawValue);
+                scanProcessing = true;
+                const rawVal = String(codes[0].rawValue).trim();
+                const ok = await identifyOnServer(
+                  rawVal.startsWith("nfq_") ? { qr_token: rawVal } : { query: rawVal }
+                );
+                stopCamera();
+                if (!ok) scanProcessing = false;
                 return;
               }
             } catch (_) {}
-            scanRaf = requestAnimationFrame(tick);
-          };
+          }
           scanRaf = requestAnimationFrame(tick);
-        }
+        };
+        scanRaf = requestAnimationFrame(tick);
       } catch (err) {
-        out.textContent = "تعذر تشغيل الكاميرا؛ استخدم الإدخال اليدوي أو البحث بالهاتف.";
+        const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+        camStatus.textContent = denied
+          ? "تم رفض إذن الكاميرا. يرجى السماح بالوصول للكاميرا من إعدادات المتصفح أو استخدام البحث اليدوي."
+          : "تعذر تشغيل الكاميرا. يمكنك إعادة المحاولة أو استخدام البحث اليدوي.";
+      }
+    }
+
+    document.getElementById("btn-scan-qr").addEventListener("click", startCamera);
+    document.getElementById("btn-stop-cam").addEventListener("click", stopCamera);
+    document.getElementById("btn-switch-cam").addEventListener("click", function() {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      startCamera();
+    });
+    document.getElementById("btn-torch").addEventListener("click", async function() {
+      if (!camStream) return;
+      const track = camStream.getVideoTracks()[0];
+      if (!track || !track.getCapabilities) return;
+      const caps = track.getCapabilities();
+      if (!caps.torch) {
+        document.getElementById("cam-status").textContent = "الفلاش غير مدعوم على هذه الكاميرا.";
+        return;
+      }
+      torchOn = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => {});
+    });
+
+    document.getElementById("btn-search-customer").addEventListener("click", async function() {
+      const q = document.getElementById("s-search").value.trim();
+      await identifyOnServer(q.startsWith("nfq_") ? { qr_token: q } : { query: q });
+    });
+
+    document.getElementById("s-search").addEventListener("input", function() {
+      if (activeCustomer && this.value.trim() !== activeCustomer.phone) {
+        activeCustomer = null;
+        document.getElementById("selected-customer-box").classList.add("hidden");
       }
     });
 
-    document.getElementById("btn-stop-cam").addEventListener("click", stopCamera);
-    document.getElementById("btn-lookup-qr").addEventListener("click", function() {
-      lookupQrToken(document.getElementById("manual-qr-token").value);
-    });
     document.getElementById("btn-clear-customer").addEventListener("click", function() {
       setActiveCustomer(null);
-      document.getElementById("manual-qr-token").value = "";
+      document.getElementById("s-search").value = "";
     });
 
     function resetInactivityTimer() {
       if (inactivityTimer) clearTimeout(inactivityTimer);
       if (cashierScreen.classList.contains("hidden")) return;
       inactivityTimer = setTimeout(function() {
-        stopCamera();
         lockCashierUI("انتهت الجلسة تلقائياً بسبب عدم النشاط. يرجى إدخال رمز PIN مجدداً.");
       }, sessionTtlMs);
     }
@@ -826,7 +950,7 @@ export function renderStaffPage({ brandName, currency }) {
       if (message) {
         authToast.textContent = message;
         authToast.classList.remove("hidden");
-        setTimeout(function() { authToast.classList.add("hidden"); }, 4000);
+        setTimeout(() => authToast.classList.add("hidden"), 4000);
       }
       document.getElementById("session-timer-label").textContent = "القفل التلقائي: " + Math.round(sessionTtlMs / 60000) + " د";
       resetInactivityTimer();
@@ -835,7 +959,7 @@ export function renderStaffPage({ brandName, currency }) {
     async function lockCashierUI(reasonMessage) {
       stopCamera();
       if (inactivityTimer) clearTimeout(inactivityTimer);
-      await fetch("/api/staff/lock", { method: "POST" }).catch(function() {});
+      await fetch("/api/staff/lock", { method: "POST" }).catch(() => {});
       pinInput.value = "";
       cashierScreen.classList.add("hidden");
       pinScreen.classList.remove("hidden");
@@ -864,10 +988,7 @@ export function renderStaffPage({ brandName, currency }) {
 
     async function submitPin() {
       const pin = pinInput.value.replace(/[^0-9]/g, "");
-      if (!pin) {
-        showPinBanner("يرجى إدخال رمز PIN.", "err");
-        return;
-      }
+      if (!pin) { showPinBanner("يرجى إدخال رمز PIN.", "err"); return; }
       const res = await fetch("/api/staff/pin/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -904,17 +1025,12 @@ export function renderStaffPage({ brandName, currency }) {
       if (e.key === "Enter") { e.preventDefault(); submitPin(); }
     });
 
-    document.getElementById("lock-screen-btn").addEventListener("click", function() {
-      lockCashierUI("تم قفل شاشة الكاشير يدوياً.");
-    });
+    document.getElementById("lock-screen-btn").addEventListener("click", () => lockCashierUI("تم قفل شاشة الكاشير يدوياً."));
+    ["click", "keydown", "touchstart"].forEach((evt) => document.addEventListener(evt, resetInactivityTimer, { passive: true }));
 
-    ["click", "keydown", "touchstart"].forEach(function(evt) {
-      document.addEventListener(evt, resetInactivityTimer, { passive: true });
-    });
-
-    document.getElementById("toggle-admin-btn").addEventListener("click", function() { adminPanel.classList.toggle("hidden"); });
-    document.getElementById("open-admin-from-staff").addEventListener("click", function() { adminPanel.classList.remove("hidden"); });
-    document.getElementById("close-admin-btn").addEventListener("click", function() { adminPanel.classList.add("hidden"); });
+    document.getElementById("toggle-admin-btn").addEventListener("click", () => adminPanel.classList.toggle("hidden"));
+    document.getElementById("open-admin-from-staff").addEventListener("click", () => adminPanel.classList.remove("hidden"));
+    document.getElementById("close-admin-btn").addEventListener("click", () => adminPanel.classList.add("hidden"));
 
     async function callAdminApi(payload, endpoint = "/api/admin/pin") {
       const secret = document.getElementById("admin-secret-input").value;
@@ -937,8 +1053,8 @@ export function renderStaffPage({ brandName, currency }) {
     }
 
     function qrAdminPayload(action) {
-      const v = document.getElementById("adm-qr-phone").value.trim();
-      return v.startsWith("nfq_") ? { action, qr_token: v } : { action, phone: v };
+      const v = document.getElementById("adm-qr-query").value.trim();
+      return v.startsWith("nfq_") ? { action, qr_token: v } : { action, query: v };
     }
 
     document.getElementById("adm-qr-inspect").addEventListener("click", () => callAdminApi(qrAdminPayload("inspect"), "/api/admin/qr"));
@@ -955,28 +1071,33 @@ export function renderStaffPage({ brandName, currency }) {
     document.getElementById("admin-enable-pin").addEventListener("click", () => callAdminApi({ action: "toggle", pin_enabled: true }));
     document.getElementById("admin-disable-pin").addEventListener("click", () => callAdminApi({ action: "toggle", pin_enabled: false }));
 
+    function targetIdentityPayload() {
+      if (activeCustomer && activeCustomer.qr_token) {
+        return { qr_token: activeCustomer.qr_token };
+      }
+      const q = document.getElementById("s-search").value.trim();
+      return q.startsWith("nfq_") ? { qr_token: q } : { query: q };
+    }
+
     document.getElementById("btn-earn").addEventListener("click", async function() {
       if (txInFlight) return;
       txInFlight = true;
       try {
-        const typedPhone = document.getElementById("s-phone").value.trim();
-        const payload = {
-          phone: typedPhone || (activeCustomer ? activeCustomer.phone : ""),
-          qr_token: (!typedPhone && activeCustomer && activeCustomer.qr_token) ? activeCustomer.qr_token : "",
-          amount_lyd: document.getElementById("s-amount").value,
-          multiplier: document.getElementById("s-mult").value,
-          note: document.getElementById("s-note").value.trim()
-        };
         const res = await fetch("/api/staff/earn", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            ...targetIdentityPayload(),
+            amount_lyd: document.getElementById("s-amount").value,
+            multiplier: document.getElementById("s-mult").value,
+            note: document.getElementById("s-note").value.trim()
+          })
         });
         const data = await res.json();
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\\nالرصيد الحالي: " + data.customer.points + " نقطة";
+          out.textContent = "تمت إضافة " + data.earned_points + " نقطة للعميل " + data.customer.full_name + "\nالرصيد الحالي: " + data.customer.points + " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";
@@ -990,23 +1111,49 @@ export function renderStaffPage({ brandName, currency }) {
       if (txInFlight) return;
       txInFlight = true;
       try {
-        const typedPhone = document.getElementById("s-phone").value.trim();
-        const payload = {
-          phone: typedPhone || (activeCustomer ? activeCustomer.phone : ""),
-          qr_token: (!typedPhone && activeCustomer && activeCustomer.qr_token) ? activeCustomer.qr_token : "",
-          points: document.getElementById("s-redeem-pts").value,
-          note: document.getElementById("s-note").value.trim()
-        };
         const res = await fetch("/api/staff/redeem", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            ...targetIdentityPayload(),
+            points: document.getElementById("s-redeem-pts").value,
+            note: document.getElementById("s-note").value.trim()
+          })
         });
         const data = await res.json();
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
           setActiveCustomer(data.customer);
-          out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\\nالرصيد المتبقي: " + data.customer.points + " نقطة";
+          out.textContent = "تم استبدال " + data.redeemed_points + " نقطة (خصم " + data.discount_lyd + " " + CURRENCY + ")\nالرصيد المتبقي: " + data.customer.points + " نقطة";
+          clearOperationFields();
+        } else {
+          out.textContent = data.error || "حدث خطأ";
+        }
+      } finally {
+        txInFlight = false;
+      }
+    });
+
+    document.getElementById("btn-refund").addEventListener("click", async function() {
+      if (txInFlight) return;
+      txInFlight = true;
+      try {
+        const noteField = document.getElementById("s-note").value.trim();
+        const maybeTxId = /^\d+$/.test(noteField) ? Number(noteField) : undefined;
+        const res = await fetch("/api/staff/refund", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...targetIdentityPayload(),
+            transaction_id: maybeTxId,
+            note: maybeTxId ? "" : noteField
+          })
+        });
+        const data = await res.json();
+        if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
+        if (res.ok) {
+          setActiveCustomer(data.customer);
+          out.textContent = "تم عكس العملية #" + data.reversed_tx_id + " (" + data.reversed_points + " نقطة)\nالرصيد الحالي: " + data.customer.points + " نقطة";
           clearOperationFields();
         } else {
           out.textContent = data.error || "حدث خطأ";

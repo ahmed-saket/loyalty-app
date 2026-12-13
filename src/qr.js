@@ -1,3 +1,14 @@
+import { computeTier } from "./loyalty.js";
+
+export function normalizePhone(raw = "") {
+  return String(raw).replace(/[^\d+]/g, "").trim();
+}
+
+export function isValidPhone(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15;
+}
+
 export function generateQrToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const hex = Array.from(bytes)
@@ -8,6 +19,11 @@ export function generateQrToken() {
 
 export function formatMembershipNumber(id) {
   return `ND-${String(Number(id) || 0).padStart(6, "0")}`;
+}
+
+export function parseMembershipId(raw = "") {
+  const match = /^ND-0*(\d+)$/i.exec(String(raw).trim());
+  return match ? Number(match[1]) : null;
 }
 
 export function isValidEmail(email) {
@@ -24,10 +40,107 @@ export function isValidDob(dob) {
   return parsed <= now && parsed.getUTCFullYear() >= 1900;
 }
 
+export function serializeCustomer(row, { scope = "staff" } = {}) {
+  const tierInfo = computeTier(row.points);
+  const base = {
+    membership_number: formatMembershipNumber(row.id),
+    full_name: row.full_name,
+    points: row.points,
+    total_spent_lyd: row.total_spent_lyd,
+    tier: row.tier || tierInfo.tier,
+    qr_token: row.qr_token,
+    qr_status: row.qr_status || "ACTIVE",
+    ...tierInfo,
+  };
+  if (scope === "staff" || scope === "admin") {
+    base.phone = row.phone;
+  }
+  if (scope === "admin") {
+    base.email = row.email || null;
+    base.date_of_birth = row.date_of_birth || null;
+    base.qr_created_at = row.qr_created_at;
+    base.qr_revoked_at = row.qr_revoked_at;
+  }
+  return base;
+}
+
+export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM") {
+  const rows = await sql`
+    SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
+    FROM customers
+    WHERE id = ${customerId}
+  `;
+  if (rows.length === 0) return null;
+  if (rows[0].qr_token) return rows[0];
+
+  const token = generateQrToken();
+  const updated = await sql`
+    UPDATE customers
+    SET qr_token = ${token},
+        qr_status = 'ACTIVE',
+        qr_created_at = COALESCE(qr_created_at, NOW()),
+        qr_revoked_at = NULL
+    WHERE id = ${customerId}
+    RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at
+  `;
+
+  await sql`
+    INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
+    VALUES (${customerId}, ${token}, 'CREATED', ${actorRole})
+  `;
+  return updated[0];
+}
+
+export async function identifyCustomer(sql, { qrToken = "", query = "", phone = "" }) {
+  const cleanToken = String(qrToken || "").trim();
+  if (cleanToken) {
+    const rows = await sql`SELECT * FROM customers WHERE qr_token = ${cleanToken}`;
+    if (rows.length === 0) {
+      return { ok: false, status: 404, error: "رمز QR غير معروف أو غير صحيح." };
+    }
+    if (rows[0].qr_status === "REVOKED") {
+      return {
+        ok: false,
+        status: 403,
+        error: "رمز QR هذا ملغى. يرجى مراجعة الإدارة لإعادة إصداره.",
+        qr_status: "REVOKED",
+      };
+    }
+    return { ok: true, customer: rows[0] };
+  }
+
+  const rawSearch = String(phone || query || "").trim();
+  if (!rawSearch) {
+    return { ok: false, status: 400, error: "يرجى مسح رمز QR أو إدخال رقم الهاتف أو العضوية أو الاسم." };
+  }
+
+  const memberId = parseMembershipId(rawSearch);
+  if (memberId) {
+    const byId = await sql`SELECT * FROM customers WHERE id = ${memberId}`;
+    if (byId.length > 0) return { ok: true, customer: byId[0] };
+  }
+
+  const normPhone = normalizePhone(rawSearch);
+  if (normPhone.replace(/\D/g, "").length >= 6) {
+    const byPhone = await sql`SELECT * FROM customers WHERE phone = ${normPhone}`;
+    if (byPhone.length > 0) return { ok: true, customer: byPhone[0] };
+  }
+
+  const byName = await sql`
+    SELECT * FROM customers
+    WHERE LOWER(full_name) LIKE ${"%" + rawSearch.toLowerCase() + "%"}
+    ORDER BY id DESC
+    LIMIT 1
+  `;
+  if (byName.length > 0) return { ok: true, customer: byName[0] };
+
+  return { ok: false, status: 404, error: "لم يتم العثور على عميل مطابق." };
+}
+
 export async function checkAndIncrementRegRateLimit(sql, ipKey) {
-  const windowMs = 10 * 60 * 1000; // 10 minutes
+  const windowMs = 10 * 60 * 1000;
   const maxPerWindow = 12;
-  const lockMs = 15 * 60 * 1000; // 15 minutes
+  const lockMs = 15 * 60 * 1000;
   const now = Date.now();
 
   const rows = await sql`
@@ -44,7 +157,6 @@ export async function checkAndIncrementRegRateLimit(sql, ipKey) {
         retryAfterSeconds: Math.ceil((new Date(r.blocked_until).getTime() - now) / 1000),
       };
     }
-
     const startedMs = new Date(r.window_started_at).getTime();
     if (now - startedMs <= windowMs) {
       const nextCount = Number(r.window_count || 0) + 1;
@@ -75,33 +187,4 @@ export async function checkAndIncrementRegRateLimit(sql, ipKey) {
       blocked_until = NULL
   `;
   return { allowed: true, retryAfterSeconds: 0 };
-}
-
-export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM") {
-  const rows = await sql`
-    SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
-    FROM customers
-    WHERE id = ${customerId}
-  `;
-  if (rows.length === 0) return null;
-  if (rows[0].qr_token) {
-    return rows[0];
-  }
-
-  const token = generateQrToken();
-  const updated = await sql`
-    UPDATE customers
-    SET qr_token = ${token},
-        qr_status = 'ACTIVE',
-        qr_created_at = COALESCE(qr_created_at, NOW()),
-        qr_revoked_at = NULL
-    WHERE id = ${customerId}
-    RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at
-  `;
-
-  await sql`
-    INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-    VALUES (${customerId}, ${token}, 'CREATED', ${actorRole})
-  `;
-  return updated[0];
 }

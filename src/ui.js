@@ -1093,7 +1093,7 @@ export function renderStaffPage({ brandName, currency }) {
             data.earned_points +
             " نقطة للعميل " +
             data.customer.full_name +
-            "\nالرصيد الحالي: " +
+            "\\nالرصيد الحالي: " +
             data.customer.points +
             " نقطة";
           clearOperationFields();

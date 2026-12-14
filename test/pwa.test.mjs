@@ -21,6 +21,9 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf('data-pwa-runtime') < enhanced.indexOf("</body>"));
+    const runtime = enhanced.match(/<script data-pwa-runtime>([\\s\\S]*?)<\\/script>/)?.[1] || "";
+    assert.ok(runtime.length > 0, "PWA runtime script must be present");
+    assert.doesNotThrow(() => new Function(runtime), "PWA runtime script must be valid JavaScript");
     assert.equal(withPwaShell(enhanced), enhanced, "PWA shell injection must be idempotent");
   }
 });

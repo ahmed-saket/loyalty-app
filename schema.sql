@@ -28,9 +28,13 @@ CREATE TABLE IF NOT EXISTS transactions (
   operation_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT transactions_points_direction_check CHECK (
-    (tx_type = 'EARN' AND points_delta > 0) OR
+    (tx_type = 'EARN' AND amount_lyd > 0 AND points_delta > 0) OR
     (tx_type = 'REDEEM' AND points_delta < 0) OR
     (tx_type = 'REFUND' AND points_delta <> 0)
+  ),
+  CONSTRAINT transactions_refund_reference_check CHECK (
+    (tx_type = 'REFUND' AND reference_tx_id IS NOT NULL) OR
+    (tx_type <> 'REFUND' AND reference_tx_id IS NULL)
   )
 );
 
@@ -44,6 +48,48 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_operation_id
 
 CREATE INDEX IF NOT EXISTS idx_transactions_customer_id
   ON transactions (customer_id, id DESC);
+
+CREATE OR REPLACE FUNCTION validate_loyalty_refund_reference()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $fn$
+DECLARE
+  original RECORD;
+BEGIN
+  IF NEW.tx_type = 'REFUND' THEN
+    IF NEW.reference_tx_id IS NULL THEN
+      RAISE EXCEPTION 'A REFUND must reference an original transaction'
+        USING ERRCODE = '23514';
+    END IF;
+    SELECT id, customer_id, tx_type, amount_lyd, points_delta
+      INTO original
+      FROM transactions
+      WHERE id = NEW.reference_tx_id
+      FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Referenced original transaction does not exist'
+        USING ERRCODE = '23514';
+    END IF;
+    IF original.customer_id <> NEW.customer_id
+       OR original.tx_type NOT IN ('EARN', 'REDEEM')
+       OR NEW.amount_lyd <> original.amount_lyd
+       OR NEW.points_delta <> -original.points_delta THEN
+      RAISE EXCEPTION 'REFUND does not exactly reverse an eligible transaction for the same customer'
+        USING ERRCODE = '23514';
+    END IF;
+  ELSIF NEW.reference_tx_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Only REFUND transactions may reference another transaction'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE TRIGGER trg_validate_loyalty_refund_reference
+BEFORE INSERT OR UPDATE OF customer_id, tx_type, amount_lyd, points_delta, reference_tx_id
+ON transactions
+FOR EACH ROW
+EXECUTE FUNCTION validate_loyalty_refund_reference();
 
 CREATE TABLE IF NOT EXISTS customer_qr_history (
   id SERIAL PRIMARY KEY,

@@ -189,7 +189,7 @@ test("active application and canonical schema contain no OTP endpoint, config, o
     readFile(new URL("../src/ui.js", import.meta.url), "utf8"),
     readFile(new URL("../schema.sql", import.meta.url), "utf8"),
   ]);
-  const activeOtpReferences = /SMS_OTP_REQUIRED|SMS_OTP_WEBHOOK_URL|SMS_OTP_WEBHOOK_TOKEN|\\/api\\/register\\/otp\\/send|phone_otp_challenges|otp_code/i;
+  const activeOtpReferences = /SMS_OTP_REQUIRED|SMS_OTP_WEBHOOK_URL|SMS_OTP_WEBHOOK_TOKEN|\/api\/register\/otp\/send|phone_otp_challenges|otp_code/i;
   assert.doesNotMatch(backend, activeOtpReferences);
   assert.doesNotMatch(frontend, /otp|SMS_OTP/i);
   assert.doesNotMatch(schema, /phone_otp_challenges|otp_code|SMS_OTP/i);

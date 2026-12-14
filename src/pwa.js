@@ -49,7 +49,8 @@ const BODY_MARKUP = `
 <script data-pwa-runtime>
 (() => {
   const installButton = document.getElementById("pwa-install-button");
-  const currentPath = window.location.pathname.replace(/\\/$/, "") || "/";
+  const path = window.location.pathname;
+  const currentPath = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   document.querySelectorAll("[data-pwa-route]").forEach((link) => {
     const route = link.getAttribute("data-pwa-route");
     if (route === currentPath) link.setAttribute("aria-current", "page");
@@ -96,10 +97,10 @@ const BODY_MARKUP = `
 export function withPwaShell(html) {
   let output = String(html ?? "");
   if (!output.includes('rel="manifest" href="/manifest.webmanifest"')) {
-    output = output.replace("</head>", HEAD_MARKUP + "\\n</head>");
+    output = output.replace("</head>", HEAD_MARKUP + "\n</head>");
   }
   if (!output.includes('data-pwa-runtime')) {
-    output = output.replace("</body>", BODY_MARKUP + "\\n</body>");
+    output = output.replace("</body>", BODY_MARKUP + "\n</body>");
   }
   return output;
 }

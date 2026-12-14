@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/system.test.mjs"
+    "test": "node --test",
+    "reconcile": "node scripts/reconcile.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4"

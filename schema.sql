@@ -7,11 +7,11 @@ CREATE TABLE IF NOT EXISTS customers (
   email TEXT,
   date_of_birth TEXT,
   terms_accepted_at TIMESTAMPTZ,
-  points INTEGER NOT NULL DEFAULT 0,
-  total_spent_lyd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+  total_spent_lyd NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (total_spent_lyd >= 0),
   tier TEXT NOT NULL DEFAULT 'برونزي',
   qr_token TEXT UNIQUE,
-  qr_status TEXT NOT NULL DEFAULT 'ACTIVE',
+  qr_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (qr_status IN ('ACTIVE', 'REVOKED')),
   qr_created_at TIMESTAMPTZ,
   qr_revoked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -19,25 +19,35 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE TABLE IF NOT EXISTS transactions (
   id SERIAL PRIMARY KEY,
-  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   tx_type TEXT NOT NULL CONSTRAINT transactions_tx_type_check CHECK (tx_type IN ('EARN', 'REDEEM', 'REFUND')),
-  amount_lyd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  amount_lyd NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (amount_lyd >= 0),
   points_delta INTEGER NOT NULL,
   note TEXT,
   reference_tx_id INTEGER REFERENCES transactions(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  operation_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT transactions_points_direction_check CHECK (
+    (tx_type = 'EARN' AND points_delta > 0) OR
+    (tx_type = 'REDEEM' AND points_delta < 0) OR
+    (tx_type = 'REFUND' AND points_delta <> 0)
+  )
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_unique_reversal
   ON transactions (reference_tx_id)
   WHERE reference_tx_id IS NOT NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_operation_id
+  ON transactions (operation_id)
+  WHERE operation_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_transactions_customer_id
   ON transactions (customer_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS customer_qr_history (
   id SERIAL PRIMARY KEY,
-  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   qr_token TEXT NOT NULL,
   action TEXT NOT NULL,
   actor_role TEXT NOT NULL,
@@ -72,12 +82,4 @@ CREATE TABLE IF NOT EXISTS registration_rate_limits (
   window_count INTEGER NOT NULL DEFAULT 0,
   window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   blocked_until TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS phone_otp_challenges (
-  phone TEXT PRIMARY KEY,
-  otp_code TEXT NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  verified BOOLEAN NOT NULL DEFAULT FALSE,
-  attempts INTEGER NOT NULL DEFAULT 0
 );

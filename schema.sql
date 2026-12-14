@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS customer_qr_history (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS manager_sessions (
+  token_hash TEXT PRIMARY KEY,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_created_at
+  ON transactions (created_at);
+
 CREATE TABLE IF NOT EXISTS staff_security_config (
   id INTEGER PRIMARY KEY,
   pin_enabled BOOLEAN NOT NULL DEFAULT TRUE,

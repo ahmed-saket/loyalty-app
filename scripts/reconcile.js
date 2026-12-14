@@ -51,7 +51,52 @@ const rows = await sql`
        WHEN expected_points >= 300 THEN 'فضي'
        ELSE 'برونزي'
      END
+     OR stored_points < 0
+     OR expected_points < 0
+     OR stored_spending < 0
+     OR expected_spending < 0
   ORDER BY id
+`;
+
+const invalidTransactions = await sql`
+  SELECT
+    t.id AS transaction_id,
+    t.customer_id,
+    t.tx_type,
+    t.amount_lyd,
+    t.points_delta,
+    t.reference_tx_id,
+    CASE
+      WHEN t.tx_type = 'EARN' AND (t.amount_lyd <= 0 OR t.points_delta <= 0)
+        THEN 'Invalid EARN amount or points direction'
+      WHEN t.tx_type = 'REDEEM' AND t.points_delta >= 0
+        THEN 'Invalid REDEEM points direction'
+      WHEN t.tx_type = 'REFUND' AND t.reference_tx_id IS NULL
+        THEN 'REFUND has no original transaction reference'
+      WHEN t.tx_type = 'REFUND' AND (
+        original.id IS NULL OR original.customer_id <> t.customer_id
+        OR original.tx_type NOT IN ('EARN','REDEEM')
+        OR original.amount_lyd <> t.amount_lyd
+        OR original.points_delta <> -t.points_delta
+      ) THEN 'REFUND does not exactly reverse an eligible transaction'
+      WHEN t.tx_type <> 'REFUND' AND t.reference_tx_id IS NOT NULL
+        THEN 'Non-REFUND transaction has an original reference'
+      ELSE 'Unknown transaction invariant violation'
+    END AS issue
+  FROM transactions t
+  LEFT JOIN transactions original ON original.id = t.reference_tx_id
+  WHERE
+    (t.tx_type = 'EARN' AND (t.amount_lyd <= 0 OR t.points_delta <= 0))
+    OR (t.tx_type = 'REDEEM' AND t.points_delta >= 0)
+    OR (t.tx_type = 'REFUND' AND (
+      t.reference_tx_id IS NULL OR original.id IS NULL
+      OR original.customer_id <> t.customer_id
+      OR original.tx_type NOT IN ('EARN','REDEEM')
+      OR original.amount_lyd <> t.amount_lyd
+      OR original.points_delta <> -t.points_delta
+    ))
+    OR (t.tx_type <> 'REFUND' AND t.reference_tx_id IS NOT NULL)
+  ORDER BY t.id
 `;
 
 const customers = await sql`
@@ -81,9 +126,11 @@ console.log(JSON.stringify({
   generated_at: new Date().toISOString(),
   mode: "read-only",
   inconsistent_customers: rows,
+  invalid_transaction_records: invalidTransactions,
   potential_duplicate_phone_groups: duplicatePhoneGroups,
   summary: {
     inconsistent_customer_count: rows.length,
+    invalid_transaction_count: invalidTransactions.length,
     potential_duplicate_phone_group_count: duplicatePhoneGroups.length,
     customers_scanned: customers.length,
   },

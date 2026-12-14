@@ -4,7 +4,6 @@ import { withPwaShell } from "./pwa.js";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
-  checkRateLimit,
   clearFailedAttempts,
   createStaffSession,
   destroyAllStaffSessions,
@@ -14,6 +13,7 @@ import {
   hashPin,
   isValidPinFormat,
   recordFailedAttempt,
+  reserveAttempt,
   validateStaffRequest,
   verifyAdminSecret,
   verifyPinHash,
@@ -28,6 +28,8 @@ import {
   isValidPhone,
   normalizePhone,
   phoneCandidates,
+  releaseLoginLookup,
+  reserveLoginLookup,
   serializeCustomer,
 } from "./qr.js";
 import {
@@ -44,6 +46,8 @@ function createPoolTxRunner(databaseUrl) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        // Fail (and roll back) rather than hang on a stuck row lock.
+        await client.query("SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '15s'");
         const result = await fn((text, params) => client.query(text, params));
         await client.query("COMMIT");
         return result;
@@ -59,14 +63,22 @@ function createPoolTxRunner(databaseUrl) {
   };
 }
 
+const SECURITY_HEADERS = {
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+};
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "SAMEORIGIN",
+      ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
@@ -77,9 +89,7 @@ function htmlResponse(html, status = 200) {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "SAMEORIGIN",
+      ...SECURITY_HEADERS,
     },
   });
 }
@@ -112,7 +122,7 @@ async function requireStaffAuth(request, sql, env, isHttps) {
 
 async function requireAdminAuth(request, body, sql, env) {
   const adminIpKey = `admin:${getClientIp(request)}`;
-  const rate = await checkRateLimit(sql, adminIpKey);
+  const rate = await reserveAttempt(sql, adminIpKey);
   if (!rate.allowed) {
     return {
       ok: false,
@@ -130,7 +140,7 @@ async function requireAdminAuth(request, body, sql, env) {
   const adminCheck = await verifyAdminSecret(request, body, env);
   if (!adminCheck.ok) {
     if (adminCheck.status === 403) {
-      const attempt = await recordFailedAttempt(sql, adminIpKey);
+      const attempt = await recordFailedAttempt(sql, adminIpKey, rate.attempt);
       if (attempt.locked) {
         return {
           ok: false,
@@ -225,19 +235,6 @@ export default {
 
     // API: Verify Cashier PIN & Create Server Session
     if (request.method === "POST" && pathname === "/api/staff/pin/verify") {
-      const ipKey = getClientIp(request);
-      const rate = await checkRateLimit(sql, ipKey);
-      if (!rate.allowed) {
-        return jsonResponse(
-          {
-            error: `تم إيقاف المحاولات مؤقتاً لكثرة الإدخالات الخاطئة. يرجى الانتظار ${rate.retryAfterSeconds} ثانية.`,
-            locked: true,
-            retry_after_seconds: rate.retryAfterSeconds,
-          },
-          429
-        );
-      }
-
       const config = await getSecurityConfig(sql, env);
       if (!config.pinEnabled) {
         return jsonResponse({
@@ -263,9 +260,22 @@ export default {
         return jsonResponse({ error: "يرجى إدخال رمز PIN مكون من 4 إلى 8 أرقام." }, 400);
       }
 
+      const ipKey = getClientIp(request);
+      const rate = await reserveAttempt(sql, ipKey);
+      if (!rate.allowed) {
+        return jsonResponse(
+          {
+            error: `تم إيقاف المحاولات مؤقتاً لكثرة الإدخالات الخاطئة. يرجى الانتظار ${rate.retryAfterSeconds} ثانية.`,
+            locked: true,
+            retry_after_seconds: rate.retryAfterSeconds,
+          },
+          429
+        );
+      }
+
       const valid = await verifyPinHash(pin, config.pinSalt, config.pinHash);
       if (!valid) {
-        const attempt = await recordFailedAttempt(sql, ipKey);
+        const attempt = await recordFailedAttempt(sql, ipKey, rate.attempt);
         if (attempt.locked) {
           return jsonResponse(
             {
@@ -395,6 +405,7 @@ export default {
       const action = String(body.action || "inspect").trim();
       const lookup = await identifyCustomer(sql, {
         qrToken: body.qr_token, query: body.query, phone: body.phone,
+        exact: action !== "inspect",
       });
       if (!lookup.ok) return jsonResponse({ error: lookup.error }, lookup.status);
 
@@ -590,6 +601,15 @@ export default {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
       }
 
+      const ip = getClientIp(request);
+      const rate = await reserveLoginLookup(sql, ip);
+      if (!rate.allowed) {
+        return jsonResponse(
+          { error: "تم تجاوز الحد المسموح. يرجى المحاولة بعد " + rate.retryAfterSeconds + " ثانية." },
+          429
+        );
+      }
+
       const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id LIMIT 2`;
       if (rows.length === 0) {
         return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
@@ -598,6 +618,7 @@ export default {
         return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
       }
 
+      await releaseLoginLookup(sql, ip);
       const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
       const customerRow = { ...rows[0], ...ensured };
       const txs = await sql`
@@ -671,6 +692,7 @@ export default {
         qrToken: body.qr_token,
         query: body.query,
         phone: body.phone,
+        exact: true,
       });
       if (!found.ok) {
         return jsonResponse(
@@ -696,6 +718,7 @@ export default {
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
             earned_points: result.earnedPoints,
+            duplicate: result.duplicate,
             transaction: result.transaction,
           },
           200,
@@ -733,6 +756,7 @@ export default {
         qrToken: body.qr_token,
         query: body.query,
         phone: body.phone,
+        exact: true,
       });
       if (!found.ok) {
         return jsonResponse(
@@ -756,6 +780,7 @@ export default {
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
             redeemed_points: result.redeemedPoints,
+            duplicate: result.duplicate,
             discount_lyd: result.discountLyd,
             transaction: result.transaction,
           },
@@ -800,6 +825,7 @@ export default {
         qrToken: body.qr_token,
         query: body.query,
         phone: body.phone,
+        exact: true,
       });
       if (!found.ok) {
         return jsonResponse(

@@ -144,7 +144,9 @@ export async function ensureCustomerQr(txRunner, customerId, actorRole = "SYSTEM
   });
 }
 
-export async function identifyCustomer(sql, { qrToken = "", query = "", phone = "" }) {
+// exact: true is required wherever the result is modified (points, refunds, QR
+// state). It accepts only a QR token, membership number or phone number.
+export async function identifyCustomer(sql, { qrToken = "", query = "", phone = "", exact = false }) {
   const rawQuery = String(query || "").trim();
   const cleanToken = String(qrToken || (rawQuery.startsWith("nfq_") ? rawQuery : "")).trim();
   if (cleanToken) {
@@ -188,6 +190,10 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
     if (byPhone.length === 1) return { ok: true, customer: byPhone[0] };
   }
 
+  if (exact) {
+    return { ok: false, status: 404, error: "يرجى تحديد العميل برمز QR أو رقم الهاتف أو رقم العضوية." };
+  }
+
   const byName = await sql`
     SELECT * FROM customers
     WHERE LOWER(full_name) LIKE ${"%" + rawSearch.toLowerCase() + "%"}
@@ -206,54 +212,50 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
   return { ok: false, status: 404, error: "لم يتم العثور على عميل مطابق." };
 }
 
-export async function checkAndIncrementRegRateLimit(sql, ipKey) {
-  const windowMs = 10 * 60 * 1000;
-  const maxPerWindow = 12;
-  const lockMs = 15 * 60 * 1000;
-  const now = Date.now();
-
+// Atomic fixed-window limiter (one statement, safe under concurrency).
+async function hitRateLimit(sql, key, { max, windowSeconds, blockSeconds }) {
   const rows = await sql`
-    SELECT window_count, window_started_at, blocked_until
-    FROM registration_rate_limits
-    WHERE ip_key = ${ipKey}
-  `;
-
-  if (rows.length > 0) {
-    const r = rows[0];
-    if (r.blocked_until && new Date(r.blocked_until).getTime() > now) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.ceil((new Date(r.blocked_until).getTime() - now) / 1000),
-      };
-    }
-    const startedMs = new Date(r.window_started_at).getTime();
-    if (now - startedMs <= windowMs) {
-      const nextCount = Number(r.window_count || 0) + 1;
-      if (nextCount > maxPerWindow) {
-        const blockedUntil = new Date(now + lockMs).toISOString();
-        await sql`
-          UPDATE registration_rate_limits
-          SET window_count = ${nextCount}, blocked_until = ${blockedUntil}
-          WHERE ip_key = ${ipKey}
-        `;
-        return { allowed: false, retryAfterSeconds: Math.ceil(lockMs / 1000) };
-      }
-      await sql`
-        UPDATE registration_rate_limits
-        SET window_count = ${nextCount}
-        WHERE ip_key = ${ipKey}
-      `;
-      return { allowed: true, retryAfterSeconds: 0 };
-    }
-  }
-
-  await sql`
-    INSERT INTO registration_rate_limits (ip_key, window_count, window_started_at, blocked_until)
-    VALUES (${ipKey}, 1, NOW(), NULL)
+    INSERT INTO registration_rate_limits AS r (ip_key, window_count, window_started_at, blocked_until)
+    VALUES (${key}, 1, NOW(), NULL)
     ON CONFLICT (ip_key) DO UPDATE SET
-      window_count = 1,
-      window_started_at = NOW(),
-      blocked_until = NULL
+      window_count = CASE
+        WHEN r.blocked_until > NOW() THEN r.window_count
+        WHEN r.blocked_until <= NOW()
+          OR r.window_started_at < NOW() - make_interval(secs => ${windowSeconds}::int) THEN 1
+        ELSE r.window_count + 1 END,
+      window_started_at = CASE
+        WHEN r.blocked_until > NOW() THEN r.window_started_at
+        WHEN r.blocked_until <= NOW()
+          OR r.window_started_at < NOW() - make_interval(secs => ${windowSeconds}::int) THEN NOW()
+        ELSE r.window_started_at END,
+      blocked_until = CASE
+        WHEN r.blocked_until > NOW() THEN r.blocked_until
+        WHEN r.blocked_until <= NOW()
+          OR r.window_started_at < NOW() - make_interval(secs => ${windowSeconds}::int) THEN NULL
+        WHEN r.window_count + 1 > ${max}::int THEN NOW() + make_interval(secs => ${blockSeconds}::int)
+        ELSE NULL END
+    RETURNING blocked_until
   `;
-  return { allowed: true, retryAfterSeconds: 0 };
+  const blockedMs = rows[0].blocked_until ? new Date(rows[0].blocked_until).getTime() - Date.now() : 0;
+  return blockedMs > 0
+    ? { allowed: false, retryAfterSeconds: Math.ceil(blockedMs / 1000) }
+    : { allowed: true, retryAfterSeconds: 0 };
+}
+
+export function checkAndIncrementRegRateLimit(sql, ipKey) {
+  return hitRateLimit(sql, ipKey, { max: 12, windowSeconds: 600, blockSeconds: 900 });
+}
+
+// Login lookups are reserved up front and returned on success, so only misses
+// (phone-number guessing) accumulate.
+export function reserveLoginLookup(sql, ip) {
+  return hitRateLimit(sql, "login:" + ip, { max: 20, windowSeconds: 600, blockSeconds: 900 });
+}
+
+export async function releaseLoginLookup(sql, ip) {
+  await sql`
+    UPDATE registration_rate_limits
+    SET window_count = GREATEST(window_count - 1, 0)
+    WHERE ip_key = ${"login:" + ip}
+  `;
 }

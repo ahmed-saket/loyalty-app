@@ -697,10 +697,10 @@ export function renderStaffPage({ brandName, currency }) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer, data.transaction);
+          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction);
           setBanner(
             out,
-            "تمت إضافة " +
+            (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") + "تمت إضافة " +
               data.earned_points +
               " نقطة للعميل " +
               data.customer.full_name +
@@ -739,10 +739,10 @@ export function renderStaffPage({ brandName, currency }) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer, data.transaction);
+          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction);
           setBanner(
             out,
-            "تم استبدال " +
+            (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") + "تم استبدال " +
               data.redeemed_points +
               " نقطة (خصم " +
               data.discount_lyd +

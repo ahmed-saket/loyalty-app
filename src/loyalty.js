@@ -130,7 +130,7 @@ export async function applyEarnTransaction(txRunner, {
 
   return runTx(txRunner, async (query) => {
     const locked = await query(
-      "SELECT id, points, total_spent_lyd FROM customers WHERE id = $1 FOR UPDATE",
+      "SELECT * FROM customers WHERE id = $1 FOR UPDATE",
       [customerId]
     );
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
@@ -172,13 +172,7 @@ export async function applyEarnTransaction(txRunner, {
       "RETURNING id, customer_id, tx_type, amount_lyd, points_delta, note, operation_id, created_at",
       [customerId, formatCents(amountCents), earnedPoints, cleanNote, cleanOperationId]
     );
-    if (inserted.rows.length === 0) {
-      const raced = await findOperation(query, cleanOperationId);
-      if (!raced || !matchesOperation(raced, {
-        customerId, txType: "EARN", amountCents, pointsDelta: earnedPoints, note: cleanNote,
-      })) throw operationConflict();
-      throw operationConflict();
-    }
+    if (inserted.rows.length === 0) throw operationConflict();
     return { customer: updated.rows[0], earnedPoints, transaction: inserted.rows[0], duplicate: false };
   });
 }
@@ -206,7 +200,7 @@ export async function applyRedeemTransaction(txRunner, {
 
   return runTx(txRunner, async (query) => {
     const locked = await query(
-      "SELECT id, points, total_spent_lyd FROM customers WHERE id = $1 FOR UPDATE",
+      "SELECT * FROM customers WHERE id = $1 FOR UPDATE",
       [customerId]
     );
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
@@ -264,7 +258,7 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
 
   return runTx(txRunner, async (query) => {
     const locked = await query(
-      "SELECT id, points, total_spent_lyd FROM customers WHERE id = $1 FOR UPDATE",
+      "SELECT * FROM customers WHERE id = $1 FOR UPDATE",
       [customerId]
     );
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 
 import {
@@ -152,7 +153,7 @@ test("QR token creation rolls back when QR history insert fails", async () => {
     return result;
   };
   await assert.rejects(
-    () => ensureCustomerQr(async () => [], 4, "TEST", txRunner),
+    () => ensureCustomerQr(txRunner, 4, "TEST"),
     /simulated history failure/
   );
   assert.deepEqual(persisted, original);
@@ -179,4 +180,24 @@ test("registration page has no OTP inputs, controls, messages, or routes", () =>
   assert.doesNotMatch(html, /otp|SMS_OTP/i);
   assert.doesNotMatch(html, /verify.*phone|phone.*verify/i);
   assert.match(html, /api\/register/);
+});
+
+
+test("active application and canonical schema contain no OTP endpoint, config, or data model", async () => {
+  const [backend, frontend, schema] = await Promise.all([
+    readFile(new URL("../src/index.js", import.meta.url), "utf8"),
+    readFile(new URL("../src/ui.js", import.meta.url), "utf8"),
+    readFile(new URL("../schema.sql", import.meta.url), "utf8"),
+  ]);
+  const activeOtpReferences = /SMS_OTP_REQUIRED|SMS_OTP_WEBHOOK_URL|SMS_OTP_WEBHOOK_TOKEN|\\/api\\/register\\/otp\\/send|phone_otp_challenges|otp_code/i;
+  assert.doesNotMatch(backend, activeOtpReferences);
+  assert.doesNotMatch(frontend, /otp|SMS_OTP/i);
+  assert.doesNotMatch(schema, /phone_otp_challenges|otp_code|SMS_OTP/i);
+});
+
+test("QR generation refuses non-transactional callers", async () => {
+  await assert.rejects(
+    () => ensureCustomerQr(null, 4, "TEST"),
+    /transaction runner is required/i
+  );
 });

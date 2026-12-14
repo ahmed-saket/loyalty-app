@@ -1,4 +1,4 @@
-import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
+import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon, pwaHeadMarkup, pwaRuntimeScript } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
 import { whatsappShareScriptBlock } from "./whatsapp.js";
 
@@ -11,6 +11,7 @@ export function renderStaffPage({ brandName, currency }) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/jpeg" href="/logo.jpg" />
+  ${pwaHeadMarkup()}
   <title>${safeBrand} — الكاشير</title>
   <style>
     ${sharedStyles()}
@@ -816,6 +817,6 @@ export function renderStaffPage({ brandName, currency }) {
 
     checkInitialSession();
   </script>
-</body>
+${pwaRuntimeScript()}</body>
 </html>`;
 }

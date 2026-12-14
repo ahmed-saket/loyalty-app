@@ -104,8 +104,12 @@ export function serializeCustomer(row, { scope = "staff" } = {}) {
   return base;
 }
 
-export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM", txRunner = null) {
-  const createOrRead = async (query) => {
+export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM", txRunner) {
+  if (typeof txRunner !== "function") {
+    throw new Error("A transaction runner is required for QR state and history updates.");
+  }
+
+  return txRunner(async (query) => {
     const rows = await query(
       `SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
        FROM customers WHERE id = $1 FOR UPDATE`,
@@ -137,37 +141,7 @@ export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM", tx
       [customerId, token, actorRole]
     );
     return updated.rows[0];
-  };
-
-  if (typeof txRunner === "function") return txRunner(createOrRead);
-
-  // Compatibility fallback. All application write paths pass txRunner so QR state
-  // and history are committed atomically.
-  const rows = await sql`
-    SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
-    FROM customers WHERE id = ${customerId}
-  `;
-  if (rows.length === 0 || rows[0].qr_token) return rows[0] || null;
-  const token = generateQrToken();
-  const updated = await sql`
-    UPDATE customers
-    SET qr_token = ${token}, qr_status = 'ACTIVE',
-        qr_created_at = COALESCE(qr_created_at, NOW()), qr_revoked_at = NULL
-    WHERE id = ${customerId} AND qr_token IS NULL
-    RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at
-  `;
-  if (updated.length === 0) {
-    const retry = await sql`
-      SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
-      FROM customers WHERE id = ${customerId}
-    `;
-    return retry[0] || null;
-  }
-  await sql`
-    INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-    VALUES (${customerId}, ${token}, 'CREATED', ${actorRole})
-  `;
-  return updated[0];
+  });
 }
 
 export async function identifyCustomer(sql, { qrToken = "", query = "", phone = "" }) {

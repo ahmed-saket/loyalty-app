@@ -1,5 +1,7 @@
 const RATE_SCALE = 100000000n;
 const MONEY_SCALE = 100n;
+const MAX_MONEY_CENTS = 99999999999999n;
+const MAX_DATABASE_INTEGER = 2147483647;
 
 function decimalToScaled(value, scaleDigits, fieldName = "value") {
   let raw;
@@ -117,7 +119,7 @@ export async function applyEarnTransaction(txRunner, {
   let amountCents, earnedPoints, cleanNote, cleanOperationId;
   try {
     amountCents = moneyToCents(amountLyd);
-    if (amountCents <= 0n || amountCents > 100000000n) throw new Error("invalid amount");
+    if (amountCents <= 0n || amountCents > MAX_MONEY_CENTS) throw new Error("invalid amount");
     earnedPoints = calculateEarnedPoints(amountLyd, pointsPerLyd, multiplier);
     cleanNote = String(note || "").trim() || "شراء";
     cleanOperationId = validateOperationId(operationId);
@@ -143,7 +145,7 @@ export async function applyEarnTransaction(txRunner, {
 
     const currentPoints = Number(locked.rows[0].points || 0);
     const newPoints = currentPoints + earnedPoints;
-    if (!Number.isSafeInteger(newPoints) || newPoints < 0) {
+    if (!Number.isSafeInteger(newPoints) || newPoints < 0 || newPoints > MAX_DATABASE_INTEGER) {
       throw Object.assign(new Error("رصيد النقاط خارج النطاق المسموح."), { status: 409 });
     }
 
@@ -194,6 +196,7 @@ export async function applyRedeemTransaction(txRunner, {
     const rateScaled = decimalToScaled(lydPerPoint, 8, "lydPerPoint");
     if (rateScaled <= 0n) throw new Error("invalid rate");
     discountCents = roundedRatio(BigInt(pts) * rateScaled, 1000000n);
+    if (discountCents < 0n || discountCents > MAX_MONEY_CENTS) throw new Error("discount outside NUMERIC(14,2)");
     cleanNote = String(note || "").trim() || "استبدال نقاط";
     cleanOperationId = validateOperationId(operationId);
   } catch (err) {

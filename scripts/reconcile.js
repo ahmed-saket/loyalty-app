@@ -9,7 +9,7 @@ if (!databaseUrl) {
 
 const sql = neon(databaseUrl);
 
-const rows = await sql\`
+const rows = await sql`
   WITH ledger AS (
     SELECT
       c.id,
@@ -52,14 +52,14 @@ const rows = await sql\`
        ELSE 'برونزي'
      END
   ORDER BY id
-\`;
+`;
 
-const customers = await sql\`
+const customers = await sql`
   SELECT id, full_name, phone
   FROM customers
   WHERE phone IS NOT NULL
   ORDER BY id
-\`;
+`;
 
 const byCanonicalPhone = new Map();
 for (const customer of customers) {

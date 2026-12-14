@@ -219,7 +219,9 @@ async function api(path, options = {}) {
 
   let response;
   try {
-    response = await fetch("/api/manager/" + path, requestOptions);
+    const managerPath = String(path ?? "").replace(/^\/+/, "");
+    const managerUrl = new URL("/api/manager/" + managerPath, window.location.origin);
+    response = await fetch(managerUrl, requestOptions);
   } catch (_) {
     const message = "تعذر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم حاول مجدداً.";
     $("msg").textContent = message;

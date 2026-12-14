@@ -63,7 +63,7 @@ function validateOperationId(value) {
   return id;
 }
 
-function computeTier(points) {
+export function computeTier(points) {
   const pts = Math.max(0, Number(points || 0));
   if (pts >= 1000) return { tier: "ذهبي", nextTier: null, min: 1000, max: 1000 };
   if (pts >= 300) return { tier: "فضي", nextTier: "ذهبي", min: 300, max: 1000 };

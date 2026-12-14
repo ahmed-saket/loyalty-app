@@ -177,7 +177,6 @@ export default {
     const currency = env.CURRENCY || "د.ل";
     const pointsPerLyd = Number(env.POINTS_PER_LYD || "1");
     const lydPerPoint = Number(env.LYD_PER_POINT || "0.1");
-    const otpRequired = String(env.SMS_OTP_REQUIRED || "").toLowerCase() === "true";
 
     try {
 
@@ -193,7 +192,7 @@ export default {
     }
 
     if (request.method === "GET" && pathname === "/register") {
-      return htmlResponse(renderRegistrationPage({ brandName, currency, otpRequired }));
+      return htmlResponse(renderRegistrationPage({ brandName, currency }));
     }
 
     if (request.method === "GET" && pathname === "/staff") {
@@ -392,226 +391,193 @@ export default {
       const body = await request.json().catch(() => ({}));
       const adminAuth = await requireAdminAuth(request, body, sql, env);
       if (!adminAuth.ok) return adminAuth.response;
-
       const action = String(body.action || "inspect").trim();
       const lookup = await identifyCustomer(sql, {
-        qrToken: body.qr_token,
-        query: body.query,
-        phone: body.phone,
+        qrToken: body.qr_token, query: body.query, phone: body.phone,
       });
-      if (!lookup.ok) {
-        return jsonResponse({ error: lookup.error }, lookup.status);
-      }
+      if (!lookup.ok) return jsonResponse({ error: lookup.error }, lookup.status);
 
-      let customer = lookup.customer;
-      if (!customer.qr_token) {
-        await ensureCustomerQr(sql, customer.id, "ADMIN");
-        const refreshed = await sql`SELECT * FROM customers WHERE id = ${customer.id}`;
-        customer = refreshed[0];
-      }
+      try {
+        const customer = await txRunner(async (query) => {
+          const locked = await query("SELECT * FROM customers WHERE id=$1 FOR UPDATE", [lookup.customer.id]);
+          if (!locked.rows.length) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
+          let current = locked.rows[0];
 
-      if (action === "regenerate") {
-        const nextToken = generateQrToken();
-        const updated = await sql`
-          UPDATE customers
-          SET qr_token = ${nextToken},
-              qr_status = 'ACTIVE',
-              qr_created_at = NOW(),
-              qr_revoked_at = NULL
-          WHERE id = ${customer.id}
-          RETURNING *
-        `;
-        await sql`
-          INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-          VALUES (${customer.id}, ${nextToken}, 'REGENERATED', 'ADMIN')
-        `;
-        return jsonResponse({
-          message: "تم إنشاء رمز QR جديد وإبطال الرمز السابق نهائياً.",
-          customer: serializeCustomer(updated[0], { scope: "admin" }),
+          if (action === "regenerate") {
+            const token = generateQrToken();
+            const changed = await query(
+              "UPDATE customers SET qr_token=$1,qr_status='ACTIVE',qr_created_at=NOW(),qr_revoked_at=NULL " +
+              "WHERE id=$2 RETURNING *",
+              [token, current.id]
+            );
+            current = changed.rows[0];
+            await query(
+              "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+              "VALUES ($1,$2,'REGENERATED','ADMIN')",
+              [current.id, token]
+            );
+            return current;
+          }
+
+          if (!current.qr_token) {
+            const token = generateQrToken();
+            const changed = await query(
+              "UPDATE customers SET qr_token=$1,qr_status='ACTIVE',qr_created_at=NOW(),qr_revoked_at=NULL " +
+              "WHERE id=$2 RETURNING *",
+              [token, current.id]
+            );
+            current = changed.rows[0];
+            await query(
+              "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+              "VALUES ($1,$2,'CREATED','ADMIN')",
+              [current.id, token]
+            );
+          }
+
+          if (action === "revoke") {
+            const changed = await query(
+              "UPDATE customers SET qr_status='REVOKED',qr_revoked_at=NOW() WHERE id=$1 RETURNING *",
+              [current.id]
+            );
+            current = changed.rows[0];
+            await query(
+              "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+              "VALUES ($1,$2,'REVOKED','ADMIN')",
+              [current.id, current.qr_token]
+            );
+          } else if (action === "reactivate") {
+            const changed = await query(
+              "UPDATE customers SET qr_status='ACTIVE',qr_revoked_at=NULL WHERE id=$1 RETURNING *",
+              [current.id]
+            );
+            current = changed.rows[0];
+            await query(
+              "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+              "VALUES ($1,$2,'REACTIVATED','ADMIN')",
+              [current.id, current.qr_token]
+            );
+          }
+          return current;
         });
+        const message = action === "regenerate"
+          ? "تم إنشاء رمز QR جديد وإبطال الرمز السابق نهائياً."
+          : action === "revoke"
+            ? "تم إلغاء رمز QR للعميل."
+            : action === "reactivate"
+              ? "تم إعادة تفعيل رمز QR للعميل."
+              : "تم جلب حالة رمز QR بنجاح.";
+        return jsonResponse({ message, customer: serializeCustomer(customer, { scope: "admin" }) });
+      } catch (err) {
+        return jsonResponse({ error: err.status ? err.message : "تعذر تحديث سجل QR." }, err.status || 500);
       }
-
-      if (action === "revoke") {
-        const updated = await sql`
-          UPDATE customers
-          SET qr_status = 'REVOKED',
-              qr_revoked_at = NOW()
-          WHERE id = ${customer.id}
-          RETURNING *
-        `;
-        await sql`
-          INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-          VALUES (${customer.id}, ${customer.qr_token}, 'REVOKED', 'ADMIN')
-        `;
-        return jsonResponse({
-          message: "تم إلغاء رمز QR للعميل.",
-          customer: serializeCustomer(updated[0], { scope: "admin" }),
-        });
-      }
-
-      if (action === "reactivate") {
-        const updated = await sql`
-          UPDATE customers
-          SET qr_status = 'ACTIVE',
-              qr_revoked_at = NULL
-          WHERE id = ${customer.id}
-          RETURNING *
-        `;
-        await sql`
-          INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-          VALUES (${customer.id}, ${customer.qr_token}, 'REACTIVATED', 'ADMIN')
-        `;
-        return jsonResponse({
-          message: "تم إعادة تفعيل رمز QR للعميل.",
-          customer: serializeCustomer(updated[0], { scope: "admin" }),
-        });
-      }
-
-      return jsonResponse({
-        message: "تم جلب حالة رمز QR بنجاح.",
-        customer: serializeCustomer(customer, { scope: "admin" }),
-      });
     }
 
-    // API: Optional SMS OTP Send for Self-Service Registration
-    if (request.method === "POST" && pathname === "/api/register/otp/send") {
-      const ipKey = getClientIp(request);
-      const rate = await checkAndIncrementRegRateLimit(sql, ipKey);
-      if (!rate.allowed) {
-        return jsonResponse(
-          { error: `يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
-          429
-        );
-      }
-
-      const body = await request.json().catch(() => ({}));
-      const phone = normalizePhone(body.phone);
-      if (!isValidPhone(phone)) {
-        return jsonResponse({ error: "يرجى إدخال رقم هاتف صحيح." }, 400);
-      }
-
-      const code = String(Math.floor(100000 + Math.random() * 900000));
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-
-      await sql`
-        INSERT INTO phone_otp_challenges (phone, otp_code, expires_at, verified, attempts)
-        VALUES (${phone}, ${code}, ${expiresAt}, FALSE, 0)
-        ON CONFLICT (phone) DO UPDATE SET
-          otp_code = ${code},
-          expires_at = ${expiresAt},
-          verified = FALSE,
-          attempts = 0
-      `;
-
-      if (env.SMS_OTP_WEBHOOK_URL) {
-        await fetch(env.SMS_OTP_WEBHOOK_URL, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(env.SMS_OTP_WEBHOOK_TOKEN ? { Authorization: `Bearer ${env.SMS_OTP_WEBHOOK_TOKEN}` } : {}),
-          },
-          body: JSON.stringify({
-            phone,
-            message: `${brandName}: رمز التحقق الخاص بك هو ${code}`,
-          }),
-        }).catch(() => {});
-        return jsonResponse({ sent: true, message: "تم إرسال رمز التحقق إلى هاتفك." });
-      }
-
-      return jsonResponse({
-        sent: false,
-        message: "خدمة الرسائل النصية غير مفعلة حالياً؛ يمكنك المتابعة مباشرة.",
-      });
-    }
-
-    // API: Register new customer (Public self-service)
+    // API: Register new customer (Public self-service; no verification step)
     if (request.method === "POST" && pathname === "/api/register") {
       const ipKey = getClientIp(request);
       const rate = await checkAndIncrementRegRateLimit(sql, ipKey);
       if (!rate.allowed) {
         return jsonResponse(
-          { error: `تم تجاوز الحد المسموح. يرجى المحاولة بعد ${rate.retryAfterSeconds} ثانية.` },
+          { error: "تم تجاوز الحد المسموح. يرجى المحاولة بعد " + rate.retryAfterSeconds + " ثانية." },
           429
         );
       }
-
       const body = await request.json().catch(() => ({}));
       const fullName = String(body.full_name || "").trim();
       const phone = normalizePhone(body.phone);
       const email = String(body.email || "").trim().toLowerCase() || null;
       const dobRaw = String(body.date_of_birth || "").trim() || null;
       const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
-      const otpCode = String(body.otp_code || "").trim();
 
       if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
         return jsonResponse({ error: "الاسم الكامل ورقم الهاتف الصحيح مطلوبان." }, 400);
       }
-      if (!isValidEmail(email)) {
-        return jsonResponse({ error: "صيغة البريد الإلكتروني غير صحيحة." }, 400);
-      }
-      if (!isValidDob(dobRaw)) {
-        return jsonResponse({ error: "تاريخ الميلاد غير صحيح." }, 400);
-      }
+      if (!isValidEmail(email)) return jsonResponse({ error: "صيغة البريد الإلكتروني غير صحيحة." }, 400);
+      if (!isValidDob(dobRaw)) return jsonResponse({ error: "تاريخ الميلاد غير صحيح." }, 400);
       if (!acceptedTerms) {
         return jsonResponse({ error: "يرجى الموافقة على سياسة الخصوصية وشروط برنامج الولاء." }, 400);
       }
 
-      if (otpRequired && env.SMS_OTP_WEBHOOK_URL) {
-        const otpRows = await sql`
-          SELECT otp_code, expires_at
-          FROM phone_otp_challenges
-          WHERE phone = ${phone}
-        `;
-        if (otpRows.length === 0 || new Date(otpRows[0].expires_at).getTime() < Date.now()) {
-          return jsonResponse({ error: "يرجى طلب رمز تحقق جديد (OTP)." }, 400);
-        }
-        if (otpRows[0].otp_code !== otpCode) {
-          await sql`
-            UPDATE phone_otp_challenges
-            SET attempts = attempts + 1
-            WHERE phone = ${phone}
-          `;
-          return jsonResponse({ error: "رمز التحقق (OTP) غير صحيح." }, 400);
-        }
-        await sql`DELETE FROM phone_otp_challenges WHERE phone = ${phone}`;
-      }
-
       const candidates = phoneCandidates(phone);
-      const existing = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
-      if (existing.length > 0) {
-        const ensured = await ensureCustomerQr(sql, existing[0].id, "SELF_SERVICE");
-        return jsonResponse(
-          {
+      try {
+        const result = await txRunner(async (query) => {
+          const matches = await query(
+            "SELECT * FROM customers WHERE phone = ANY($1) ORDER BY id LIMIT 3 FOR UPDATE",
+            [candidates]
+          );
+          if (matches.rows.length > 1) {
+            throw Object.assign(
+              new Error("يوجد أكثر من سجل لهذا الرقم بصيغ مختلفة. يرجى مراجعتها يدوياً قبل التسجيل."),
+              { status: 409 }
+            );
+          }
+          if (matches.rows.length === 1) {
+            let customer = matches.rows[0];
+            if (!customer.qr_token) {
+              const token = generateQrToken();
+              const updated = await query(
+                "UPDATE customers SET qr_token=$1, qr_status='ACTIVE', " +
+                "qr_created_at=COALESCE(qr_created_at,NOW()), qr_revoked_at=NULL " +
+                "WHERE id=$2 AND qr_token IS NULL RETURNING *",
+                [token, customer.id]
+              );
+              if (updated.rows.length) {
+                customer = updated.rows[0];
+                await query(
+                  "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+                  "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
+                  [customer.id, token]
+                );
+              } else {
+                const reread = await query("SELECT * FROM customers WHERE id=$1 FOR UPDATE", [customer.id]);
+                customer = reread.rows[0];
+              }
+            }
+            return { customer, duplicate: true };
+          }
+
+          const qrToken = generateQrToken();
+          const inserted = await query(
+            "INSERT INTO customers (full_name,phone,email,date_of_birth,terms_accepted_at,points," +
+            "total_spent_lyd,tier,qr_token,qr_status,qr_created_at) " +
+            "VALUES ($1,$2,$3,$4,NOW(),0,0,'برونزي',$5,'ACTIVE',NOW()) " +
+            "ON CONFLICT (phone) DO NOTHING RETURNING *",
+            [fullName, phone, email, dobRaw, qrToken]
+          );
+          if (!inserted.rows.length) {
+            const concurrent = await query(
+              "SELECT * FROM customers WHERE phone=$1 FOR UPDATE",
+              [phone]
+            );
+            if (!concurrent.rows.length) {
+              throw Object.assign(new Error("تعذر تأكيد نتيجة التسجيل المتزامن. يرجى إعادة المحاولة."), { status: 503 });
+            }
+            return { customer: concurrent.rows[0], duplicate: true };
+          }
+
+          const customer = inserted.rows[0];
+          await query(
+            "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+            "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
+            [customer.id, qrToken]
+          );
+          return { customer, duplicate: false };
+        });
+        return jsonResponse({
+          ...(result.duplicate ? {
             duplicate: true,
-            message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقتك ورمز QR الخاص بك.",
-            customer: serializeCustomer({ ...existing[0], ...ensured }, { scope: "customer" }),
-          },
-          200
-        );
+            message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقة العميل ورمز QR الخاص به."
+          } : {}),
+          customer: serializeCustomer(result.customer, { scope: "customer" })
+        }, result.duplicate ? 200 : 201);
+      } catch (err) {
+        if (err.status) return jsonResponse({ error: err.message }, err.status);
+        if (err.code === "23505" && err.constraint === "customers_phone_key") {
+          return jsonResponse({ error: "هذا الرقم مسجل مسبقاً. يرجى تسجيل الدخول لاسترجاع البطاقة." }, 409);
+        }
+        console.error(JSON.stringify({ event: "customer_registration_error", message: err.message }));
+        return jsonResponse({ error: "تعذر إتمام التسجيل. يرجى المحاولة مجدداً." }, 500);
       }
-
-      const qrToken = generateQrToken();
-      const inserted = await sql`
-        INSERT INTO customers (
-          full_name, phone, email, date_of_birth, terms_accepted_at,
-          points, total_spent_lyd, tier, qr_token, qr_status, qr_created_at
-        )
-        VALUES (
-          ${fullName}, ${phone}, ${email}, ${dobRaw}, NOW(),
-          0, 0, 'برونزي', ${qrToken}, 'ACTIVE', NOW()
-        )
-        RETURNING *
-      `;
-
-      await sql`
-        INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
-        VALUES (${inserted[0].id}, ${qrToken}, 'CREATED', 'SELF_SERVICE')
-      `;
-
-      return jsonResponse(
-        { customer: serializeCustomer(inserted[0], { scope: "customer" }) },
-        201
-      );
     }
 
     // API: Phone-number-only login / QR recovery (no OTP)
@@ -623,12 +589,15 @@ export default {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
       }
 
-      const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
+      const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id LIMIT 2`;
       if (rows.length === 0) {
         return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
       }
+      if (rows.length > 1) {
+        return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
+      }
 
-      const ensured = await ensureCustomerQr(sql, rows[0].id, "CUSTOMER_LOOKUP");
+      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
       const customerRow = { ...rows[0], ...ensured };
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at
@@ -720,6 +689,7 @@ export default {
           pointsPerLyd,
           multiplier: body.multiplier,
           note,
+          operationId: body.operation_id,
         });
         return jsonResponse(
           {
@@ -779,6 +749,7 @@ export default {
           pointsToRedeem,
           lydPerPoint,
           note,
+          operationId: body.operation_id,
         });
         return jsonResponse(
           {

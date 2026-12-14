@@ -222,7 +222,7 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
   const currency = `"'><script>`;
 
   for (const renderFn of [renderCustomerPage, renderRegistrationPage, renderStaffPage]) {
-    const html = renderFn({ brandName, currency, otpRequired: false });
+    const html = renderFn({ brandName, currency });
     assert.ok(!html.includes(`<img src=x onerror="alert(1)">`));
     assert.ok(!html.includes(`"'><script>`));
 
@@ -234,7 +234,7 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
   const custHtml = renderCustomerPage({ brandName: "نفائس الدار", currency: "د.ل" });
   assert.ok(!custHtml.includes("t.note || t.tx_type) + '</span>'"));
 
-  const regHtml = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل", otpRequired: false });
+  const regHtml = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل" });
   assert.ok(!regHtml.includes(`localStorage.setItem("nafaes_phone", c.phone)`));
 
   const staffHtml = renderStaffPage({ brandName: "نفائس الدار", currency: "د.ل" });
@@ -329,6 +329,9 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
         if (tx.tx_type === "REFUND") state.reversals.add(params[4]);
         return { rows: [tx] };
       }
+      if (text.includes("FROM transactions") && text.includes("WHERE id = $1 AND customer_id = $2")) {
+        return { rows: state.txs.filter((tx) => tx.id === params[0] && tx.customer_id === params[1]) };
+      }
       if (text.includes("FROM transactions") && text.includes("tx_type IN ('EARN', 'REDEEM')")) {
         return { rows: state.txs };
       }
@@ -357,6 +360,7 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
     pointsPerLyd: 1,
     multiplier: 1,
     note: "شراء",
+    operationId: "11111111-1111-4111-8111-111111111111",
   });
   assert.equal(earnRes.customer.points, 300);
   assert.equal(earnRes.customer.tier, "فضي");

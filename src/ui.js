@@ -622,7 +622,7 @@ export function renderCustomerPage({ brandName, currency }) {
 </html>`;
 }
 
-export function renderRegistrationPage({ brandName, currency, otpRequired }) {
+export function renderRegistrationPage({ brandName, currency }) {
   const safeBrand = escapeHtml(brandName);
   const safeCurrency = escapeHtml(currency);
   return `<!doctype html>
@@ -634,7 +634,7 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
   <title>${safeBrand} — تسجيل عضوية جديدة</title>
   <style>${sharedStyles()}</style>
 </head>
-<body data-brand="${safeBrand}" data-currency="${safeCurrency}" data-otp-required="${otpRequired ? "1" : "0"}">
+<body data-brand="${safeBrand}" data-currency="${safeCurrency}">
   <div class="wrap">
     <div class="box">
       <div class="brand-header">
@@ -655,15 +655,7 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
         <input id="r-name" type="text" placeholder="الاسم الثلاثي أو الكامل" required />
 
         <label>رقم الهاتف المحمول *</label>
-        <div style="display:flex;gap:8px">
-          <input id="r-phone" type="tel" placeholder="091xxxxxxx" required />
-          <button type="button" id="r-send-otp" class="ghost" style="white-space:nowrap">إرسال رمز تحقق</button>
-        </div>
-
-        <div id="otp-row" class="${otpRequired ? "" : "hidden"}">
-          <label>رمز التحقق (OTP)</label>
-          <input id="r-otp" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
-        </div>
+        <input id="r-phone" type="tel" placeholder="091xxxxxxx" required />
 
         <label>البريد الإلكتروني (اختياري)</label>
         <input id="r-email" type="email" placeholder="name@example.com" />
@@ -712,27 +704,6 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
     let lastQrSvg = "";
     let lastMemberNo = "";
 
-    document.getElementById("r-send-otp").addEventListener("click", async function() {
-      const msg = document.getElementById("r-msg");
-      msg.style.color = "#991b1b";
-      msg.textContent = "";
-      const phone = document.getElementById("r-phone").value.trim();
-      try {
-        const res = await fetch("/api/register/otp/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { msg.textContent = data.error || "تعذر إرسال الرمز"; return; }
-        if (data.sent) document.getElementById("otp-row").classList.remove("hidden");
-        msg.style.color = "#166534";
-        msg.textContent = data.message || "";
-      } catch (_) {
-        msg.textContent = "تعذر الاتصال بالخادم.";
-      }
-    });
-
     document.getElementById("r-submit").addEventListener("click", async function() {
       const msg = document.getElementById("r-msg");
       msg.style.color = "#991b1b";
@@ -748,7 +719,6 @@ export function renderRegistrationPage({ brandName, currency, otpRequired }) {
             phone: submittedPhone,
             email: document.getElementById("r-email").value.trim(),
             date_of_birth: document.getElementById("r-dob").value.trim(),
-            otp_code: document.getElementById("r-otp").value.trim(),
             accept_terms: document.getElementById("r-terms").checked
           })
         });
@@ -1417,19 +1387,62 @@ export function renderStaffPage({ brandName, currency }) {
       return q.startsWith("nfq_") ? { qr_token: q } : { query: q };
     }
 
+    const pendingOperationMemory = Object.create(null);
+
+    function makeOperationId() {
+      if (crypto.randomUUID) return crypto.randomUUID();
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 15) | 64;
+      bytes[8] = (bytes[8] & 63) | 128;
+      const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      return hex.slice(0,8) + "-" + hex.slice(8,12) + "-" + hex.slice(12,16) +
+        "-" + hex.slice(16,20) + "-" + hex.slice(20);
+    }
+
+    function getOperationId(kind, payload) {
+      const fingerprint = JSON.stringify(payload);
+      const storageKey = "nafaes_pending_operation_" + kind;
+      try {
+        const previous = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+        if (previous && previous.fingerprint === fingerprint && previous.id) {
+          pendingOperationMemory[kind] = previous;
+          return previous.id;
+        }
+      } catch (_) {
+        const previous = pendingOperationMemory[kind];
+        if (previous && previous.fingerprint === fingerprint && previous.id) return previous.id;
+      }
+
+      const previous = pendingOperationMemory[kind];
+      if (previous && previous.fingerprint === fingerprint && previous.id) return previous.id;
+
+      const value = { fingerprint, id: makeOperationId() };
+      pendingOperationMemory[kind] = value;
+      try { sessionStorage.setItem(storageKey, JSON.stringify(value)); } catch (_) {}
+      return value.id;
+    }
+
+    function clearOperationId(kind) {
+      delete pendingOperationMemory[kind];
+      try { sessionStorage.removeItem("nafaes_pending_operation_" + kind); } catch (_) {}
+    }
+
     document.getElementById("btn-earn").addEventListener("click", async function() {
       if (txInFlight) return;
       txInFlight = true;
       try {
+        const operationPayload = {
+          ...targetIdentityPayload(),
+          amount_lyd: document.getElementById("s-amount").value,
+          multiplier: document.getElementById("s-mult").value,
+          note: document.getElementById("s-note").value.trim()
+        };
+        operationPayload.operation_id = getOperationId("earn", operationPayload);
         const res = await fetch("/api/staff/earn", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...targetIdentityPayload(),
-            amount_lyd: document.getElementById("s-amount").value,
-            multiplier: document.getElementById("s-mult").value,
-            note: document.getElementById("s-note").value.trim()
-          })
+          body: JSON.stringify(operationPayload)
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
@@ -1446,6 +1459,7 @@ export function renderStaffPage({ brandName, currency }) {
               " نقطة",
             "ok"
           );
+          clearOperationId("earn");
           clearOperationFields();
         } else {
           setBanner(out, data.error || "حدث خطأ", "err");
@@ -1461,14 +1475,16 @@ export function renderStaffPage({ brandName, currency }) {
       if (txInFlight) return;
       txInFlight = true;
       try {
+        const operationPayload = {
+          ...targetIdentityPayload(),
+          points: document.getElementById("s-redeem-pts").value,
+          note: document.getElementById("s-note").value.trim()
+        };
+        operationPayload.operation_id = getOperationId("redeem", operationPayload);
         const res = await fetch("/api/staff/redeem", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...targetIdentityPayload(),
-            points: document.getElementById("s-redeem-pts").value,
-            note: document.getElementById("s-note").value.trim()
-          })
+          body: JSON.stringify(operationPayload)
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
@@ -1487,6 +1503,7 @@ export function renderStaffPage({ brandName, currency }) {
               " نقطة",
             "ok"
           );
+          clearOperationId("redeem");
           clearOperationFields();
         } else {
           setBanner(out, data.error || "حدث خطأ", "err");

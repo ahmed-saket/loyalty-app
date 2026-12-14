@@ -59,11 +59,15 @@ function sharedStyles() {
       border-bottom: 1px solid var(--border);
     }
     .brand-identity { display: flex; align-items: center; gap: 13px; min-width: 0; }
-    .brand-logo-svg {
+    .brand-logo-image {
       width: 54px;
       height: 54px;
       flex: 0 0 auto;
       border-radius: 16px;
+      object-fit: contain;
+      object-position: center;
+      background: #fff;
+      border: 1px solid rgba(216, 184, 117, .4);
       box-shadow: 0 7px 18px rgba(37, 26, 18, .15);
     }
     h1 { margin: 0; font-size: clamp(19px, 3vw, 23px); line-height: 1.3; letter-spacing: -.3px; }
@@ -197,7 +201,7 @@ function sharedStyles() {
     @media (max-width: 640px) {
       body { padding: 12px; }
       .box { border-radius: 19px; padding: 17px; }
-      .brand-logo-svg { width: 48px; height: 48px; }
+      .brand-logo-image { width: 48px; height: 48px; }
       .brand-header { gap: 9px; }
       .cashier-page .row3 { grid-template-columns: 1fr; }
       .cashier-page .row2 { grid-template-columns: 1fr; }
@@ -217,17 +221,8 @@ function sharedStyles() {
   `;
 }
 
-function faviconDataUri() {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#231a12"/><path d="M8 14l8-6 8 6v10H8z" fill="none" stroke="#e8be6a" stroke-width="2" stroke-linejoin="round"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-function brandLogoSvg() {
-  return `<svg class="brand-logo-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <rect x="2" y="2" width="44" height="44" rx="12" fill="#231a12" stroke="#d4a853" stroke-width="1.5"/>
-    <path d="M12 22L24 12L36 22V35C36 35.55 35.55 36 35 36H13C12.45 36 12 35.55 12 35V22Z" stroke="#e8be6a" stroke-width="1.8" stroke-linejoin="round"/>
-    <path d="M21 20C21 18.5 27 18.5 27 20C27 22 28.5 23.5 28.5 26C28.5 28.5 26.5 30 24 30C21.5 30 19.5 28.5 19.5 26C19.5 23.5 21 22 21 20Z" stroke="#e8be6a" stroke-width="1.6" stroke-linejoin="round"/>
-  </svg>`;
+function brandLogoImage() {
+  return `<img class="brand-logo-image" src="/logo.jpg" alt="" width="54" height="54" decoding="async" />`;
 }
 
 function lucideIcon(name) {
@@ -609,7 +604,7 @@ export function renderCustomerPage({ brandName, currency }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
+  <link rel="icon" type="image/jpeg" href="/logo.jpg" />
   <title>${safeBrand} — بطاقة الولاء</title>
   <style>${sharedStyles()}</style>
 </head>
@@ -618,7 +613,7 @@ export function renderCustomerPage({ brandName, currency }) {
     <div class="box">
       <div class="brand-header">
         <div class="brand-identity">
-          ${brandLogoSvg()}
+          ${brandLogoImage()}
           <div>
             <h1>${safeBrand}</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
@@ -792,7 +787,7 @@ export function renderRegistrationPage({ brandName, currency }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
+  <link rel="icon" type="image/jpeg" href="/logo.jpg" />
   <title>${safeBrand} — تسجيل عضوية جديدة</title>
   <style>${sharedStyles()}</style>
 </head>
@@ -801,7 +796,7 @@ export function renderRegistrationPage({ brandName, currency }) {
     <div class="box">
       <div class="brand-header">
         <div class="brand-identity">
-          ${brandLogoSvg()}
+          ${brandLogoImage()}
           <div>
             <h1>${safeBrand}</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
@@ -922,7 +917,7 @@ export function renderStaffPage({ brandName, currency }) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <link rel="icon" type="image/svg+xml" href="${faviconDataUri()}" />
+  <link rel="icon" type="image/jpeg" href="/logo.jpg" />
   <title>${safeBrand} — الكاشير</title>
   <style>
     ${sharedStyles()}
@@ -944,7 +939,7 @@ export function renderStaffPage({ brandName, currency }) {
     <div id="pin-screen" class="box">
       <div class="brand-header">
         <div class="brand-identity">
-          ${brandLogoSvg()}
+          ${brandLogoImage()}
           <div>
             <h1>${safeBrand} — الكاشير</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
@@ -980,7 +975,7 @@ export function renderStaffPage({ brandName, currency }) {
     <div id="cashier-screen" class="box hidden">
       <div class="brand-header">
         <div class="brand-identity">
-          ${brandLogoSvg()}
+          ${brandLogoImage()}
           <div>
             <h1>${safeBrand} — الكاشير</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>

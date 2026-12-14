@@ -12,3 +12,14 @@ test("manager APIs reject anonymous, cashier and expired sessions", async () => 
     }
   }
 });
+
+
+test("manager dashboard uses the shared shop logo asset", async () => {
+  const res = await handleManager(
+    new Request("https://x/manager"),
+    { ...deps, html: (value) => new Response(value, { headers: { "Content-Type": "text/html; charset=utf-8" } }) }
+  );
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('<img src="/logo.jpg"'));
+});

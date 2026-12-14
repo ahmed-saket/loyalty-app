@@ -117,7 +117,7 @@ function page(currency) {
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:radial-gradient(ellipse at 8% 0%,rgba(216,184,117,.18),transparent 34rem),linear-gradient(180deg,#f8f5ef 0%,var(--bg) 100%);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
 header{position:relative;background:linear-gradient(110deg,#251a12,#49311d 70%,#63472a);color:#f0d99f;padding:13px clamp(16px,3vw,34px);display:flex;gap:13px;align-items:center;box-shadow:0 8px 24px rgba(37,26,18,.16)}
-header img{width:48px;height:48px;object-fit:cover;border-radius:15px;border:1px solid rgba(216,184,117,.55);box-shadow:0 5px 14px rgba(0,0,0,.16)}
+header img{width:48px;height:48px;object-fit:contain;background:#fff;border-radius:15px;border:1px solid rgba(216,184,117,.55);box-shadow:0 5px 14px rgba(0,0,0,.16)}
 header b{font-size:17px;letter-spacing:.1px}
 header button{margin-inline-start:auto!important}
 main,#login{width:min(1240px,calc(100% - 32px));margin:24px auto;padding:0}
@@ -183,7 +183,7 @@ dialog .bar{justify-content:flex-end}
  body:has(dialog[open]) dialog[open]{display:block}
 }
 </style></head><body class="manager-page">
-<header><img src="/logo.jpg" alt=""><b>نفائس الدار – لوحة المدير</b><button id="out" hidden>خروج</button></header>
+<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><button id="out" hidden>خروج</button></header>
 <form id="login"><input id="pw" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password" required> <button>دخول</button></form>
 <p id="msg" role="alert" style="text-align:center"></p>
 <main id="app" hidden>

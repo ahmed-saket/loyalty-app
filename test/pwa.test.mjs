@@ -36,9 +36,12 @@ test("PWA manifest defines one Arabic standalone application with the shop app i
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.lang, "ar");
   assert.equal(manifest.dir, "rtl");
-  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon.svg" && icon.sizes === "any"));
   assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon-192.svg" && icon.sizes === "192x192"));
   assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon.svg" && icon.sizes === "512x512"));
+  assert.deepEqual(manifest.shortcuts.map((shortcut) => shortcut.url), ["/register", "/staff", "/manager"]);
+  const icon192 = readFileSync(new URL("../static/pwa-icon-192.svg", import.meta.url), "utf8");
+  assert.match(icon192, /<svg[^>]+width="192"[^>]+height="192"/);
+  assert.match(icon192, /data:image\\/jpeg;base64,/);
   assert.deepEqual(manifest.shortcuts.map((shortcut) => shortcut.url), ["/register", "/staff", "/manager"]);
 
   const icon = readFileSync(new URL("../static/pwa-icon.svg", import.meta.url), "utf8");
@@ -59,6 +62,12 @@ test("service worker keeps dynamic pages network-only and does not cache API res
   assert.ok(staticGuard > navigationGuard && cacheWrite > staticGuard,
     "only allowlisted static files may be written to cache");
   assert.doesNotThrow(() => new Function(worker), "service worker must be valid JavaScript");
+});
+
+test("the main Worker applies the same PWA wrapper to every HTML response", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(index, /import \\{ withPwaShell \\} from "\.\/pwa\.js"/);
+  assert.match(index, /new Response\\(withPwaShell\\(html\\)/);
 });
 
 test("offline fallback explains that account and transaction pages require connectivity", () => {

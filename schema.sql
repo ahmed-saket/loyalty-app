@@ -85,7 +85,8 @@ BEGIN
 END;
 $fn$;
 
-CREATE OR REPLACE TRIGGER trg_validate_loyalty_refund_reference
+DROP TRIGGER IF EXISTS trg_validate_loyalty_refund_reference ON transactions;
+CREATE TRIGGER trg_validate_loyalty_refund_reference
 BEFORE INSERT OR UPDATE OF customer_id, tx_type, amount_lyd, points_delta, reference_tx_id
 ON transactions
 FOR EACH ROW

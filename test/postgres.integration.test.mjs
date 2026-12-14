@@ -363,7 +363,7 @@ test("Canonical schema.sql creates a clean PostgreSQL database schema", {
     }
 
     const trigger = await client.query(
-      "SELECT COUNT(*)::int AS count FROM information_schema.triggers " +
+      "SELECT COUNT(DISTINCT trigger_name)::int AS count FROM information_schema.triggers " +
       "WHERE trigger_schema=$1 AND event_object_table='transactions' " +
       "AND trigger_name='trg_validate_loyalty_refund_reference'",
       [schema]

@@ -1387,6 +1387,8 @@ export function renderStaffPage({ brandName, currency }) {
       return q.startsWith("nfq_") ? { qr_token: q } : { query: q };
     }
 
+    const pendingOperationMemory = Object.create(null);
+
     function makeOperationId() {
       if (crypto.randomUUID) return crypto.randomUUID();
       const bytes = new Uint8Array(16);
@@ -1403,16 +1405,26 @@ export function renderStaffPage({ brandName, currency }) {
       const storageKey = "nafaes_pending_operation_" + kind;
       try {
         const previous = JSON.parse(sessionStorage.getItem(storageKey) || "null");
-        if (previous && previous.fingerprint === fingerprint && previous.id) return previous.id;
-        const id = makeOperationId();
-        sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, id }));
-        return id;
+        if (previous && previous.fingerprint === fingerprint && previous.id) {
+          pendingOperationMemory[kind] = previous;
+          return previous.id;
+        }
       } catch (_) {
-        return makeOperationId();
+        const previous = pendingOperationMemory[kind];
+        if (previous && previous.fingerprint === fingerprint && previous.id) return previous.id;
       }
+
+      const previous = pendingOperationMemory[kind];
+      if (previous && previous.fingerprint === fingerprint && previous.id) return previous.id;
+
+      const value = { fingerprint, id: makeOperationId() };
+      pendingOperationMemory[kind] = value;
+      try { sessionStorage.setItem(storageKey, JSON.stringify(value)); } catch (_) {}
+      return value.id;
     }
 
     function clearOperationId(kind) {
+      delete pendingOperationMemory[kind];
       try { sessionStorage.removeItem("nafaes_pending_operation_" + kind); } catch (_) {}
     }
 

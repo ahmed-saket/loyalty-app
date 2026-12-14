@@ -91,31 +91,62 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
   }
 
   if (path === "/api/manager/customers") {
-    const search = (q.get("search") || "").trim().replace(/[\\%_]/g, "\\$&");
+    const search = (q.get("search") || "").trim().replace(/[\\%_]/g, "\\$&") || null;
     const size = [10, 25, 50].includes(Number(q.get("size"))) ? Number(q.get("size")) : 25;
-    const pageNo = Math.min(100000, Math.max(1, parseInt(q.get("page"), 10) || 1));
-    const rows = await sql(
-      `SELECT ${FIELDS}, last_activity, COUNT(*) OVER() AS total FROM customers c
-       LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM transactions WHERE customer_id=c.id) a ON TRUE
-       WHERE ($1 = '' OR c.full_name ILIKE '%'||$1||'%' OR c.phone ILIKE '%'||$1||'%')
-         AND ($2 = '' OR c.tier = $2)
-       ORDER BY ${SORTS[q.get("sort")] || SORTS.created} DESC NULLS LAST, c.id DESC
-       LIMIT $3 OFFSET $4`,
-      [search, q.get("tier") || "", size, (pageNo - 1) * size]
+    const requestedPage = Number(q.get("page"));
+    const pageNo = Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? Math.min(100000, requestedPage)
+      : 1;
+    const tier = q.get("tier") || null;
+    const totalRows = await sql(
+      "SELECT COUNT(*)::int AS total FROM customers c " +
+      "WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
+      "AND ($2::text IS NULL OR c.tier = $2)",
+      [search, tier]
     );
-    return json({ rows, total: Number(rows[0]?.total || 0), page: pageNo, size });
+    const rows = await sql(
+      "SELECT " + FIELDS + ", a.last_activity FROM customers c " +
+      "LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM transactions WHERE customer_id=c.id) a ON TRUE " +
+      "WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
+      "AND ($2::text IS NULL OR c.tier = $2) " +
+      "ORDER BY " + (SORTS[q.get("sort")] || SORTS.created) + " DESC NULLS LAST, c.id DESC " +
+      "LIMIT $3 OFFSET $4",
+      [search, tier, size, (pageNo - 1) * size]
+    );
+    return json({ rows, total: Number(totalRows[0]?.total || 0), page: pageNo, size });
   }
 
-  const id = Number(path.match(/^\/api\/manager\/customers\/(\d{1,9})$/)?.[1]);
-  if (id) {
-    const [customer] = await sql(`SELECT ${FIELDS} FROM customers WHERE id=$1`, [id]);
+  const customerMatch = path.match(/^\/api\/manager\/customers\/(\d{1,9})$/);
+  if (customerMatch) {
+    const id = Number(customerMatch[1]);
+    const [customer] = await sql("SELECT " + FIELDS + " FROM customers c WHERE c.id=$1", [id]);
     if (!customer) return json({ error: "العميل غير موجود." }, 404);
+
+    const requestedPage = Number(q.get("page"));
+    const transactionPage = Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? Math.min(100000, requestedPage)
+      : 1;
+    const transactionSize = [25, 50, 100].includes(Number(q.get("size")))
+      ? Number(q.get("size"))
+      : 50;
+    const [transactionCount] = await sql(
+      "SELECT COUNT(*)::int AS total FROM transactions WHERE customer_id=$1",
+      [id]
+    );
     const transactions = await sql(
-      `SELECT id, created_at, tx_type, amount_lyd, points_delta, note, reference_tx_id
-       FROM transactions WHERE customer_id=$1 ORDER BY id DESC`, [id]);
-    return json({ customer, transactions });
+      "SELECT id, created_at, tx_type, amount_lyd, points_delta, note, reference_tx_id " +
+      "FROM transactions WHERE customer_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
+      [id, transactionSize, (transactionPage - 1) * transactionSize]
+    );
+    return json({
+      customer,
+      transactions,
+      transactionTotal: Number(transactionCount?.total || 0),
+      transactionPage,
+      transactionSize,
+    });
   }
-  return json({ error: "Not found" }, 404);
+    return json({ error: "Not found" }, 404);
 }
 
 function getBusinessTimeZone(value) {

@@ -26,4 +26,14 @@ test("manager dashboard uses the shared shop logo asset", async () => {
   assert.ok(html.includes('<link rel="manifest" href="/manifest.webmanifest">'));
   assert.ok(html.includes('<script data-pwa-runtime>'));
   assert.ok(html.includes('aria-label="التنقل بين أقسام التطبيق"'));
+
+  const scriptStart = html.indexOf("<script>");
+  const scriptEnd = html.indexOf("</script>", scriptStart);
+  assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "manager script must be present");
+  const managerScript = html.slice(scriptStart + "<script>".length, scriptEnd);
+  assert.doesNotThrow(() => new Function(managerScript), "manager dashboard script must be valid JavaScript");
+  assert.ok(managerScript.includes("async function api(path, options = {})"));
+  assert.ok(managerScript.includes('credentials: "same-origin"'));
+  assert.ok(managerScript.includes('headers.set("Accept", "application/json")'));
+  assert.ok(managerScript.includes("responseText = await response.text()"));
 });

@@ -79,7 +79,7 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
   if (path === "/api/manager/session") return json({ authenticated: true });
 
   if (path === "/api/manager/overview") {
-    const tz = env.BUSINESS_TZ || "Africa/Tripoli";
+    const tz = businessTimeZone;
     const from = q.get("from"), to = q.get("to");
     const isDate = (d) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;

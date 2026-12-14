@@ -16,27 +16,33 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
     const enhanced = withPwaShell(page);
     assert.ok(enhanced.includes('<link rel="manifest" href="/manifest.webmanifest">'));
     assert.ok(enhanced.includes('name="theme-color" content="#251a12"'));
+    assert.ok(enhanced.includes('href="/pwa-icon.svg"'));
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('href="/manager"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf('data-pwa-runtime') < enhanced.indexOf("</body>"));
-    const runtime = enhanced.match(/<script data-pwa-runtime>([\\s\\S]*?)<\\/script>/)?.[1] || "";
+    const runtime = enhanced.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
     assert.ok(runtime.length > 0, "PWA runtime script must be present");
     assert.doesNotThrow(() => new Function(runtime), "PWA runtime script must be valid JavaScript");
     assert.equal(withPwaShell(enhanced), enhanced, "PWA shell injection must be idempotent");
   }
 });
 
-test("PWA manifest defines one Arabic standalone application with the shop logo", () => {
+test("PWA manifest defines one Arabic standalone application with the shop app icon", () => {
   const manifest = JSON.parse(readFileSync(new URL("../static/manifest.webmanifest", import.meta.url), "utf8"));
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.lang, "ar");
   assert.equal(manifest.dir, "rtl");
+  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon.svg" && icon.sizes === "any"));
   assert.ok(manifest.icons.some((icon) => icon.src === "/logo.jpg" && icon.sizes === "192x192"));
   assert.ok(manifest.icons.some((icon) => icon.src === "/logo.jpg" && icon.sizes === "512x512"));
+
+  const icon = readFileSync(new URL("../static/pwa-icon.svg", import.meta.url), "utf8");
+  assert.match(icon, /<svg[^>]+width="512"[^>]+height="512"/);
+  assert.match(icon, /data:image\/jpeg;base64,/);
 });
 
 test("service worker keeps dynamic pages network-only and does not cache API responses", () => {
@@ -44,8 +50,14 @@ test("service worker keeps dynamic pages network-only and does not cache API res
   assert.match(worker, /url\.pathname\.startsWith\("\/api\/"\)/);
   assert.match(worker, /request\.mode === "navigate"/);
   assert.match(worker, /fetch\(request\)\.catch/);
-  assert.match(worker, /CACHEABLE_STATIC_PATHS/);
-  assert.doesNotMatch(worker, /cache\.put\(request/);
+  const apiGuard = worker.indexOf('if (url.pathname.startsWith("/api/")) return;');
+  const navigationGuard = worker.indexOf('if (request.mode === "navigate")');
+  const staticGuard = worker.indexOf('if (!CACHEABLE_STATIC_PATHS.has(url.pathname)) return;');
+  const cacheWrite = worker.indexOf('await cache.put(request, response.clone());');
+  assert.ok(apiGuard >= 0 && navigationGuard > apiGuard);
+  assert.ok(staticGuard > navigationGuard && cacheWrite > staticGuard,
+    "only allowlisted static files may be written to cache");
+  assert.doesNotThrow(() => new Function(worker), "service worker must be valid JavaScript");
 });
 
 test("offline fallback explains that account and transaction pages require connectivity", () => {

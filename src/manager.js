@@ -270,7 +270,7 @@ async function api(path, options = {}) {
 
   let response;
   try {
-    const managerPath = String(path ?? "").replace(/^\/+/, "");
+    const managerPath = String(path ?? "").replace(/^\\/+/, "");
     const managerUrl = new URL("/api/manager/" + managerPath, window.location.origin);
     response = await fetch(managerUrl, requestOptions);
   } catch (_) {

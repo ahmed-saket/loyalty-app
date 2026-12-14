@@ -1,4 +1,4 @@
-import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
+import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon, pwaHeadMarkup, pwaRuntimeScript } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
 
 export function renderRegistrationPage({ brandName, currency }) {
@@ -10,6 +10,7 @@ export function renderRegistrationPage({ brandName, currency }) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/jpeg" href="/logo.jpg" />
+  ${pwaHeadMarkup()}
   <title>${safeBrand} — تسجيل عضوية جديدة</title>
   <style>${sharedStyles()}</style>
 </head>
@@ -127,7 +128,7 @@ export function renderRegistrationPage({ brandName, currency }) {
     });
     document.getElementById("s-print-qr").addEventListener("click", () => window.print());
   </script>
-</body>
+${pwaRuntimeScript()}</body>
 </html>`;
 }
 

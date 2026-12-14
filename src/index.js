@@ -597,7 +597,7 @@ export default {
         return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
       }
 
-      const ensured = await ensureCustomerQr(sql, rows[0].id, "CUSTOMER_LOOKUP", txRunner);
+      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
       const customerRow = { ...rows[0], ...ensured };
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at

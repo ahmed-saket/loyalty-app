@@ -1,4 +1,4 @@
-import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
+import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon, pwaHeadMarkup, pwaRuntimeScript } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
 
 export function renderCustomerPage({ brandName, currency }) {
@@ -10,6 +10,7 @@ export function renderCustomerPage({ brandName, currency }) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/jpeg" href="/logo.jpg" />
+  ${pwaHeadMarkup()}
   <title>${safeBrand} — بطاقة الولاء</title>
   <style>${sharedStyles()}</style>
 </head>
@@ -180,7 +181,7 @@ export function renderCustomerPage({ brandName, currency }) {
       localStorage.removeItem("nafaes_phone");
     }
   </script>
-</body>
+${pwaRuntimeScript()}</body>
 </html>`;
 }
 

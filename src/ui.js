@@ -191,6 +191,8 @@ function sharedStyles() {
     .cashier-page video.cam-preview { width: 100%; max-height: 360px; display: block; object-fit: cover; }
     .cashier-page .reticle { position: absolute; inset: 18%; border: 2px solid #e8be6a; border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.28); }
     .cashier-page #s-result { padding: 14px 16px; }
+    .cashier-page #s-search { flex: 1; min-width: 0; }
+    .cashier-page #btn-search-customer { flex: 0 0 auto; }
     .cashier-page .brand-header { margin-bottom: 18px; }
     @media (max-width: 640px) {
       body { padding: 12px; }
@@ -202,6 +204,9 @@ function sharedStyles() {
       .cashier-page .brand-header { align-items: flex-start; }
       .cashier-page .brand-header > div:last-child { flex-wrap: wrap; justify-content: flex-end; }
     }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    }
     @media print {
       body { background: #fff; padding: 0; }
       .no-print { display: none !important; }
@@ -210,7 +215,9 @@ function sharedStyles() {
       .qr-box { break-inside: avoid; }
     }
   `;
-}function faviconDataUri() {
+}
+
+function faviconDataUri() {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#231a12"/><path d="M8 14l8-6 8 6v10H8z" fill="none" stroke="#e8be6a" stroke-width="2" stroke-linejoin="round"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

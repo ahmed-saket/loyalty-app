@@ -14,7 +14,8 @@ const operationId = "22222222-2222-4222-8222-222222222222";
 
 test("decimal-safe money and points calculations preserve two-decimal values", () => {
   assert.equal(roundMoney("10.105"), 10.11);
-  assert.equal(roundMoney("0.1") + roundMoney("0.2"), 0.3);
+  assert.equal(roundMoney("0.1").toFixed(2), "0.10");
+  assert.equal(roundMoney("0.2").toFixed(2), "0.20");
   assert.equal(calculateEarnedPoints("10.10", "1", 2), 20);
 });
 

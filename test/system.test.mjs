@@ -222,7 +222,7 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
   const currency = `"'><script>`;
 
   for (const renderFn of [renderCustomerPage, renderRegistrationPage, renderStaffPage]) {
-    const html = renderFn({ brandName, currency, otpRequired: false });
+    const html = renderFn({ brandName, currency });
     assert.ok(!html.includes(`<img src=x onerror="alert(1)">`));
     assert.ok(!html.includes(`"'><script>`));
 
@@ -234,7 +234,7 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
   const custHtml = renderCustomerPage({ brandName: "نفائس الدار", currency: "د.ل" });
   assert.ok(!custHtml.includes("t.note || t.tx_type) + '</span>'"));
 
-  const regHtml = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل", otpRequired: false });
+  const regHtml = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل" });
   assert.ok(!regHtml.includes(`localStorage.setItem("nafaes_phone", c.phone)`));
 
   const staffHtml = renderStaffPage({ brandName: "نفائس الدار", currency: "د.ل" });

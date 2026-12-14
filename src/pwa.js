@@ -77,7 +77,20 @@ const BODY_MARKUP = `
 
   installButton.addEventListener("click", async () => {
     if (!installPrompt) {
-      window.alert("للتثبيت على Android: افتح قائمة Chrome واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». على Windows: افتح قائمة المتصفح واختر «تثبيت التطبيق».");
+      const userAgent = navigator.userAgent || "";
+      const isAppleTablet = /iPad|iPhone|iPod/.test(userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      let instructions;
+      if (isAppleTablet) {
+        instructions = "على iPad: افتح الصفحة في Safari، اضغط زر المشاركة، ثم اختر «إضافة إلى الشاشة الرئيسية».";
+      } else if (/Android/i.test(userAgent)) {
+        instructions = "على Android: افتح قائمة Chrome واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».";
+      } else if (/Windows/i.test(userAgent)) {
+        instructions = "على Windows: افتح قائمة Chrome أو Edge واختر «تثبيت التطبيق» أو «Apps > Install this site as an app».";
+      } else {
+        instructions = "افتح قائمة المتصفح وابحث عن «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».";
+      }
+      window.alert(instructions);
       return;
     }
     const promptEvent = installPrompt;

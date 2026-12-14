@@ -357,6 +357,7 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
     pointsPerLyd: 1,
     multiplier: 1,
     note: "شراء",
+    operationId: "11111111-1111-4111-8111-111111111111",
   });
   assert.equal(earnRes.customer.points, 300);
   assert.equal(earnRes.customer.tier, "فضي");

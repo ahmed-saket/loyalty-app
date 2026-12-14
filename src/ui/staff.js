@@ -70,7 +70,7 @@ export function renderStaffPage({ brandName, currency }) {
         <div class="brand-identity">
           ${brandLogoImage()}
           <div>
-            <h1>${safeBrand} — الكاشير</h1>
+            <h1>${safeBrand}</h1>
             <div class="tagline">تفاصيل ... تصنع الفارق</div>
           </div>
         </div>

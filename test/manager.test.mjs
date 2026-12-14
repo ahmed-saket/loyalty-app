@@ -25,4 +25,5 @@ test("manager dashboard uses the shared shop logo asset", async () => {
   assert.ok(html.includes('<img src="/logo.jpg"'));
   assert.ok(html.includes('<link rel="manifest" href="/manifest.webmanifest">'));
   assert.ok(html.includes('<script data-pwa-runtime>'));
+  assert.ok(html.includes('aria-label="التنقل بين أقسام التطبيق"'));
 });

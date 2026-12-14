@@ -113,21 +113,76 @@ function page(currency) {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة المدير – نفائس الدار</title>
 <style>
-body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#f7f2e9;color:#3b2a1a}
-header{background:#3b2a1a;color:#d4af37;padding:12px;display:flex;gap:10px;align-items:center}
-header img{height:40px;border-radius:8px}header button{margin-inline-start:auto}
-main,#login{max-width:1100px;margin:auto;padding:12px}
-input,select,button{font:inherit;padding:8px;border:1px solid #c9a84c;border-radius:10px;background:#fff;color:#3b2a1a}
-button{cursor:pointer;background:#d4af37}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:12px 0}
-.kpis div,dialog{background:#fff;border:1px solid #e4d6b0;border-radius:14px;padding:12px}
-.kpis b{display:block;font-size:1.3em}
-.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#fff}
-th,td{padding:8px;border-bottom:1px solid #eee;text-align:start;white-space:nowrap}
-dialog{width:min(900px,92vw)}[hidden]{display:none!important}
-@media print{header button,.bar{display:none!important}.wrap{overflow:visible}th,td{white-space:normal;font-size:11px}
-body:has(dialog[open]) main{display:none}dialog[open]{position:static;border:0;width:100%;max-height:none}}
-</style></head><body>
+:root{color-scheme:light;--bg:#f5f1e9;--surface:#fffdf9;--ink:#29231d;--muted:#766e64;--dark:#251a12;--gold:#8b6234;--gold-soft:#d8b875;--border:#e8dfd1;--shadow:0 16px 42px rgba(54,39,22,.08)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:radial-gradient(ellipse at 8% 0%,rgba(216,184,117,.18),transparent 34rem),linear-gradient(180deg,#f8f5ef 0%,var(--bg) 100%);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
+header{position:relative;background:linear-gradient(110deg,#251a12,#49311d 70%,#63472a);color:#f0d99f;padding:13px clamp(16px,3vw,34px);display:flex;gap:13px;align-items:center;box-shadow:0 8px 24px rgba(37,26,18,.16)}
+header img{width:48px;height:48px;object-fit:cover;border-radius:15px;border:1px solid rgba(216,184,117,.55);box-shadow:0 5px 14px rgba(0,0,0,.16)}
+header b{font-size:17px;letter-spacing:.1px}
+header button{margin-inline-start:auto!important}
+main,#login{width:min(1240px,calc(100% - 32px));margin:24px auto;padding:0}
+#login{max-width:490px;margin:7vh auto 16px;padding:24px;background:var(--surface);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);display:flex;align-items:center;gap:10px}
+#login input{flex:1;min-width:0}
+#msg{min-height:24px;margin:4px auto 14px;padding:0 16px;color:#9b3028;font-size:13px}
+input,select,button{font:inherit;min-height:44px;padding:10px 13px;border:1px solid #ded5c8;border-radius:12px;background:#fff;color:var(--ink);outline:none;transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(139,98,52,.12)}
+input::placeholder{color:#aaa196}
+button{cursor:pointer;background:linear-gradient(135deg,#936b3c,#76502b);border-color:transparent;color:#fff;font-weight:750;font-size:13px;box-shadow:0 5px 12px rgba(104,71,36,.12)}
+button:hover:not(:disabled){filter:saturate(1.06);transform:translateY(-1px)}
+button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+#app{padding:clamp(16px,2.4vw,28px);background:var(--surface);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow)}
+#app h3{font-size:17px;margin:28px 0 12px;color:var(--dark)}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 14px}
+.bar input{width:auto;min-width:170px}
+.bar select{min-width:160px}
+#period{display:inline-flex;margin:3px 0 10px;padding:7px 11px;border-radius:999px;background:#f3ede2;color:#62513c;font-size:12px;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:14px 0 24px}
+.kpis div{position:relative;overflow:hidden;min-height:98px;background:linear-gradient(145deg,#fff,#fbf7ef);border:1px solid var(--border);border-radius:16px;padding:14px;color:var(--muted);font-size:12px;font-weight:650;box-shadow:0 5px 15px rgba(54,39,22,.035)}
+.kpis b{display:block;margin-top:7px;color:var(--dark);font-size:clamp(17px,2vw,22px);font-weight:850;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.wrap{width:100%;overflow:auto;border:1px solid var(--border);border-radius:15px;background:#fff}
+table{width:100%;min-width:980px;border-collapse:separate;border-spacing:0;background:#fff;font-size:12px}
+th,td{padding:12px 11px;border-bottom:1px solid #eee8de;text-align:start;white-space:nowrap;vertical-align:middle}
+th{position:sticky;top:0;background:#f5efe4;color:#5d4a33;font-size:11px;font-weight:800;z-index:1}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#fdfaf5}
+td button{min-height:32px;padding:5px 10px;border-radius:9px;box-shadow:none;background:#f1e9dc;color:#604528;border:1px solid #e5d8c4}
+td button:hover{background:#e9dcc7}
+#info{color:var(--muted);font-size:12px;font-weight:650}
+dialog{width:min(960px,calc(100% - 28px));max-height:88vh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:20px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(32,24,17,.52);backdrop-filter:blur(3px)}
+dialog h3{margin:6px 0 14px;color:var(--dark);font-size:20px}
+dialog p{line-height:2;background:#faf6ef;border:1px solid var(--border);border-radius:14px;padding:14px}
+dialog .bar{justify-content:flex-end}
+[hidden]{display:none!important}
+@media(max-width:700px){
+ header{padding:11px 14px}
+ header b{font-size:15px}
+ header img{width:42px;height:42px}
+ main,#login{width:calc(100% - 24px)}
+ #login{margin:5vh auto 14px;padding:18px;flex-direction:column;align-items:stretch}
+ #login button{width:100%}
+ #app{padding:14px;border-radius:17px}
+ .bar{align-items:stretch}
+ .bar input,.bar select,.bar button{width:100%;min-width:0}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .kpis div{min-height:84px;padding:11px}
+ .kpis b{font-size:17px}
+ dialog{padding:14px}
+}
+@media(max-width:380px){.kpis{grid-template-columns:1fr}}
+@media print{
+ body{background:#fff}
+ header button,.bar button,#login,#msg{display:none!important}
+ main,#app{width:100%;margin:0;padding:0;border:0;box-shadow:none}
+ #app{display:block!important}
+ .wrap{overflow:visible;border:0}
+ table{min-width:0;font-size:10px}
+ th,td{white-space:normal;padding:6px 4px;font-size:9px}
+ dialog{position:static;border:0;width:100%;max-height:none;box-shadow:none;display:block}
+ body:has(dialog[open]) main{display:none}
+ body:has(dialog[open]) dialog[open]{display:block}
+}
+</style></head><body class="manager-page">
 <header><img src="/logo.jpg" alt=""><b>نفائس الدار – لوحة المدير</b><button id="out" hidden>خروج</button></header>
 <form id="login"><input id="pw" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password" required> <button>دخول</button></form>
 <p id="msg" role="alert" style="text-align:center"></p>

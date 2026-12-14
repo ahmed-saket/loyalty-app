@@ -1,5 +1,6 @@
 import { neon, Pool } from "@neondatabase/serverless";
 import { renderCustomerPage, renderRegistrationPage, renderStaffPage } from "./ui.js";
+import { withPwaShell } from "./pwa.js";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
@@ -72,7 +73,7 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
 }
 
 function htmlResponse(html, status = 200) {
-  return new Response(html, {
+  return new Response(withPwaShell(html), {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",

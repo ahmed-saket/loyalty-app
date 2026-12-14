@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import {
   applyEarnTransaction,
+  applyRedeemTransaction,
   applyRefundReversal,
   calculateEarnedPoints,
   roundMoney,
@@ -200,4 +201,68 @@ test("QR generation refuses non-transactional callers", async () => {
     () => ensureCustomerQr(null, 4, "TEST"),
     /transaction runner is required/i
   );
+});
+
+
+test("REDEEM is idempotent and rejects an operation ID reused with changed points", async () => {
+  const state = {
+    customer: { id: 5, points: 500, total_spent_lyd: "0.00", tier: "فضي" },
+    transactions: [],
+    nextId: 1,
+  };
+  const txRunner = async (fn) => {
+    const working = structuredClone(state);
+    const query = async (sql, params) => {
+      if (sql.includes("FROM customers") && sql.includes("FOR UPDATE")) {
+        return { rows: [{ ...working.customer }] };
+      }
+      if (sql.includes("FROM transactions WHERE operation_id")) {
+        return { rows: working.transactions.filter((tx) => tx.operation_id === params[0]) };
+      }
+      if (sql.includes("UPDATE customers")) {
+        working.customer = { ...working.customer, points: params[0], tier: params[1] };
+        return { rows: [{ ...working.customer }] };
+      }
+      if (sql.includes("INSERT INTO transactions")) {
+        const tx = {
+          id: working.nextId++,
+          customer_id: params[0],
+          tx_type: "REDEEM",
+          amount_lyd: params[1],
+          points_delta: params[2],
+          note: params[3],
+          operation_id: params[4],
+        };
+        working.transactions.push(tx);
+        return { rows: [tx] };
+      }
+      throw new Error("Unexpected SQL in REDEEM idempotency test: " + sql);
+    };
+    const result = await fn(query);
+    Object.assign(state, working);
+    return result;
+  };
+
+  const payload = {
+    customerId: 5,
+    pointsToRedeem: 50,
+    lydPerPoint: "0.10",
+    note: "استبدال نقاط",
+    operationId: "33333333-3333-4333-8333-333333333333",
+  };
+  const first = await applyRedeemTransaction(txRunner, payload);
+  const duplicate = await applyRedeemTransaction(txRunner, payload);
+  assert.equal(first.duplicate, false);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(first.transaction.id, duplicate.transaction.id);
+  assert.equal(first.discountLyd, 5);
+  assert.equal(state.customer.points, 450);
+  assert.equal(state.transactions.length, 1);
+
+  await assert.rejects(
+    () => applyRedeemTransaction(txRunner, { ...payload, pointsToRedeem: 75 }),
+    (err) => err.status === 409
+  );
+  assert.equal(state.customer.points, 450);
+  assert.equal(state.transactions.length, 1);
 });

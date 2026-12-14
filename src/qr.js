@@ -104,7 +104,7 @@ export function serializeCustomer(row, { scope = "staff" } = {}) {
   return base;
 }
 
-export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM", txRunner) {
+export async function ensureCustomerQr(txRunner, customerId, actorRole = "SYSTEM") {
   if (typeof txRunner !== "function") {
     throw new Error("A transaction runner is required for QR state and history updates.");
   }

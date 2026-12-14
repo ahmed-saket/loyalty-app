@@ -37,8 +37,9 @@ test("PWA manifest defines one Arabic standalone application with the shop app i
   assert.equal(manifest.lang, "ar");
   assert.equal(manifest.dir, "rtl");
   assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon.svg" && icon.sizes === "any"));
-  assert.ok(manifest.icons.some((icon) => icon.src === "/logo.jpg" && icon.sizes === "192x192"));
-  assert.ok(manifest.icons.some((icon) => icon.src === "/logo.jpg" && icon.sizes === "512x512"));
+  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon-192.svg" && icon.sizes === "192x192"));
+  assert.ok(manifest.icons.some((icon) => icon.src === "/pwa-icon.svg" && icon.sizes === "512x512"));
+  assert.deepEqual(manifest.shortcuts.map((shortcut) => shortcut.url), ["/register", "/staff", "/manager"]);
 
   const icon = readFileSync(new URL("../static/pwa-icon.svg", import.meta.url), "utf8");
   assert.match(icon, /<svg[^>]+width="512"[^>]+height="512"/);

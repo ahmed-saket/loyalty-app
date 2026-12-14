@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "نفائس الدار – برنامج الولاء",
+  "short_name": "نفائس الدار",
+  "description": "تطبيق نفائس الدار لإدارة بطاقات الولاء والعملاء والمبيعات.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f1e9",
+  "theme_color": "#251a12",
+  "categories": ["shopping", "business"],
+  "icons": [
+    { "src": "/logo.jpg", "sizes": "192x192", "type": "image/jpeg", "purpose": "any" },
+    { "src": "/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any" }
+  ]
+}

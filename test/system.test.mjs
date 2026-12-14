@@ -223,6 +223,8 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
 
   for (const renderFn of [renderCustomerPage, renderRegistrationPage, renderStaffPage]) {
     const html = renderFn({ brandName, currency });
+    assert.ok(html.includes('<img class="brand-logo-image" src="/logo.jpg" alt="" width="54" height="54" decoding="async" />'));
+    assert.ok(html.includes('<link rel="icon" type="image/jpeg" href="/logo.jpg" />'));
     assert.ok(!html.includes(`<img src=x onerror="alert(1)">`));
     assert.ok(!html.includes(`"'><script>`));
 

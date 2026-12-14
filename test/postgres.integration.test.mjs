@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
+import { readFile } from "node:fs/promises";
 
 import {
   applyEarnTransaction,
@@ -144,5 +145,192 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
       cleanup.release();
       await pool.end();
     }
+  }
+});
+
+
+test("Migration 003 converts money, removes OTP, protects history and validates refunds", {
+  skip: !databaseUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const schema = "loyalty_migration_" + randomUUID().replace(/-/g, "");
+  const client = await pool.connect();
+
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+
+    const legacySchema = [
+      "CREATE TABLE customers (",
+      "  id SERIAL PRIMARY KEY,",
+      "  full_name TEXT NOT NULL,",
+      "  phone TEXT UNIQUE NOT NULL,",
+      "  email TEXT,",
+      "  date_of_birth TEXT,",
+      "  terms_accepted_at TIMESTAMPTZ,",
+      "  points INTEGER NOT NULL DEFAULT 0,",
+      "  total_spent_lyd DOUBLE PRECISION NOT NULL DEFAULT 0,",
+      "  tier TEXT NOT NULL DEFAULT 'برونزي',",
+      "  qr_token TEXT UNIQUE,",
+      "  qr_status TEXT NOT NULL DEFAULT 'ACTIVE',",
+      "  qr_created_at TIMESTAMPTZ,",
+      "  qr_revoked_at TIMESTAMPTZ,",
+      "  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      ");",
+      "CREATE TABLE transactions (",
+      "  id SERIAL PRIMARY KEY,",
+      "  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,",
+      "  tx_type TEXT NOT NULL CONSTRAINT transactions_tx_type_check CHECK (tx_type IN ('EARN','REDEEM','REFUND')),",
+      "  amount_lyd DOUBLE PRECISION NOT NULL DEFAULT 0,",
+      "  points_delta INTEGER NOT NULL,",
+      "  note TEXT,",
+      "  reference_tx_id INTEGER REFERENCES transactions(id),",
+      "  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      ");",
+      "CREATE UNIQUE INDEX idx_transactions_unique_reversal ON transactions(reference_tx_id) WHERE reference_tx_id IS NOT NULL;",
+      "CREATE TABLE customer_qr_history (",
+      "  id SERIAL PRIMARY KEY,",
+      "  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,",
+      "  qr_token TEXT NOT NULL,",
+      "  action TEXT NOT NULL,",
+      "  actor_role TEXT NOT NULL,",
+      "  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+      ");",
+      "CREATE TABLE phone_otp_challenges (",
+      "  phone TEXT PRIMARY KEY,",
+      "  otp_code TEXT NOT NULL,",
+      "  expires_at TIMESTAMPTZ NOT NULL,",
+      "  verified BOOLEAN NOT NULL DEFAULT FALSE,",
+      "  attempts INTEGER NOT NULL DEFAULT 0",
+      ");"
+    ].join("\n");
+
+    await client.query(legacySchema);
+    const customer1 = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier) " +
+      "VALUES ('Legacy One','0911111111',100,100.125,'برونزي') RETURNING id"
+    );
+    const customer2 = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier) " +
+      "VALUES ('Legacy Two','0922222222',0,0,'برونزي') RETURNING id"
+    );
+    const customerId = Number(customer1.rows[0].id);
+    const otherCustomerId = Number(customer2.rows[0].id);
+
+    const earn = await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note) " +
+      "VALUES ($1,'EARN',100.125,100,'legacy earn') RETURNING id",
+      [customerId]
+    );
+    const earnId = Number(earn.rows[0].id);
+    const redeem = await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note) " +
+      "VALUES ($1,'REDEEM',10.125,-10,'legacy redeem') RETURNING id",
+      [customerId]
+    );
+    await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id) " +
+      "VALUES ($1,'REFUND',10.125,10,'legacy refund',$2)",
+      [customerId, Number(redeem.rows[0].id)]
+    );
+    await client.query(
+      "INSERT INTO customer_qr_history(customer_id,qr_token,action,actor_role) " +
+      "VALUES ($1,'legacy_qr_token','CREATED','SYSTEM')",
+      [customerId]
+    );
+    await client.query(
+      "INSERT INTO phone_otp_challenges(phone,otp_code,expires_at) VALUES ('0911111111','123456',NOW()+INTERVAL '5 minutes')"
+    );
+
+    const before = await client.query(
+      "SELECT (SELECT COUNT(*) FROM customers)::int AS customers, " +
+      "(SELECT COUNT(*) FROM transactions)::int AS transactions, " +
+      "(SELECT COUNT(*) FROM customer_qr_history)::int AS qr_history"
+    );
+
+    const migrationSql = await readFile(
+      new URL("../migrations/003_integrity_otp_removal.sql", import.meta.url),
+      "utf8"
+    );
+    await client.query(migrationSql);
+
+    const moneyTypes = await client.query(
+      "SELECT table_name,data_type,numeric_precision,numeric_scale " +
+      "FROM information_schema.columns " +
+      "WHERE table_schema=$1 AND " +
+      "((table_name='customers' AND column_name='total_spent_lyd') OR " +
+      "(table_name='transactions' AND column_name='amount_lyd'))",
+      [schema]
+    );
+    assert.equal(moneyTypes.rows.length, 2);
+    for (const column of moneyTypes.rows) {
+      assert.equal(column.data_type, "numeric");
+      assert.equal(Number(column.numeric_precision), 14);
+      assert.equal(Number(column.numeric_scale), 2);
+    }
+
+    const otp = await client.query(
+      "SELECT to_regclass($1) AS otp_table",
+      [schema + ".phone_otp_challenges"]
+    );
+    assert.equal(otp.rows[0].otp_table, null);
+
+    const after = await client.query(
+      "SELECT (SELECT COUNT(*) FROM customers)::int AS customers, " +
+      "(SELECT COUNT(*) FROM transactions)::int AS transactions, " +
+      "(SELECT COUNT(*) FROM customer_qr_history)::int AS qr_history"
+    );
+    assert.deepEqual(after.rows[0], before.rows[0]);
+
+    const rounded = await client.query(
+      "SELECT total_spent_lyd FROM customers WHERE id=$1",
+      [customerId]
+    );
+    assert.equal(Number(rounded.rows[0].total_spent_lyd), 100.13);
+
+    const fkRules = await client.query(
+      "SELECT conname,confdeltype FROM pg_constraint " +
+      "WHERE contype='f' AND conrelid IN ('" + schema + ".transactions'::regclass," +
+      "'" + schema + ".customer_qr_history'::regclass)"
+    );
+    const customerForeignKeys = fkRules.rows.filter((row) =>
+      row.conname === "transactions_customer_id_fkey" ||
+      row.conname === "customer_qr_history_customer_id_fkey"
+    );
+    assert.equal(customerForeignKeys.length, 2);
+    assert.ok(customerForeignKeys.every((row) => row.confdeltype === "r"));
+
+    await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id) " +
+      "VALUES ($1,'REFUND',100.13,-100,'valid post-migration refund',$2)",
+      [customerId, earnId]
+    );
+
+    await assert.rejects(
+      () => client.query(
+        "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id) " +
+        "VALUES ($1,'REFUND',100.13,-100,'duplicate refund',$2)",
+        [customerId, earnId]
+      ),
+      (err) => err.code === "23505"
+    );
+
+    await assert.rejects(
+      () => client.query(
+        "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id) " +
+        "VALUES ($1,'REFUND',100.13,-100,'wrong customer refund',$2)",
+        [otherCustomerId, earnId]
+      ),
+      (err) => err.code === "23514"
+    );
+
+    await assert.rejects(
+      () => client.query("DELETE FROM customers WHERE id=$1", [customerId]),
+      (err) => err.code === "23503"
+    );
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    client.release();
+    await pool.end();
   }
 });

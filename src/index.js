@@ -34,6 +34,7 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
 } from "./loyalty.js";
+import { handleManager } from "./manager.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -179,6 +180,12 @@ export default {
     const otpRequired = String(env.SMS_OTP_REQUIRED || "").toLowerCase() === "true";
 
     try {
+
+    if (pathname === "/manager" || pathname.startsWith("/api/manager/")) {
+      return await handleManager(request, {
+        sql, env, isHttps, requireAdminAuth, json: jsonResponse, html: htmlResponse,
+      });
+    }
 
     // HTML Pages
     if (request.method === "GET" && pathname === "/") {

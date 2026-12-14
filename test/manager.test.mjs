@@ -89,7 +89,7 @@ test("manager customer history is paginated and ordered by timestamp", async () 
   assert.equal(data.transactionSize, 25);
   assert.equal(data.transactions.length, 1);
   const transactionQuery = calls.find((call) => call.query.includes("FROM transactions WHERE customer_id=$1 ORDER BY"));
-  assert.match(transactionQuery.query, /ORDER BY created_at DESC, id DESC LIMIT \\$2 OFFSET \\$3/);
+  assert.ok(transactionQuery.query.includes("ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3"));
   assert.deepEqual(transactionQuery.params, [7, 25, 25]);
 });
 

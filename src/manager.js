@@ -41,7 +41,7 @@ SELECT s.*, purchases - refunds AS net,
   (SELECT COUNT(*) FROM customers WHERE tier='ذهبي') AS gold
 FROM s`;
 
-const FIELDS = `id, full_name, phone, email, date_of_birth, created_at, tier, points, total_spent_lyd, qr_status`;
+const FIELDS = `c.id, c.full_name, c.phone, c.email, c.date_of_birth, c.created_at, c.tier, c.points, c.total_spent_lyd, c.qr_status`;
 const SORTS = { created: "c.created_at", spent: "c.total_spent_lyd", points: "c.points", activity: "last_activity" };
 
 export async function handleManager(request, { sql, env, isHttps, requireAdminAuth, json, html }) {
@@ -50,7 +50,9 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
   const q = url.searchParams;
   const get = request.method === "GET";
 
-  if (get && path === "/manager") return html(page(env.CURRENCY || "د.ل"));
+  const businessTimeZone = getBusinessTimeZone(env.BUSINESS_TZ);
+
+  if (get && path === "/manager") return html(page(env.CURRENCY || "د.ل", businessTimeZone));
 
   if (request.method === "POST" && path === "/api/manager/login") {
     const body = await request.json().catch(() => ({}));
@@ -109,7 +111,17 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
   return json({ error: "Not found" }, 404);
 }
 
-function page(currency) {
+function getBusinessTimeZone(value) {
+  const candidate = String(value || "Africa/Tripoli").trim();
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: candidate }).format(0);
+    return candidate;
+  } catch {
+    return "Africa/Tripoli";
+  }
+}
+
+function page(currency, timeZone) {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة المدير – نفائس الدار</title>
 <style>
@@ -198,11 +210,12 @@ dialog .bar{justify-content:flex-end}
 </main>
 <dialog id="profile"><div class="bar"><button id="close">إغلاق</button> <button id="print2">طباعة / PDF</button></div><div id="detail"></div></dialog>
 <script>
-const $=(i)=>document.getElementById(i),CUR=${JSON.stringify(currency).replace(/</g, "\\u003c")};
+const $=(i)=>document.getElementById(i),CUR=${JSON.stringify(currency).replace(/</g, "\\u003c")},TZ=${JSON.stringify(timeZone).replace(/</g, "\\u003c")};
 const esc=(v)=>String(v??"—").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const num=(v)=>Number(v).toLocaleString("en",{maximumFractionDigits:2});
 const money=(v)=>num(v)+" "+CUR;
-const day=(v)=>v?new Date(v).toLocaleString("en-GB",{timeZone:"Africa/Tripoli"}):"—";
+const day=(v)=>{if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?"—":d.toLocaleString("en-GB",{timeZone:TZ})};
+const dateOnly=(v)=>{const s=String(v??"");return /^\\d{4}-\\d{2}-\\d{2}$/.test(s)?s.split("-").reverse().join("/"):day(v)};
 let pageNo=1,seq=0;
 function show(on){$("app").hidden=$("out").hidden=!on;$("login").hidden=on;if(!on){$("profile").close();$("kpis").innerHTML=$("list").innerHTML=$("detail").innerHTML=""}}
 async function api(path, options = {}) {
@@ -274,7 +287,7 @@ let timer;$("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{pag
 $("tier").onchange=$("sort").onchange=()=>{pageNo=1;list()};
 $("prev").onclick=()=>{pageNo--;list()};$("next").onclick=()=>{pageNo++;list()};
 $("print").onclick=$("print2").onclick=()=>print();$("close").onclick=()=>$("profile").close();
-const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Tripoli"}).format(new Date());$("to").value=today;$("from").value=today.slice(0,8)+"01";
+const today=new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());$("to").value=today;$("from").value=today.slice(0,8)+"01";
 api("session").then(start,()=>{$("msg").textContent=""});
 </script></body></html>`;
 }

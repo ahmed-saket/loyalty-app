@@ -301,7 +301,9 @@ async function api(path, options = {}) {
         ? "يرجى تسجيل دخول المدير مجدداً."
         : "تعذر تنفيذ الطلب. يرجى المحاولة مجدداً.";
     $("msg").textContent = message;
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
 
   $("msg").textContent = "";
@@ -309,23 +311,30 @@ async function api(path, options = {}) {
 }
 const table=(h,rows)=>"<thead><tr>"+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(rows.join("")||"<tr><td colspan="+h.length+">لا توجد بيانات</td></tr>")+"</tbody>";
 async function overview(){const f=$("from").value,t=$("to").value;$("kpis").textContent="جارٍ التحميل…";$("period").textContent="الفترة: "+f+" — "+t;
-const d=await api("overview?from="+f+"&to="+t).catch(e=>{$("kpis").textContent="";throw e});
+const d=await api("overview?"+new URLSearchParams({from:f,to:t})).catch(e=>{$("kpis").textContent="";throw e});
 const k=[["قيمة المشتريات","purchases",money],["مرتجعات المشتريات","refunds",money],["صافي المشتريات","net",money],["عمليات الشراء","purchase_count"],["متوسط الشراء","average",money],["قيمة الخصم المستبدل","redeemed_value",money],["خصومات معكوسة","redeem_reversed",money],["إجمالي العملاء","customers"],["عملاء جدد","new_customers"],["عملاء اشتروا","buyers"],["عملاء متكررون","repeat_buyers"],["متوسط إنفاق العميل (كلي)","avg_lifetime",money],["النقاط الحالية","points_held"],["نقاط مكتسبة","points_earned"],["نقاط مستبدلة","points_redeemed"],["عمليات الاستبدال","redemptions"],["برونزي","bronze"],["فضي","silver"],["ذهبي","gold"]];
 $("kpis").innerHTML=k.map(([l,key,fm=num])=>"<div>"+l+"<b>"+esc(fm(d[key]))+"</b></div>").join("")}
 async function list(){const n=++seq,d=await api("customers?"+new URLSearchParams({search:$("search").value,tier:$("tier").value,sort:$("sort").value,page:pageNo}));if(n!==seq)return;
 $("list").innerHTML=table(["#","الاسم","الهاتف","البريد","التسجيل","المستوى","النقاط","الإنفاق","آخر نشاط","QR"],d.rows.map(c=>"<tr><td><button data-id="+c.id+">"+c.id+"</button></td>"+[c.full_name,c.phone,c.email,day(c.created_at),c.tier,c.points,money(c.total_spent_lyd),day(c.last_activity),c.qr_status].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>"));
 $("info").textContent="صفحة "+pageNo+" — "+d.total+" عميل";$("prev").disabled=pageNo<2;$("next").disabled=pageNo*d.size>=d.total}
-$("list").onclick=async(e)=>{const id=e.target.dataset.id;if(!id)return;const {customer:c,transactions:t}=await api("customers/"+id);
-$("detail").innerHTML="<h3>"+esc(c.full_name)+" (#"+c.id+")</h3><p>"+[["الهاتف",c.phone],["البريد",c.email],["الميلاد",c.date_of_birth],["التسجيل",day(c.created_at)],["المستوى",c.tier],["النقاط",c.points],["الإنفاق",money(c.total_spent_lyd)],["QR",c.qr_status],["آخر نشاط",day(t[0]?.created_at)]].map(([l,v])=>l+": <b>"+esc(v)+"</b>").join("<br>")+"</p><div class=wrap><table>"+table(["#","التاريخ","النوع","المبلغ","النقاط","ملاحظة","العملية الأصلية"],t.map(x=>"<tr>"+[x.id,day(x.created_at),{EARN:"🟢 شراء",REDEEM:"🟠 استبدال",REFUND:"🔴 مرتجع"}[x.tx_type],money(x.amount_lyd),x.points_delta,x.note,x.reference_tx_id].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>"))+"</table></div>";$("profile").showModal()};
+let activeCustomerId=null,transactionPage=1;
+const transactionHeaders=["#","التاريخ","النوع","المبلغ","النقاط","ملاحظة","العملية الأصلية"];
+const transactionRows=(items)=>items.map(x=>"<tr>"+[x.id,day(x.created_at),{EARN:"🟢 شراء",REDEEM:"🟠 استبدال",REFUND:"🔴 مرتجع"}[x.tx_type],money(x.amount_lyd),x.points_delta,x.note,x.reference_tx_id].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("");
+function updateTransactionPager(total,size){const shown=Math.min(transactionPage*size,total);$("transaction-count").textContent="عرض "+shown+" من "+total+" عملية";$("load-more-transactions").hidden=shown>=total;}
+$("list").onclick=async(e)=>{const button=e.target.closest("button[data-id]");const id=button?.dataset.id;if(!id)return;try{const params=new URLSearchParams({page:"1",size:"50"});const d=await api("customers/"+id+"?"+params);const c=d.customer;activeCustomerId=id;transactionPage=d.transactionPage;
+$("detail").innerHTML="<h3>"+esc(c.full_name)+" (#"+c.id+")</h3><p>"+[["الهاتف",c.phone],["البريد",c.email],["الميلاد",dateOnly(c.date_of_birth)],["التسجيل",day(c.created_at)],["المستوى",c.tier],["النقاط",c.points],["الإنفاق",money(c.total_spent_lyd)],["QR",c.qr_status],["آخر نشاط",day(d.transactions[0]?.created_at)]].map(([l,v])=>l+": <b>"+esc(v)+"</b>").join("<br>")+"</p><h3>سجل العمليات</h3><div class=wrap><table><thead><tr>"+transactionHeaders.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody id=transactions-body>"+transactionRows(d.transactions)+"</tbody></table></div><div class=bar><button id=load-more-transactions type=button>عرض عمليات أقدم</button><span id=transaction-count></span></div>";updateTransactionPager(d.transactionTotal,d.transactionSize);$("profile").showModal();}catch(_){}};
+$("detail").onclick=async(e)=>{const button=e.target.closest("#load-more-transactions");if(!button||!activeCustomerId)return;const nextPage=transactionPage+1;button.disabled=true;try{const params=new URLSearchParams({page:String(nextPage),size:"50"});const d=await api("customers/"+activeCustomerId+"?"+params);$("transactions-body").insertAdjacentHTML("beforeend",transactionRows(d.transactions));transactionPage=d.transactionPage;updateTransactionPager(d.transactionTotal,d.transactionSize);}catch(_){}finally{if(button.isConnected)button.disabled=false;}};
 function start(){show(true);return Promise.all([overview(),list()])}
-$("login").onsubmit=async(e)=>{e.preventDefault();const admin_secret=$("pw").value;$("pw").value="";await api("login",{method:"POST",body:JSON.stringify({admin_secret})});start()};
-$("out").onclick=async()=>{await api("logout",{method:"POST"});show(false)};
-$("from").onchange=$("to").onchange=overview;
-let timer;$("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{pageNo=1;list()},300)};
-$("tier").onchange=$("sort").onchange=()=>{pageNo=1;list()};
-$("prev").onclick=()=>{pageNo--;list()};$("next").onclick=()=>{pageNo++;list()};
+$("login").onsubmit=async(e)=>{e.preventDefault();const admin_secret=$("pw").value;$("pw").value="";try{await api("login",{method:"POST",body:JSON.stringify({admin_secret})});await start();}catch(_){}};
+$("out").onclick=async()=>{try{await api("logout",{method:"POST"});show(false);}catch(_){}};
+const refreshOverview=()=>{overview().catch(()=>{});};
+const refreshList=()=>{list().catch(()=>{});};
+$("from").onchange=$("to").onchange=refreshOverview;
+let timer;$("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{pageNo=1;refreshList();},300)};
+$("tier").onchange=$("sort").onchange=()=>{pageNo=1;refreshList()};
+$("prev").onclick=()=>{if(pageNo>1){pageNo--;refreshList()}};$("next").onclick=()=>{pageNo++;refreshList()};
 $("print").onclick=$("print2").onclick=()=>print();$("close").onclick=()=>$("profile").close();
 const today=new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());$("to").value=today;$("from").value=today.slice(0,8)+"01";
-api("session").then(start,()=>{$("msg").textContent=""});
+api("session").then(start).catch((error)=>{if(error.status===401)$("msg").textContent="";});
 </script></body></html>`;
 }

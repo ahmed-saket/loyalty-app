@@ -36,4 +36,82 @@ test("manager dashboard uses the shared shop logo asset", async () => {
   assert.ok(managerScript.includes('credentials: "same-origin"'));
   assert.ok(managerScript.includes('headers.set("Accept", "application/json")'));
   assert.ok(managerScript.includes("responseText = await response.text()"));
+  assert.ok(managerScript.includes("error.status = response.status"));
+  assert.ok(managerScript.includes("transactionPage"));
+  assert.ok(managerScript.includes("load-more-transactions"));
+  assert.ok(managerScript.includes("timeZone:TZ"));
+  assert.ok(managerScript.includes("api(\"session\").then(start).catch"));
+});
+
+test("manager customer pagination returns the true total even when the requested page is empty", async () => {
+  const calls = [];
+  const sql = async (query, params = []) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.includes("COUNT(*)::int AS total FROM customers c")) return [{ total: 31 }];
+    if (query.startsWith("SELECT c.id")) return [];
+    throw new Error("Unexpected SQL: " + query);
+  };
+  const res = await handleManager(
+    new Request("https://x/api/manager/customers?page=2&size=25", {
+      headers: { Cookie: "nafaes_mgr_sid=" + "a".repeat(64) },
+    }),
+    { ...deps, sql }
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { rows: [], total: 31, page: 2, size: 25 });
+  const pageQuery = calls.find((call) => call.query.startsWith("SELECT c.id"));
+  assert.deepEqual(pageQuery.params, [null, null, 25, 25]);
+});
+
+test("manager customer history is paginated and ordered by timestamp", async () => {
+  const calls = [];
+  const customer = { id: 7, full_name: "Test", points: 10 };
+  const sql = async (query, params = []) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.startsWith("SELECT c.id")) return [customer];
+    if (query.includes("COUNT(*)::int AS total FROM transactions")) return [{ total: 75 }];
+    if (query.includes("FROM transactions WHERE customer_id=$1 ORDER BY")) return [{ id: 51, tx_type: "EARN" }];
+    throw new Error("Unexpected SQL: " + query);
+  };
+  const res = await handleManager(
+    new Request("https://x/api/manager/customers/7?page=2&size=25", {
+      headers: { Cookie: "nafaes_mgr_sid=" + "b".repeat(64) },
+    }),
+    { ...deps, sql }
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.customer.id, 7);
+  assert.equal(data.transactionTotal, 75);
+  assert.equal(data.transactionPage, 2);
+  assert.equal(data.transactionSize, 25);
+  assert.equal(data.transactions.length, 1);
+  const transactionQuery = calls.find((call) => call.query.includes("FROM transactions WHERE customer_id=$1 ORDER BY"));
+  assert.match(transactionQuery.query, /ORDER BY created_at DESC, id DESC LIMIT \\$2 OFFSET \\$3/);
+  assert.deepEqual(transactionQuery.params, [7, 25, 25]);
+});
+
+test("manager overview rejects impossible calendar dates before querying report data", async () => {
+  const sql = async (query) => query.includes("FROM manager_sessions") ? [{ valid: 1 }] : [];
+  const res = await handleManager(
+    new Request("https://x/api/manager/overview?from=2026-02-30&to=2026-03-02", {
+      headers: { Cookie: "nafaes_mgr_sid=" + "c".repeat(64) },
+    }),
+    { ...deps, sql }
+  );
+  assert.equal(res.status, 400);
+});
+
+test("manager page renders the configured business timezone", async () => {
+  const res = await handleManager(
+    new Request("https://x/manager"),
+    {
+      ...deps,
+      env: { BUSINESS_TZ: "Asia/Tokyo" },
+      html: (value) => new Response(value, { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+    }
+  );
+  assert.match(await res.text(), /TZ="Asia\/Tokyo"/);
 });

@@ -5,6 +5,7 @@ const HEAD_MARKUP = `
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="نفائس الدار">
+<link rel="icon" type="image/svg+xml" href="/pwa-icon.svg">
 <link rel="apple-touch-icon" href="/logo.jpg">
 `;
 

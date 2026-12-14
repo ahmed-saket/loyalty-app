@@ -241,3 +241,20 @@ export function lucideIcon(name) {
   return icons[name] || "";
 }
 
+
+export function pwaHeadMarkup() {
+  return `
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/pwa.css" />
+    <meta name="theme-color" content="#251a12" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="نفائس الدار" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" href="/pwa-icon.svg" />
+  `;
+}
+
+export function pwaRuntimeScript() {
+  return '<script src="/pwa.js" defer></script>';
+}

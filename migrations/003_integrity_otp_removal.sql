@@ -37,7 +37,7 @@ ALTER TABLE customer_qr_history
 ALTER TABLE customer_qr_history
   VALIDATE CONSTRAINT customer_qr_history_customer_id_fkey;
 
-DO $do$$
+DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'customers_points_nonnegative_check') THEN
     ALTER TABLE customers ADD CONSTRAINT customers_points_nonnegative_check

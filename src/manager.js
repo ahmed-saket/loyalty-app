@@ -111,15 +111,7 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
 
 function page(currency) {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/pwa.css">
-<meta name="theme-color" content="#251a12">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="application-name" content="نفائس الدار">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="/pwa-icon.svg"><title>لوحة المدير – نفائس الدار</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة المدير – نفائس الدار</title>
 <style>
 :root{color-scheme:light;--bg:#f5f1e9;--surface:#fffdf9;--ink:#29231d;--muted:#766e64;--dark:#251a12;--gold:#8b6234;--gold-soft:#d8b875;--border:#e8dfd1;--shadow:0 16px 42px rgba(54,39,22,.08)}
 *{box-sizing:border-box}
@@ -235,5 +227,5 @@ $("prev").onclick=()=>{pageNo--;list()};$("next").onclick=()=>{pageNo++;list()};
 $("print").onclick=$("print2").onclick=()=>print();$("close").onclick=()=>$("profile").close();
 const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Tripoli"}).format(new Date());$("to").value=today;$("from").value=today.slice(0,8)+"01";
 api("session").then(start,()=>{$("msg").textContent=""});
-</script><script src="/pwa.js" defer></script></body></html>`;
+</script></body></html>`;
 }

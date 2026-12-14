@@ -12,6 +12,14 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
     '<!doctype html><html><head><title>Manager</title></head><body><main>Manager</main></body></html>'
   ];
 
+  const customerPage = withPwaShell(pages[0]);
+  assert.equal(customerPage.split('href="/register"').length - 1, 1,
+    "registration navigation should appear only once in the shared dock");
+  assert.equal(customerPage.split('href="/staff"').length - 1, 1,
+    "cashier navigation should appear only once in the shared dock");
+  assert.equal(pages[0].split('class="nav-row no-print"').length - 1, 0,
+    "customer page must not duplicate the shared bottom navigation");
+
   for (const page of pages) {
     const enhanced = withPwaShell(page);
     assert.ok(enhanced.includes('<link rel="manifest" href="/manifest.webmanifest">'));

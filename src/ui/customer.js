@@ -31,10 +31,6 @@ export function renderCustomerPage({ brandName, currency }) {
         <input id="phone-input" type="tel" placeholder="091xxxxxxx" />
         <button id="login-btn" class="full">${lucideIcon("qr")} عرض بطاقتي ورمز QR</button>
         <div id="auth-msg" class="msg"></div>
-        <div class="nav-row no-print">
-          <a class="nav-link" href="/register">${lucideIcon("userPlus")} تسجيل عميل جديد</a>
-          <a class="nav-link" href="/staff">${lucideIcon("cart")} واجهة الكاشير</a>
-        </div>
       </div>
 
       <div id="card-section" class="hidden">
@@ -66,10 +62,6 @@ export function renderCustomerPage({ brandName, currency }) {
         <h3 style="margin:18px 0 8px;font-size:15px">سجل العمليات الأخيرة</h3>
         <div id="tx-list"></div>
 
-        <div class="nav-row no-print">
-          <a class="nav-link" href="/register">${lucideIcon("userPlus")} تسجيل عميل جديد</a>
-          <a class="nav-link" href="/staff">${lucideIcon("cart")} واجهة الكاشير</a>
-        </div>
       </div>
     </div>
   </div>

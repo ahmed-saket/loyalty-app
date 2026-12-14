@@ -205,8 +205,55 @@ const money=(v)=>num(v)+" "+CUR;
 const day=(v)=>v?new Date(v).toLocaleString("en-GB",{timeZone:"Africa/Tripoli"}):"—";
 let pageNo=1,seq=0;
 function show(on){$("app").hidden=$("out").hidden=!on;$("login").hidden=on;if(!on){$("profile").close();$("kpis").innerHTML=$("list").innerHTML=$("detail").innerHTML=""}}
-async function api(p,o){const r=await fetch("/api/manager/"+p,o),d=await r.json().catch(()=>({}));
-if(!r.ok){if(r.status===401)show(false);$("msg").textContent=d.error||"حدث خطأ";throw new Error(d.error)}$("msg").textContent="";return d}
+async function api(path, options = {}) {
+  const requestOptions = {
+    ...options,
+    credentials: "same-origin"
+  };
+  const headers = new Headers(options.headers || {});
+  headers.set("Accept", "application/json");
+  if (typeof requestOptions.body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  requestOptions.headers = headers;
+
+  let response;
+  try {
+    response = await fetch("/api/manager/" + path, requestOptions);
+  } catch (_) {
+    const message = "تعذر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم حاول مجدداً.";
+    $("msg").textContent = message;
+    throw new Error(message);
+  }
+
+  const responseText = await response.text().catch(() => "");
+  let data = {};
+  if (responseText.trim()) {
+    try {
+      data = JSON.parse(responseText);
+    } catch (_) {
+      if (response.ok) {
+        const message = "استجابة غير صالحة من الخادم. يرجى المحاولة مجدداً.";
+        $("msg").textContent = message;
+        throw new Error(message);
+      }
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) show(false);
+    const message = typeof data.error === "string" && data.error.trim()
+      ? data.error
+      : response.status === 401
+        ? "يرجى تسجيل دخول المدير مجدداً."
+        : "تعذر تنفيذ الطلب. يرجى المحاولة مجدداً.";
+    $("msg").textContent = message;
+    throw new Error(message);
+  }
+
+  $("msg").textContent = "";
+  return data;
+}
 const table=(h,rows)=>"<thead><tr>"+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(rows.join("")||"<tr><td colspan="+h.length+">لا توجد بيانات</td></tr>")+"</tbody>";
 async function overview(){const f=$("from").value,t=$("to").value;$("kpis").textContent="جارٍ التحميل…";$("period").textContent="الفترة: "+f+" — "+t;
 const d=await api("overview?from="+f+"&to="+t).catch(e=>{$("kpis").textContent="";throw e});

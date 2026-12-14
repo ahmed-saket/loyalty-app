@@ -104,35 +104,65 @@ export function serializeCustomer(row, { scope = "staff" } = {}) {
   return base;
 }
 
-export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM") {
+export async function ensureCustomerQr(sql, customerId, actorRole = "SYSTEM", txRunner = null) {
+  const createOrRead = async (query) => {
+    const rows = await query(
+      `SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
+       FROM customers WHERE id = $1 FOR UPDATE`,
+      [customerId]
+    );
+    if (rows.rows.length === 0) return null;
+    if (rows.rows[0].qr_token) return rows.rows[0];
+
+    const token = generateQrToken();
+    const updated = await query(
+      `UPDATE customers
+       SET qr_token = $1, qr_status = 'ACTIVE',
+           qr_created_at = COALESCE(qr_created_at, NOW()), qr_revoked_at = NULL
+       WHERE id = $2 AND qr_token IS NULL
+       RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at`,
+      [token, customerId]
+    );
+    if (updated.rows.length === 0) {
+      const retry = await query(
+        `SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
+         FROM customers WHERE id = $1`,
+        [customerId]
+      );
+      return retry.rows[0] || null;
+    }
+    await query(
+      `INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
+       VALUES ($1, $2, 'CREATED', $3)`,
+      [customerId, token, actorRole]
+    );
+    return updated.rows[0];
+  };
+
+  if (typeof txRunner === "function") return txRunner(createOrRead);
+
+  // Compatibility fallback. All application write paths pass txRunner so QR state
+  // and history are committed atomically.
   const rows = await sql`
     SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
-    FROM customers
-    WHERE id = ${customerId}
+    FROM customers WHERE id = ${customerId}
   `;
-  if (rows.length === 0) return null;
-  if (rows[0].qr_token) return rows[0];
-
+  if (rows.length === 0 || rows[0].qr_token) return rows[0] || null;
   const token = generateQrToken();
   const updated = await sql`
     UPDATE customers
-    SET qr_token = ${token},
-        qr_status = 'ACTIVE',
-        qr_created_at = COALESCE(qr_created_at, NOW()),
-        qr_revoked_at = NULL
+    SET qr_token = ${token}, qr_status = 'ACTIVE',
+        qr_created_at = COALESCE(qr_created_at, NOW()), qr_revoked_at = NULL
     WHERE id = ${customerId} AND qr_token IS NULL
     RETURNING id, qr_token, qr_status, qr_created_at, qr_revoked_at
   `;
-
   if (updated.length === 0) {
     const retry = await sql`
       SELECT id, qr_token, qr_status, qr_created_at, qr_revoked_at
-      FROM customers
-      WHERE id = ${customerId}
+      FROM customers WHERE id = ${customerId}
     `;
     return retry[0] || null;
   }
-
   await sql`
     INSERT INTO customer_qr_history (customer_id, qr_token, action, actor_role)
     VALUES (${customerId}, ${token}, 'CREATED', ${actorRole})
@@ -173,8 +203,15 @@ export async function identifyCustomer(sql, { qrToken = "", query = "", phone = 
   const candidates = phoneCandidates(rawSearch);
   const normDigits = normalizePhone(rawSearch).replace(/\D/g, "");
   if (normDigits.length >= 6 && candidates.length > 0) {
-    const byPhone = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates})`;
-    if (byPhone.length > 0) return { ok: true, customer: byPhone[0] };
+    const byPhone = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id`;
+    if (byPhone.length > 1) {
+      return {
+        ok: false,
+        status: 409,
+        error: "توجد سجلات متعددة تستخدم صيغاً متكافئة لرقم الهاتف. يرجى مراجعتها يدوياً قبل إجراء العملية.",
+      };
+    }
+    if (byPhone.length === 1) return { ok: true, customer: byPhone[0] };
   }
 
   const byName = await sql`

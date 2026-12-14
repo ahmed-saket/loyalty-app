@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleManager } from "../src/manager.js";
+import { withPwaShell } from "../src/pwa.js";
 
 const deps = { env: {}, sql: async () => [], json: (d, s = 200) => new Response(JSON.stringify(d), { status: s }) };
 
@@ -17,7 +18,7 @@ test("manager APIs reject anonymous, cashier and expired sessions", async () => 
 test("manager dashboard uses the shared shop logo asset", async () => {
   const res = await handleManager(
     new Request("https://x/manager"),
-    { ...deps, html: (value) => new Response(value, { headers: { "Content-Type": "text/html; charset=utf-8" } }) }
+    { ...deps, html: (value) => new Response(withPwaShell(value), { headers: { "Content-Type": "text/html; charset=utf-8" } }) }
   );
   assert.equal(res.status, 200);
   const html = await res.text();

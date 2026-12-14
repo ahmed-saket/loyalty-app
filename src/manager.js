@@ -60,7 +60,10 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
     if (!auth.ok) return auth.response;
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
     await sql("DELETE FROM manager_sessions WHERE expires_at <= NOW()", []);
-    await sql(`INSERT INTO manager_sessions VALUES ($1, NOW() + INTERVAL '${TTL} seconds')`, [await sha256Hex(token)]);
+    await sql(
+      `INSERT INTO manager_sessions (token_hash, expires_at) VALUES ($1, NOW() + INTERVAL '${TTL} seconds')`,
+      [await sha256Hex(token)]
+    );
     return json({ ok: true }, 200, { "Set-Cookie": cookie(token, TTL, isHttps) });
   }
 
@@ -78,7 +81,11 @@ export async function handleManager(request, { sql, env, isHttps, requireAdminAu
   if (path === "/api/manager/overview") {
     const tz = env.BUSINESS_TZ || "Africa/Tripoli";
     const from = q.get("from"), to = q.get("to");
-    const isDate = (d) => /^\d{4}-\d\d-\d\d$/.test(d || "") && new Date(d + "T00:00Z").toJSON()?.startsWith(d);
+    const isDate = (d) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "")) return false;
+      const parsed = new Date(d + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
+    };
     if (!isDate(from) || !isDate(to) || from > to) return json({ error: "فترة غير صالحة." }, 400);
     return json((await sql(OVERVIEW, [from, to, tz]))[0]);
   }

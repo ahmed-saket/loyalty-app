@@ -22,4 +22,6 @@ test("manager dashboard uses the shared shop logo asset", async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.ok(html.includes('<img src="/logo.jpg"'));
+  assert.ok(html.includes('<link rel="manifest" href="/manifest.webmanifest">'));
+  assert.ok(html.includes('<script src="/pwa.js" defer></script>'));
 });

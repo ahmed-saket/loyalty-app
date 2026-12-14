@@ -334,3 +334,44 @@ test("Migration 003 converts money, removes OTP, protects history and validates 
     await pool.end();
   }
 });
+
+
+test("Canonical schema.sql creates a clean PostgreSQL database schema", {
+  skip: !databaseUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const schema = "loyalty_schema_" + randomUUID().replace(/-/g, "");
+  const client = await pool.connect();
+
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+    const schemaSql = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+    await client.query(schemaSql);
+
+    const requiredTables = await client.query(
+      "SELECT table_name FROM information_schema.tables " +
+      "WHERE table_schema=$1 AND table_type='BASE TABLE' ORDER BY table_name",
+      [schema]
+    );
+    const tableNames = requiredTables.rows.map((row) => row.table_name);
+    for (const tableName of [
+      "customers", "transactions", "customer_qr_history",
+      "manager_sessions", "staff_security_config", "staff_sessions",
+    ]) {
+      assert.ok(tableNames.includes(tableName), "missing table: " + tableName);
+    }
+
+    const trigger = await client.query(
+      "SELECT COUNT(*)::int AS count FROM information_schema.triggers " +
+      "WHERE trigger_schema=$1 AND event_object_table='transactions' " +
+      "AND trigger_name='trg_validate_loyalty_refund_reference'",
+      [schema]
+    );
+    assert.equal(trigger.rows[0].count, 1);
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    client.release();
+    await pool.end();
+  }
+});

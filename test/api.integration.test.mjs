@@ -1,0 +1,194 @@
+// HTTP-level tests: the real Worker fetch handler against a real PostgreSQL schema.
+import { describe, test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import pg from "pg";
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
+  const schema = "api_test_" + randomUUID().replace(/-/g, "");
+  let worker, shim, db, env;
+
+  async function call(path, { body, headers = {}, ip = "10.0.0.1", method } = {}) {
+    const response = await worker.fetch(new Request("https://app.test" + path, {
+      method: method || (body ? "POST" : "GET"),
+      headers: { "CF-Connecting-IP": ip, "Content-Type": "application/json", ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    }), env);
+    const text = await response.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch {}
+    return { status: response.status, data, headers: response.headers };
+  }
+
+  const count = (results, status) => results.filter((r) => r.status === status).length;
+  const register_ = (name, phone, ip) =>
+    call("/api/register", { body: { full_name: name, phone }, ip });
+
+  async function cashier() {
+    const res = await call("/api/staff/pin/verify", { body: { pin: "4321" }, ip: "10.9.9.9" });
+    assert.equal(res.status, 200);
+    return { Cookie: res.headers.get("set-cookie").split(";")[0] };
+  }
+  const txCount = async () => (await db.query("SELECT COUNT(*)::int n FROM transactions")).rows[0].n;
+
+  before(async () => {
+    register("./helpers/neon-loader.mjs", import.meta.url);
+    shim = await import("./helpers/neon-pg.mjs");
+    worker = (await import("../src/index.js")).default;
+    db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    await db.query(`CREATE SCHEMA ${schema}`);
+    await db.query(`SET search_path TO ${schema}`);
+    await db.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
+    const url = new URL(databaseUrl);
+    url.searchParams.set("options", `-c search_path=${schema}`);
+    env = { DATABASE_URL: url.href, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321" };
+  });
+
+  beforeEach(async () => {
+    await db.query(
+      "TRUNCATE customers, transactions, customer_qr_history, staff_sessions, " +
+      "staff_pin_attempts, registration_rate_limits, manager_sessions, staff_security_config RESTART IDENTITY CASCADE"
+    );
+  });
+
+  after(async () => {
+    await shim.closeAll();
+    await db.query(`DROP SCHEMA ${schema} CASCADE`);
+    await db.end();
+  });
+
+  for (const kind of ["earn", "redeem"]) {
+    test(`replayed ${kind.toUpperCase()} returns the full customer and writes once`, async () => {
+      const { data: reg } = await register_("Test Person", "0910000001");
+      const headers = await cashier();
+      const qr_token = reg.customer.qr_token;
+      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "50", operation_id: randomUUID() } });
+      const body = kind === "earn"
+        ? { qr_token, amount_lyd: "10", operation_id: randomUUID() }
+        : { qr_token, points: "10", operation_id: randomUUID() };
+      const first = await call(`/api/staff/${kind}`, { headers, body });
+      const replay = await call(`/api/staff/${kind}`, { headers, body });
+      assert.equal(replay.status, 200);
+      assert.equal(replay.data.duplicate, true);
+      assert.equal(replay.data.customer.full_name, "Test Person");
+      assert.equal(replay.data.customer.qr_token, qr_token);
+      assert.equal(replay.data.customer.points, first.data.customer.points);
+      assert.equal(await txCount(), 2);
+    });
+  }
+
+  test("money operations never select a customer by partial name", async () => {
+    await register_("Mohamed Example", "0910000002");
+    const headers = await cashier();
+    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", {}]]) {
+      const res = await call(`/api/staff/${path}`, {
+        headers, body: { query: "moh", operation_id: randomUUID(), ...extra },
+      });
+      assert.equal(res.status, 404, path);
+    }
+    assert.equal(await txCount(), 0);
+    const lookup = await call("/api/staff/identify", { headers, body: { query: "moh" } });
+    assert.equal(lookup.status, 200, "name search stays available for identification");
+  });
+
+  test("QR cannot be regenerated or revoked from a partial name", async () => {
+    const { data: reg } = await register_("Mohamed Example", "0910000003");
+    for (const action of ["regenerate", "revoke"]) {
+      const res = await call("/api/admin/qr", {
+        headers: { "X-Admin-Secret": "test-admin" }, body: { action, query: "moh" },
+      });
+      assert.equal(res.status, 404, action);
+    }
+    const row = (await db.query("SELECT qr_token, qr_status FROM customers")).rows[0];
+    assert.deepEqual(row, { qr_token: reg.customer.qr_token, qr_status: "ACTIVE" });
+  });
+
+  test("parallel wrong PINs cannot exceed the attempt limit", async () => {
+    await call("/api/staff/session/status");
+    const results = await Promise.all(Array.from({ length: 40 }, () =>
+      call("/api/staff/pin/verify", { body: { pin: "0000" } })));
+    assert.ok(count(results, 401) <= 4, `${count(results, 401)} guesses were evaluated`);
+    assert.equal(count(results, 401) + count(results, 429), 40);
+    const locked = await call("/api/staff/pin/verify", { body: { pin: "4321" } });
+    assert.equal(locked.status, 429);
+  });
+
+  test("parallel wrong admin secrets cannot exceed the attempt limit", async () => {
+    const results = await Promise.all(Array.from({ length: 40 }, () =>
+      call("/api/manager/login", { body: { admin_secret: "wrong" } })));
+    assert.ok(count(results, 403) <= 4, `${count(results, 403)} guesses were evaluated`);
+  });
+
+  test("parallel registrations respect the per-IP limit", async () => {
+    const results = await Promise.all(Array.from({ length: 40 }, (_, i) =>
+      register_("Bulk " + i, "09200000" + String(i).padStart(2, "0"))));
+    assert.ok(count(results, 201) <= 12, `${count(results, 201)} registrations accepted`);
+  });
+
+  test("phone enumeration is throttled but successful logins are not", async () => {
+    await register_("Real Person", "0910000004");
+    for (let i = 0; i < 30; i++) {
+      assert.equal((await call("/api/login", { body: { phone: "0910000004" }, ip: "10.1.1.1" })).status, 200);
+    }
+    const misses = [];
+    for (let i = 0; i < 30; i++) {
+      misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0") }, ip: "10.2.2.2" }));
+    }
+    assert.ok(count(misses, 404) <= 20);
+    assert.ok(count(misses, 429) >= 10);
+  });
+
+  test("responses carry transport and framing protections", async () => {
+    for (const path of ["/", "/api/staff/session/status"]) {
+      const { headers } = await call(path);
+      assert.match(headers.get("strict-transport-security") || "", /max-age=/);
+      assert.equal(headers.get("referrer-policy"), "no-referrer");
+      assert.match(headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
+    }
+  });
+
+  // Characterization tests: protections that must keep working.
+  test("staff and manager boundaries are enforced", async () => {
+    await call("/api/staff/session/status");
+    assert.equal((await call("/api/staff/identify", { body: { query: "x" } })).status, 401);
+    const headers = await cashier();
+    assert.equal((await call("/api/manager/customers", { headers })).status, 401);
+    assert.equal((await call("/api/admin/pin", { headers, body: { action: "reset" } })).status, 403);
+  });
+
+  test("concurrent duplicates create one EARN and one REFUND", async () => {
+    const { data: reg } = await register_("Race Person", "0910000005");
+    const headers = await cashier();
+    const qr_token = reg.customer.qr_token;
+    const body = { qr_token, amount_lyd: "25.50", operation_id: randomUUID() };
+    await Promise.all(Array.from({ length: 8 }, () => call("/api/staff/earn", { headers, body })));
+    assert.equal(await txCount(), 1);
+    const refunds = await Promise.all(Array.from({ length: 8 }, () =>
+      call("/api/staff/refund", { headers, body: { qr_token, transaction_id: 1 } })));
+    assert.equal(count(refunds, 200), 1);
+    const row = (await db.query("SELECT points, total_spent_lyd FROM customers")).rows[0];
+    assert.equal(row.points, 0);
+    assert.equal(Number(row.total_spent_lyd), 0);
+  });
+
+  test("injection strings are treated as data", async () => {
+    await register_("Safe Person", "0910000006");
+    const headers = await cashier();
+    const res = await call("/api/staff/identify", { headers, body: { query: "' OR 1=1; DROP TABLE customers;--" } });
+    assert.equal(res.status, 404);
+    assert.equal((await db.query("SELECT COUNT(*)::int n FROM customers")).rows[0].n, 1);
+  });
+
+  test("database outage returns a generic error", async () => {
+    const res = await worker.fetch(new Request("https://app.test/api/login", {
+      method: "POST", body: JSON.stringify({ phone: "0910000000" }),
+    }), { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" });
+    assert.equal(res.status, 500);
+    assert.doesNotMatch(await res.text(), /ECONNREFUSED|127\.0\.0\.1/);
+  });
+});

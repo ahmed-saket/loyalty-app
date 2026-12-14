@@ -146,59 +146,45 @@ export async function getSecurityConfig(sql, env) {
   };
 }
 
-export async function checkRateLimit(sql, ipKey) {
+// Counts the attempt BEFORE the secret is checked, in one atomic statement, so
+// parallel requests cannot all pass a stale "not locked yet" read.
+export async function reserveAttempt(sql, ipKey) {
   const rows = await sql`
-    SELECT failed_count, locked_until
-    FROM staff_pin_attempts
-    WHERE ip_key = ${ipKey}
+    INSERT INTO staff_pin_attempts AS a (ip_key, failed_count, locked_until, updated_at)
+    VALUES (${ipKey}, 1, NULL, NOW())
+    ON CONFLICT (ip_key) DO UPDATE SET
+      failed_count = CASE WHEN a.locked_until <= NOW() THEN 1
+                          ELSE LEAST(a.failed_count + 1, ${MAX_FAILED_ATTEMPTS + 1}::int) END,
+      locked_until = CASE WHEN a.locked_until <= NOW() THEN NULL
+                          WHEN a.locked_until IS NOT NULL THEN a.locked_until
+                          WHEN a.failed_count >= ${MAX_FAILED_ATTEMPTS}::int
+                            THEN NOW() + make_interval(secs => ${LOCKOUT_SECONDS}::int)
+                          ELSE NULL END,
+      updated_at = NOW()
+    RETURNING failed_count, locked_until
   `;
-  if (rows.length === 0) {
-    return { allowed: true, retryAfterSeconds: 0 };
+  const { failed_count: attempt, locked_until: lockedUntil } = rows[0];
+  const lockedMs = lockedUntil ? new Date(lockedUntil).getTime() - Date.now() : 0;
+  if (lockedMs > 0 || attempt > MAX_FAILED_ATTEMPTS) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(lockedMs / 1000)) };
   }
-  const row = rows[0];
-  if (row.locked_until) {
-    const lockedUntilMs = new Date(row.locked_until).getTime();
-    const nowMs = Date.now();
-    if (lockedUntilMs > nowMs) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.ceil((lockedUntilMs - nowMs) / 1000),
-      };
-    }
-  }
-  return { allowed: true, retryAfterSeconds: 0 };
+  return { allowed: true, attempt };
 }
 
-export async function recordFailedAttempt(sql, ipKey) {
-  const rows = await sql`
-    SELECT failed_count, locked_until
-    FROM staff_pin_attempts
-    WHERE ip_key = ${ipKey}
-  `;
-  const prev = rows[0];
-  const prevExpired = prev?.locked_until && new Date(prev.locked_until).getTime() <= Date.now();
-  const nextCount = prevExpired ? 1 : (prev?.failed_count || 0) + 1;
-  const shouldLock = nextCount >= MAX_FAILED_ATTEMPTS;
-
-  await sql`
-    INSERT INTO staff_pin_attempts (ip_key, failed_count, locked_until, updated_at)
-    VALUES (
-      ${ipKey},
-      ${nextCount},
-      ${shouldLock ? new Date(Date.now() + LOCKOUT_SECONDS * 1000).toISOString() : null},
-      NOW()
-    )
-    ON CONFLICT (ip_key) DO UPDATE SET
-      failed_count = ${nextCount},
-      locked_until = ${shouldLock ? new Date(Date.now() + LOCKOUT_SECONDS * 1000).toISOString() : null},
-      updated_at = NOW()
-  `;
-
+// Call only after a reserved attempt turned out to be wrong.
+export async function recordFailedAttempt(sql, ipKey, attempt) {
+  const locked = attempt >= MAX_FAILED_ATTEMPTS;
+  if (locked) {
+    await sql`
+      UPDATE staff_pin_attempts
+      SET locked_until = NOW() + make_interval(secs => ${LOCKOUT_SECONDS}::int), updated_at = NOW()
+      WHERE ip_key = ${ipKey}
+    `;
+  }
   return {
-    failedCount: nextCount,
-    remainingAttempts: Math.max(0, MAX_FAILED_ATTEMPTS - nextCount),
-    locked: shouldLock,
-    lockoutSeconds: shouldLock ? LOCKOUT_SECONDS : 0,
+    remainingAttempts: Math.max(0, MAX_FAILED_ATTEMPTS - attempt),
+    locked,
+    lockoutSeconds: locked ? LOCKOUT_SECONDS : 0,
   };
 }
 

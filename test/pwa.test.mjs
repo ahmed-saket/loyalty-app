@@ -20,6 +20,7 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('href="/manager"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
+    assert.ok(enhanced.includes('aria-label="التنقل بين أقسام التطبيق"'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf('data-pwa-runtime') < enhanced.indexOf("</body>"));
     const runtime = enhanced.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
@@ -44,9 +45,11 @@ test("PWA manifest defines one Arabic standalone application with the shop app i
   assert.match(icon192, /data:image\\/jpeg;base64,/);
   assert.deepEqual(manifest.shortcuts.map((shortcut) => shortcut.url), ["/register", "/staff", "/manager"]);
 
-  const icon = readFileSync(new URL("../static/pwa-icon.svg", import.meta.url), "utf8");
-  assert.match(icon, /<svg[^>]+width="512"[^>]+height="512"/);
-  assert.match(icon, /data:image\/jpeg;base64,/);
+  const icon192 = readFileSync(new URL("../static/pwa-icon-192.svg", import.meta.url), "utf8");
+  const icon512 = readFileSync(new URL("../static/pwa-icon.svg", import.meta.url), "utf8");
+  assert.match(icon192, /<svg[^>]+width="192"[^>]+height="192"/);
+  assert.match(icon512, /<svg[^>]+width="512"[^>]+height="512"/);
+  assert.match(icon512, /data:image\/jpeg;base64,/);
 });
 
 test("service worker keeps dynamic pages network-only and does not cache API responses", () => {

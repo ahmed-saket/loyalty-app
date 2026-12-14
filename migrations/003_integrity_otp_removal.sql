@@ -37,7 +37,7 @@ ALTER TABLE customer_qr_history
 ALTER TABLE customer_qr_history
   VALIDATE CONSTRAINT customer_qr_history_customer_id_fkey;
 
-DO $$
+DO $do$$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'customers_points_nonnegative_check') THEN
     ALTER TABLE customers ADD CONSTRAINT customers_points_nonnegative_check
@@ -70,12 +70,13 @@ BEGIN
         (tx_type <> 'REFUND' AND reference_tx_id IS NULL)
       ) NOT VALID;
   END IF;
-END $;
+END;
+$do$;
 
 CREATE OR REPLACE FUNCTION validate_loyalty_refund_reference()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $fn$
 DECLARE
   original RECORD;
 BEGIN
@@ -91,8 +92,11 @@ BEGIN
       WHERE id = NEW.reference_tx_id
       FOR UPDATE;
 
-    IF NOT FOUND
-       OR original.customer_id <> NEW.customer_id
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Referenced original transaction does not exist'
+        USING ERRCODE = '23514';
+    END IF;
+    IF original.customer_id <> NEW.customer_id
        OR original.tx_type NOT IN ('EARN', 'REDEEM')
        OR NEW.amount_lyd <> original.amount_lyd
        OR NEW.points_delta <> -original.points_delta THEN
@@ -106,7 +110,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$fn$;
 
 DROP TRIGGER IF EXISTS trg_validate_loyalty_refund_reference ON transactions;
 CREATE TRIGGER trg_validate_loyalty_refund_reference

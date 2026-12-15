@@ -98,9 +98,42 @@ test("transaction filters are parameterized and ledger ordering is deterministic
   assert.equal(data.size, 25);
   const rowQuery = calls.find((call) => call.query.includes("FROM transactions t") && call.query.includes("LIMIT"));
   assert.ok(rowQuery.query.includes("ORDER BY t.created_at DESC,t.id DESC"));
+  assert.equal(rowQuery.query.includes("LIMIT $9 OFFSET $10"), true);
   assert.ok(!rowQuery.query.includes(search));
   assert.ok(rowQuery.params.includes(search.replace(/[%_\\]/g, "\\$&")));
   assert.deepEqual(rowQuery.params.slice(-2), [25, 25]);
+});
+
+test("transaction ledger accepts an independent inclusive from or to date bound", async () => {
+  const calls = [];
+  const sql = async (query, params = []) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.includes("COUNT(*)::bigint AS total")) {
+      return [{ total: "0", gross_purchases: "0", purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
+    }
+    if (query.includes("FROM transactions t") && query.includes("LIMIT")) return [];
+    throw new Error("Unexpected SQL: " + query);
+  };
+
+  for (const [filter, expectedClause, unexpectedClause] of [
+    ["from=2026-12-15", "t.created_at >=", "t.created_at <"],
+    ["to=2026-12-15", "t.created_at <", "t.created_at >="],
+  ]) {
+    calls.length = 0;
+    const res = await handleManager(
+      new Request("https://shop.test/api/manager/transactions?" + filter, { headers: cookie }),
+      { ...baseDeps, env: { BUSINESS_TZ: "UTC" }, sql }
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.deepEqual(data.rows, []);
+    assert.equal(data.total, 0);
+    const rowQuery = calls.find((call) => call.query.includes("FROM transactions t") && call.query.includes("LIMIT"));
+    assert.ok(rowQuery.query.includes(expectedClause));
+    assert.ok(!rowQuery.query.includes(unexpectedClause));
+    assert.ok(rowQuery.params.includes("2026-12-15"));
+  }
 });
 
 test("integrity check is read-only and reports every duplicate phone group", async () => {

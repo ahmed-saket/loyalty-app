@@ -197,6 +197,12 @@ const dateParts = (date) => { const parts = new Intl.DateTimeFormat("en-CA", { t
 const addDays = (iso, amount) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); };
 const monthStart = (iso) => iso.slice(0, 7) + "-01";
 const escapeParam = (v) => String(v ?? "").trim();
+const validDateInput = (value) => {
+  if (!value) return true;
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 let customerPage = 1, customerSeq = 0, overviewSeq = 0, ledgerPage = 1, ledgerSeq = 0, profileSeq = 0, integritySeq = 0;
 let activeCustomerId = null, transactionPage = 1, currentTab = "overview", searchTimer = null;
 
@@ -406,16 +412,21 @@ function ledgerFilters() {
 }
 async function loadLedger() {
   const seq = ++ledgerSeq, filters = ledgerFilters();
-  if ((filters.from && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(filters.from)) || (filters.to && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(filters.to)) || (filters.from && filters.to && filters.from > filters.to)) {
+  if (!validDateInput(filters.from) || !validDateInput(filters.to) || (filters.from && filters.to && filters.from > filters.to)) {
     setMessage("فترة سجل العمليات غير صالحة."); return;
   }
   $("transactions").textContent = "جارٍ تحميل سجل العمليات…";
   const params = new URLSearchParams(filters), data = await api("transactions?" + params);
   if (seq !== ledgerSeq) return;
+  if (!data || !Array.isArray(data.rows) || !Number.isFinite(Number(data.total)) || !Number.isFinite(Number(data.size))) {
+    const error = new Error("تعذر قراءة سجل العمليات بسبب استجابة غير مكتملة من الخادم.");
+    setMessage(error.message);
+    throw error;
+  }
   $("transactions").innerHTML = table(["رقم العملية","التاريخ","العميل","رقم العميل","النوع","المبلغ","تغير النقاط","معرّف العملية","العملية الأصلية","ملاحظة"],
     data.rows.map((x) => "<tr>" + [
       x.id,day(x.created_at),x.customer_name,x.customer_id,x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال"),money(x.amount_lyd),num(x.points_delta),x.operation_id || "—",x.reference_tx_id || "—",x.note
-    ].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"));
+    ].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");
   const t = data.totals || {};
   $("tx-totals").innerHTML = [
     ["عدد النتائج",num(data.total)],["مشتريات",money(t.gross_purchases)],["مرتجعات مشتريات",money(t.purchase_refunds)],

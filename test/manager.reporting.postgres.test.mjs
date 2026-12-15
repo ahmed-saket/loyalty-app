@@ -180,3 +180,86 @@ test("overview classifies purchase refunds and redemption reversals by original 
     await client.end();
   }
 });
+
+
+test("transaction ledger applies one-sided date filters and returns refund references from PostgreSQL", async () => {
+  const { handleManager } = await import("../src/manager.js");
+  const { sha256Hex } = await import("../src/auth.js");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  const schema = "manager_ledger_" + randomUUID().replace(/-/g, "");
+  const token = "c".repeat(64);
+  await client.connect();
+  try {
+    await client.query("CREATE SCHEMA \"" + schema + "\"");
+    await client.query('SET search_path TO "' + schema + '"');
+    const canonical = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+    await client.query(canonical);
+
+    const customer = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier) " +
+      "VALUES ('Ledger Example','0910000099',70,70,'برونزي') RETURNING id"
+    );
+    const customerId = Number(customer.rows[0].id);
+    const insert = async (type, amount, points, at, referenceId = null) => {
+      const result = await client.query(
+        "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,reference_tx_id,created_at) " +
+        "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+        [customerId,type,amount,points,referenceId,at]
+      );
+      return Number(result.rows[0].id);
+    };
+
+    await insert("EARN","20.00",20,"2026-12-14T23:59:59.999Z");
+    const originalId = await insert("EARN","15.00",15,"2026-12-15T00:00:00.000Z");
+    await insert("REFUND","15.00",-15,"2026-12-15T01:00:00.000Z",originalId);
+    await insert("EARN","50.00",50,"2026-12-16T00:00:00.000Z");
+
+    await client.query(
+      "INSERT INTO manager_sessions(token_hash,expires_at) VALUES ($1,NOW()+INTERVAL '1 hour')",
+      [await sha256Hex(token)]
+    );
+    const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
+    const deps = {
+      sql,
+      env: { BUSINESS_TZ: "UTC" },
+      json: (data, status = 200) => new Response(JSON.stringify(data), { status }),
+    };
+    const request = (params) => new Request(
+      "https://shop.test/api/manager/transactions?" + params,
+      { headers: { Cookie: "nafaes_mgr_sid=" + token } }
+    );
+
+    const fromResponse = await handleManager(request("from=2026-12-15"),deps);
+    assert.equal(fromResponse.status,200);
+    const fromReport = await fromResponse.json();
+    assert.equal(fromReport.total,3);
+    assert.deepEqual(fromReport.rows.map((row) => Number(row.id)), [
+      (await client.query("SELECT id FROM transactions WHERE created_at='2026-12-16T00:00:00Z'")).rows[0].id,
+      (await client.query("SELECT id FROM transactions WHERE tx_type='REFUND'")).rows[0].id,
+      originalId,
+    ]);
+    assert.equal(fromReport.rows[1].original_tx_type,"EARN");
+    assert.equal(Number(fromReport.totals.gross_purchases),65);
+    assert.equal(Number(fromReport.totals.purchase_refunds),15);
+
+    const toResponse = await handleManager(request("to=2026-12-15"),deps);
+    assert.equal(toResponse.status,200);
+    const toReport = await toResponse.json();
+    assert.equal(toReport.total,3);
+    assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 20),true);
+    assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 50),false);
+    assert.equal(Number(toReport.totals.gross_purchases),35);
+    assert.equal(Number(toReport.totals.purchase_refunds),15);
+
+    const refundOnly = await handleManager(request("original_transaction_id=" + originalId),deps);
+    assert.equal(refundOnly.status,200);
+    const refundReport = await refundOnly.json();
+    assert.equal(refundReport.total,1);
+    assert.equal(refundReport.rows[0].tx_type,"REFUND");
+    assert.equal(refundReport.rows[0].reference_tx_id,originalId);
+    assert.equal(refundReport.rows[0].original_tx_type,"EARN");
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    await client.end();
+  }
+});

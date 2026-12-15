@@ -1,0 +1,168 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleManager, toCsv } from "../src/manager.js";
+
+const token = "a".repeat(64);
+const cookie = { Cookie: "nafaes_mgr_sid=" + token };
+const responseJson = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers });
+const baseDeps = {
+  env: {},
+  sql: async () => [],
+  json: responseJson,
+  html: (body) => new Response(body),
+  csv: (body, name) => new Response(body, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="' + name + '"' } }),
+};
+
+test("CSV output includes UTF-8 BOM, quotes fields, and neutralizes formula-like text", () => {
+  const output = toCsv(["Name", "Note", "Amount"], [["=HYPERLINK(\"https://bad\")", 'Say "hello", now', 12.5]]);
+  assert.ok(output.startsWith("\uFEFF"));
+  assert.ok(output.includes('"\'=HYPERLINK(""https://bad"")"'));
+  assert.ok(output.includes('"Say ""hello"", now"'));
+  assert.ok(output.endsWith('"12.5"\r\n'));
+});
+
+test("new Manager APIs remain unavailable to anonymous and cashier sessions", async () => {
+  const paths = [
+    "/api/manager/transactions",
+    "/api/manager/integrity",
+    "/api/manager/analytics?from=2026-12-01&to=2026-12-15",
+    "/api/manager/export/customers",
+  ];
+  for (const path of paths) {
+    const res = await handleManager(new Request("https://shop.test" + path), baseDeps);
+    assert.equal(res.status, 401, path);
+  }
+  const cashier = await handleManager(
+    new Request("https://shop.test/api/manager/transactions", {
+      headers: { Cookie: "nafaes_staff_sid=" + token },
+    }),
+    baseDeps
+  );
+  assert.equal(cashier.status, 401);
+});
+
+test("overview rejects invalid and excessive ranges before running report SQL", async () => {
+  const calls = [];
+  const sql = async (query, params) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    throw new Error("Overview SQL must not run for invalid date ranges.");
+  };
+  for (const range of [
+    "from=2026-02-30&to=2026-03-01",
+    "from=2025-01-01&to=2026-12-15",
+  ]) {
+    const res = await handleManager(
+      new Request("https://shop.test/api/manager/overview?" + range, { headers: cookie }),
+      { ...baseDeps, sql }
+    );
+    assert.equal(res.status, 400);
+  }
+  assert.equal(calls.length, 2);
+});
+
+test("transaction filters are parameterized and ledger ordering is deterministic", async () => {
+  const calls = [];
+  const sql = async (query, params = []) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.includes("COUNT(*)::bigint AS total")) {
+      return [{ total: "1", gross_purchases: "25.00", purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
+    }
+    if (query.includes("FROM transactions t") && query.includes("LIMIT")) {
+      return [{ id: 77, tx_type: "REFUND", original_tx_type: "EARN", reference_tx_id: 61 }];
+    }
+    throw new Error("Unexpected SQL: " + query);
+  };
+  const search = "x%' OR TRUE --";
+  const params = new URLSearchParams({
+    from: "2026-12-01",
+    to: "2026-12-15",
+    type: "EARN",
+    search,
+    customer_id: "9",
+    transaction_id: "77",
+    original_transaction_id: "61",
+    page: "2",
+    size: "25",
+  });
+  const res = await handleManager(
+    new Request("https://shop.test/api/manager/transactions?" + params, { headers: cookie }),
+    { ...baseDeps, sql }
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.rows[0].reference_tx_id, 61);
+  assert.equal(data.page, 2);
+  assert.equal(data.size, 25);
+  const rowQuery = calls.find((call) => call.query.includes("FROM transactions t") && call.query.includes("LIMIT"));
+  assert.ok(rowQuery.query.includes("ORDER BY t.created_at DESC,t.id DESC"));
+  assert.ok(!rowQuery.query.includes(search));
+  assert.ok(rowQuery.params.includes(search.replace(/[%_\\]/g, "\\$&")));
+  assert.deepEqual(rowQuery.params.slice(-2), [25, 25]);
+});
+
+test("integrity check is read-only and reports every duplicate phone group", async () => {
+  const statements = [];
+  const sql = async (query) => {
+    statements.push(query.trim());
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.includes("WITH ledger")) return [];
+    if (query.includes("SELECT t.id AS transaction_id")) return [];
+    if (query.includes("SELECT id,full_name,phone")) {
+      return [
+        { id: 1, full_name: "A", phone: "0911234567" },
+        { id: 2, full_name: "B", phone: "+218911234567" },
+      ];
+    }
+    if (query.includes("GROUP BY reference_tx_id")) return [];
+    throw new Error("Unexpected SQL: " + query);
+  };
+  const res = await handleManager(
+    new Request("https://shop.test/api/manager/integrity", { headers: cookie }),
+    { ...baseDeps, sql }
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.mode, "read-only");
+  assert.equal(data.summary.potential_duplicate_phone_group_count, 1);
+  assert.equal(data.duplicate_phone_groups[0].customers.length, 2);
+  assert.ok(data.checked_at);
+  assert.ok(statements.every((statement) => /^SELECT|^WITH/.test(statement)));
+  assert.ok(statements.every((statement) => !/^(INSERT|UPDATE|DELETE|ALTER|DROP)/i.test(statement)));
+});
+
+test("customer CSV export is audited without storing customer search text", async () => {
+  const calls = [];
+  const sql = async (query, params = []) => {
+    calls.push({ query, params });
+    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (query.includes("COUNT(*)::bigint AS total FROM customers")) return [{ total: "1" }];
+    if (query.includes("SELECT c.id,c.full_name,c.phone,c.created_at")) {
+      return [{ id: 3, full_name: "=Formula Name", phone: "0910000003", created_at: "2026-12-12T10:00:00Z", tier: "برونزي", points: 5, total_spent_lyd: "5.00", qr_status: "ACTIVE" }];
+    }
+    if (query.includes("INSERT INTO manager_audit_events")) return [];
+    throw new Error("Unexpected SQL: " + query);
+  };
+  let csvName = "";
+  const csv = (body, name) => {
+    csvName = name;
+    return new Response(body, { headers: { "Content-Type": "text/csv; charset=utf-8" } });
+  };
+  const search = "=private-query";
+  const res = await handleManager(
+    new Request("https://shop.test/api/manager/export/customers?search=" + encodeURIComponent(search), { headers: cookie }),
+    { ...baseDeps, sql, csv }
+  );
+  assert.equal(res.status, 200);
+  assert.match(csvName, /^nafaes-customers-\\d{4}-\\d{2}-\\d{2}\\.csv$/);
+  const body = await res.text();
+  assert.ok(body.startsWith("\uFEFF"));
+  assert.ok(body.includes("'=Formula Name"));
+  const audit = calls.find((call) => call.query.includes("INSERT INTO manager_audit_events"));
+  assert.ok(audit);
+  assert.equal(audit.params[0], "customers");
+  assert.equal(audit.params[1].includes(search), false);
+  assert.equal(audit.params[2], 1);
+});

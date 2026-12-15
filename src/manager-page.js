@@ -433,24 +433,30 @@ function sectionTable(title, headers, records, keys) {
   const rows = records.map((record) => "<tr>" + keys.map((key) => "<td>" + esc(record[key]) + "</td>").join("") + "</tr>");
   return "<h3>" + esc(title) + "</h3><div class='wrap'><table>" + table(headers, rows, "لا توجد اختلافات") + "</table></div>";
 }
-async function downloadReport(type) {
-  const status = $("export-status"); status.textContent = "جارٍ إعداد ملف التقرير…";
-  let params = new URLSearchParams(dateRange());
-  if (type === "transactions") params = new URLSearchParams(ledgerFilters());
-  if (type === "customers") params = new URLSearchParams({ ...dateRange(), search: $("search").value, tier: $("tier").value, sort: $("sort").value });
-  let response;
+async function downloadReport(type, button) {
+  const status = $("export-status");
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  status.textContent = "جارٍ إعداد ملف التقرير…";
   try {
-    response = await fetch(new URL("/api/manager/export/" + encodeURIComponent(type) + "?" + params, window.location.origin), { credentials: "same-origin", headers: { Accept: "text/csv, application/json" } });
-  } catch { status.textContent = "تعذر الاتصال بالخادم."; return; }
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) show(false);
-    status.textContent = payload.error || "تعذر إنشاء التقرير."; return;
+    let params = new URLSearchParams(dateRange());
+    if (type === "transactions") params = new URLSearchParams(ledgerFilters());
+    if (type === "customers") params = new URLSearchParams({ ...dateRange(), search: $("search").value, tier: $("tier").value, sort: $("sort").value });
+    const response = await fetch(new URL("/api/manager/export/" + encodeURIComponent(type) + "?" + params, window.location.origin), { credentials: "same-origin", headers: { Accept: "text/csv, application/json" } });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) show(false);
+      status.textContent = payload.error || "تعذر إنشاء التقرير."; return;
+    }
+    const blob = await response.blob(), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url; anchor.download = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
+    document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
+    status.textContent = "تم إنشاء ملف CSV. عدد الصفوف يحدده الخادم وفق الفلاتر والحد الآمن.";
+  } catch {
+    status.textContent = "تعذر الاتصال بالخادم.";
+  } finally {
+    if (button) button.disabled = false;
   }
-  const blob = await response.blob(), url = URL.createObjectURL(blob), anchor = document.createElement("a");
-  anchor.href = url; anchor.download = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
-  document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
-  status.textContent = "تم إنشاء ملف CSV. عدد الصفوف يحدده الخادم وفق الفلاتر والحد الآمن.";
 }
 async function start() {
   show(true); $("tx-from").value = $("from").value; $("tx-to").value = $("to").value;
@@ -480,7 +486,7 @@ $("tx-apply").onclick = () => { ledgerPage = 1; loadLedger().catch(() => {}); };
 $("tx-prev").onclick = () => { if (ledgerPage > 1) { ledgerPage--; loadLedger().catch(() => {}); } };
 $("tx-next").onclick = () => { ledgerPage++; loadLedger().catch(() => {}); };
 $("run-integrity").onclick = runIntegrity;
-document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export)));
+document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export, button)));
 const today = datePartsInShop(); $("to").value = today; $("from").value = monthStart(today); $("preset").value = "month";
 api("session").then(start).catch((error) => { if (error.status === 401) setMessage(""); });
 </script>

@@ -48,7 +48,7 @@ test("manager customer pagination returns the true total even when the requested
   const sql = async (query, params = []) => {
     calls.push({ query, params });
     if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
-    if (query.includes("COUNT(*)::int AS total FROM customers c")) return [{ total: 31 }];
+    if (query.includes("COUNT(*)::bigint AS total FROM customers c")) return [{ total: 31 }];
     if (query.startsWith("SELECT c.id")) return [];
     throw new Error("Unexpected SQL: " + query);
   };
@@ -71,7 +71,8 @@ test("manager customer history is paginated and ordered by timestamp", async () 
     calls.push({ query, params });
     if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
     if (query.startsWith("SELECT c.id")) return [customer];
-    if (query.includes("COUNT(*)::int AS total FROM transactions")) return [{ total: 75 }];
+    if (query.includes("MAX(t.created_at)")) return [{ gross_purchases: "100.00", purchase_refunds: "0", net_purchases: "100.00", redemptions: "0", last_activity: null }];
+    if (query.includes("COUNT(*)::bigint AS total FROM transactions")) return [{ total: 75 }];
     if (query.includes("FROM transactions WHERE customer_id=$1 ORDER BY")) return [{ id: 51, tx_type: "EARN" }];
     throw new Error("Unexpected SQL: " + query);
   };

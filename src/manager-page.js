@@ -191,9 +191,9 @@ const esc = (value) => String(value ?? "—").replace(/[&<>"']/g, (c) => "&#" + 
 const numeric = (value) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 const num = (value) => numeric(value).toLocaleString("en", { maximumFractionDigits: 2 });
 const money = (value) => num(value) + " " + CUR;
-const day = (value) => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { timeZone: TZ }); };
+const day = (value) => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { timeZone:TZ }); };
 const dateOnly = (value) => { const s = String(value ?? ""); return /^\\d{4}-\\d{2}-\\d{2}$/.test(s) ? s.split("-").reverse().join("/") : day(value); };
-const dateParts = (date) => { const parts = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date); const o = {}; parts.forEach((p) => { if (p.type !== "literal") o[p.type] = p.value; }); return o.year + "-" + o.month + "-" + o.day; };
+const dateParts = (date) => { const parts = new Intl.DateTimeFormat("en-CA", { timeZone:TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date); const o = {}; parts.forEach((p) => { if (p.type !== "literal") o[p.type] = p.value; }); return o.year + "-" + o.month + "-" + o.day; };
 const addDays = (iso, amount) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); };
 const monthStart = (iso) => iso.slice(0, 7) + "-01";
 const escapeParam = (v) => String(v ?? "").trim();
@@ -302,7 +302,7 @@ function chartCard(title, rows, series) {
   });
   let labels = "";
   const step = Math.max(1, Math.ceil(rows.length / 7));
-  rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc(String(row.day).slice(5)) + "</text>"; });
+  rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc((/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.day)) ? String(row.day).slice(5) : String(row.day))) + "</text>"; });
   const legend = series.map((s) => "<span><i class='legend-dot' style='background:" + s.color + "'></i>" + esc(s.label) + "</span>").join("");
   const summary = series.map((s) => "<span>" + esc(s.label) + ": <b>" + esc(num(rows.reduce((sum, row) => sum + numeric(row[s.key]), 0))) + "</b></span>").join("");
   return "<article class='chart-card'><h3>" + esc(title) + "</h3><div class='chart-legend'>" + legend + "</div><svg viewBox='0 0 " + width + " " + height + "' role='img' aria-label='" + esc(title) + "'><line x1='" + left + "' y1='" + (top + plotH) + "' x2='" + (left + plotW) + "' y2='" + (top + plotH) + "' stroke='#ded5c8'/>" + bars + labels + "</svg><div class='chart-summary'>" + summary + "</div></article>";
@@ -341,9 +341,9 @@ async function loadCustomers() {
   const params = new URLSearchParams({ search: $("search").value, tier: $("tier").value, sort: $("sort").value, page: String(customerPage), size: "25" });
   const data = await api("customers?" + params);
   if (seq !== customerSeq) return;
-  $("list").innerHTML = table(["رقم","الاسم","الهاتف","البريد","التسجيل","المستوى","النقاط","الإنفاق الصافي المسجل","آخر نشاط","حالة QR"],
+  $("list").innerHTML = table(["رقم","الاسم","الهاتف","التسجيل","المستوى","النقاط","الإنفاق الصافي المسجل","آخر نشاط","حالة QR"],
     data.rows.map((c) => "<tr><td><button type='button' data-customer-id='" + Number(c.id) + "'>" + Number(c.id) + "</button></td>" +
-      [c.full_name,c.phone,c.email,day(c.created_at),c.tier,num(c.points),money(c.total_spent_lyd),day(c.last_activity),c.qr_status].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"));
+      [c.full_name,c.phone,day(c.created_at),c.tier,num(c.points),money(c.total_spent_lyd),day(c.last_activity),c.qr_status].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"));
   $("info").textContent = "صفحة " + customerPage + " — " + num(data.total) + " عميل";
   $("prev").disabled = customerPage <= 1; $("next").disabled = customerPage * data.size >= data.total;
 }
@@ -400,7 +400,7 @@ async function loadLedger() {
   if (seq !== ledgerSeq) return;
   $("transactions").innerHTML = table(["رقم العملية","التاريخ","العميل","رقم العميل","النوع","المبلغ","تغير النقاط","معرّف العملية","العملية الأصلية","ملاحظة"],
     data.rows.map((x) => "<tr>" + [
-      x.id,day(x.created_at),x.customer_name,x.customer_id,x.tx_type,money(x.amount_lyd),num(x.points_delta),x.operation_id || "—",x.reference_tx_id || "—",x.note
+      x.id,day(x.created_at),x.customer_name,x.customer_id,x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال"),money(x.amount_lyd),num(x.points_delta),x.operation_id || "—",x.reference_tx_id || "—",x.note
     ].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"));
   const t = data.totals || {};
   $("tx-totals").innerHTML = [
@@ -416,13 +416,14 @@ async function runIntegrity() {
   try {
     const data = await api("integrity");
     const s = data.summary || {};
-    const issues = numeric(s.inconsistent_customer_count) + numeric(s.invalid_transaction_count) + numeric(s.potential_duplicate_phone_group_count);
+    const issues = numeric(s.inconsistent_customer_count) + numeric(s.invalid_transaction_count) + numeric(s.potential_duplicate_phone_group_count) + numeric(s.duplicate_reversal_reference_count);
     $("integrity-status").textContent = "اكتمل الفحص في " + day(data.checked_at) + ". هذا وقت الفحص الحالي وليس تاريخاً محفوظاً لفحوص سابقة.";
     $("integrity-results").innerHTML = "<p class='" + (issues ? "status-warning" : "status-ok") + "'>" + (issues ? "تم العثور على عناصر تحتاج إلى مراجعة." : "لم يتم العثور على اختلافات ضمن الفحوص المنفذة.") + "</p>" +
-      "<div class='integrity-summary'>" + [["عملاء غير متطابقين",s.inconsistent_customer_count],["عمليات غير صالحة",s.invalid_transaction_count],["مجموعات هواتف محتملة التكرار",s.potential_duplicate_phone_group_count],["العملاء المفحوصون",s.customers_scanned]].map((pair) => "<div>" + esc(pair[0]) + "<b>" + num(pair[1]) + "</b></div>").join("") + "</div>" +
+      "<div class='integrity-summary'>" + [["عملاء غير متطابقين",s.inconsistent_customer_count],["عمليات غير صالحة",s.invalid_transaction_count],["مجموعات هواتف محتملة التكرار",s.potential_duplicate_phone_group_count],["مراجع مرتجعات مكررة",s.duplicate_reversal_reference_count],["العملاء المفحوصون",s.customers_scanned]].map((pair) => "<div>" + esc(pair[0]) + "<b>" + num(pair[1]) + "</b></div>").join("") + "</div>" +
       sectionTable("اختلافات أرصدة العملاء والإنفاق",["رقم العميل","العميل","النقاط المسجلة","النقاط المتوقعة","فرق النقاط","الإنفاق المسجل","الإنفاق المتوقع","المستوى المسجل","المستوى المتوقع"],data.inconsistent_customers || [],["customer_id","customer_name","stored_points","expected_points","points_difference","stored_spending","expected_spending","stored_tier","expected_tier"]) +
       sectionTable("سجلات عمليات غير صالحة",["العملية","العميل","النوع","المبلغ","النقاط","العملية الأصلية","المشكلة"],data.invalid_transactions || [],["transaction_id","customer_id","tx_type","amount_lyd","points_delta","reference_tx_id","issue"]) +
-      sectionTable("مجموعات أرقام الهواتف المحتمل تكرارها",["الهاتف بعد التوحيد","العملاء"],(data.duplicate_phone_groups || []).map((g) => ({normalized_phone:g.normalized_phone,customers:g.customers.map((c) => c.customer_id + " – " + c.customer_name + " (" + c.stored_phone + ")").join(" | ")})),["normalized_phone","customers"]);
+      sectionTable("مجموعات أرقام الهواتف المحتمل تكرارها",["الهاتف بعد التوحيد","العملاء"],(data.duplicate_phone_groups || []).map((g) => ({normalized_phone:g.normalized_phone,customers:g.customers.map((c) => c.customer_id + " – " + c.customer_name + " (" + c.stored_phone + ")").join(" | ")})),["normalized_phone","customers"]) +
+      sectionTable("مراجع المرتجعات المكررة",["رقم العملية الأصلية","عدد المرتجعات"],data.duplicate_reversals || [],["reference_tx_id","count"]);
   } catch (error) { $("integrity-status").textContent = error.message || "تعذر إكمال الفحص."; }
   finally { button.disabled = false; }
 }

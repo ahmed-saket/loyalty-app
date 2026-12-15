@@ -111,7 +111,7 @@ function getBusinessTimeZone(value) {
 }
 
 function isValidDate(value) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || "")) return false;
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value || "")) return false;
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
@@ -143,7 +143,7 @@ function escapeSearch(value) {
 
 function positiveId(value) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
-  const number = /^\\d+$/.test(String(value).trim()) ? Number(value) : NaN;
+  const number = /^[0-9]+$/.test(String(value).trim()) ? Number(value) : NaN;
   return Number.isSafeInteger(number) && number > 0 ? number : NaN;
 }
 
@@ -224,12 +224,12 @@ async function queryTransactions(sql, query, timeZone, page, size) {
 
 function csvCell(value) {
   let text = value === null || value === undefined ? "" : String(value);
-  if (typeof value === "string" && /^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+  if (typeof value === "string" && /^[\s\u0000-\u001f]*[=+@-]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
 export function toCsv(headers, rows) {
-  return "\\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\\r\\n") + "\\r\\n";
+  return "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 async function exportReport(reportType, query, sql, timeZone) {

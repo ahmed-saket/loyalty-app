@@ -250,26 +250,34 @@ async function exportReport(reportType, query, sql, timeZone) {
       has_transaction_filter: Boolean(query.get("transaction_id")), has_original_reference_filter: Boolean(query.get("original_transaction_id")),
     };
   } else if (reportType === "customers") {
+    const range = getDateRange(query, true);
+    if (range.error) return range;
     const search = escapeSearch(query.get("search"));
     const tier = query.get("tier") || null;
     if (tier && !CUSTOMER_TIERS.has(tier)) return { error: "مستوى الولاء غير صالح.", status: 400 };
     const count = await sql(
-      "SELECT COUNT(*)::bigint AS total FROM customers c WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') AND ($2::text IS NULL OR c.tier=$2)",
-      [search,tier]
+      "SELECT COUNT(*)::bigint AS total FROM customers c " +
+      "WHERE c.created_at >= ($3::date::timestamp AT TIME ZONE $5) " +
+      "AND c.created_at < (($4::date + 1)::timestamp AT TIME ZONE $5) " +
+      "AND ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
+      "AND ($2::text IS NULL OR c.tier=$2)",
+      [search,tier,range.from,range.to,timeZone]
     );
     if (Number(count[0]?.total || 0) > MAX_EXPORT_ROWS) return { error: "يتجاوز تقرير العملاء الحد الآمن البالغ 5,000 عميل. استخدم فلاتر إضافية.", status: 413 };
     const sort = SORTS[query.get("sort")] || SORTS.created;
     const customerRows = await sql(
       "SELECT c.id,c.full_name,c.created_at,c.tier,c.points,c.total_spent_lyd,c.qr_status FROM customers c " +
       "LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM transactions WHERE customer_id=c.id) a ON TRUE " +
-      "WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
+      "WHERE c.created_at >= ($3::date::timestamp AT TIME ZONE $5) " +
+      "AND c.created_at < (($4::date + 1)::timestamp AT TIME ZONE $5) " +
+      "AND ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
       "AND ($2::text IS NULL OR c.tier=$2) " +
-      "ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $3",
-      [search,tier,MAX_EXPORT_ROWS]
+      "ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $6",
+      [search,tier,range.from,range.to,timeZone,MAX_EXPORT_ROWS]
     );
     headers = ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"];
     rows = customerRows.map((item) => [item.id,item.full_name,item.created_at,item.tier,item.points,item.total_spent_lyd,item.qr_status]);
-    auditFilters = { has_search: Boolean(search), tier, sort: query.get("sort") || "created" };
+    auditFilters = { from: range.from, to: range.to, has_search: Boolean(search), tier, sort: query.get("sort") || "created" };
   } else if (["financial","loyalty"].includes(reportType)) {
     const range = getDateRange(query, true);
     if (range.error) return range;

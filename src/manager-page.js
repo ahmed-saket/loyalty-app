@@ -48,7 +48,7 @@ h3{font-size:16px;color:var(--dark);margin:22px 0 10px}
 .chart-card svg{display:block;width:100%;height:auto;overflow:visible}
 .chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:7px 0}
 .legend-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-inline-end:4px}
-.chart-summary{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:10px;margin-top:5px}
+.chart-summary{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:10px;margin-top:5px}details{margin-top:9px;font-size:11px;color:var(--muted)}details summary{cursor:pointer;font-weight:750}
 .wrap{width:100%;overflow:auto;border:1px solid var(--border);border-radius:14px;background:#fff}
 table{width:100%;min-width:850px;border-collapse:separate;border-spacing:0;background:#fff;font-size:12px}
 th,td{padding:11px 10px;border-bottom:1px solid #eee8de;text-align:start;white-space:nowrap;vertical-align:middle}
@@ -305,7 +305,9 @@ function chartCard(title, rows, series) {
   rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc((/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.day)) ? String(row.day).slice(5) : String(row.day))) + "</text>"; });
   const legend = series.map((s) => "<span><i class='legend-dot' style='background:" + s.color + "'></i>" + esc(s.label) + "</span>").join("");
   const summary = series.map((s) => "<span>" + esc(s.label) + ": <b>" + esc(num(rows.reduce((sum, row) => sum + numeric(row[s.key]), 0))) + "</b></span>").join("");
-  return "<article class='chart-card'><h3>" + esc(title) + "</h3><div class='chart-legend'>" + legend + "</div><svg viewBox='0 0 " + width + " " + height + "' role='img' aria-label='" + esc(title) + "'><line x1='" + left + "' y1='" + (top + plotH) + "' x2='" + (left + plotW) + "' y2='" + (top + plotH) + "' stroke='#ded5c8'/>" + bars + labels + "</svg><div class='chart-summary'>" + summary + "</div></article>";
+  const valueRows = rows.map((row) => "<tr><td>" + esc(row.day) + "</td>" + series.map((s) => "<td>" + esc(num(row[s.key])) + "</td>").join("") + "</tr>").join("");
+  const valueTable = "<details><summary>عرض القيم الرقمية اليومية</summary><div class='wrap'><table><thead><tr><th>اليوم</th>" + series.map((s) => "<th>" + esc(s.label) + "</th>").join("") + "</tr></thead><tbody>" + valueRows + "</tbody></table></div></details>";
+  return "<article class='chart-card'><h3>" + esc(title) + "</h3><div class='chart-legend'>" + legend + "</div><svg viewBox='0 0 " + width + " " + height + "' role='img' aria-label='" + esc(title) + "'><line x1='" + left + "' y1='" + (top + plotH) + "' x2='" + (left + plotW) + "' y2='" + (top + plotH) + "' stroke='#ded5c8'/>" + bars + labels + "</svg><div class='chart-summary'>" + summary + "</div>" + valueTable + "</article>";
 }
 function renderCharts(rows, overviewData) {
   const charts = [

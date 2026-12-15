@@ -50,9 +50,6 @@ export function renderRegistrationPage({ brandName, currency }) {
         <button type="button" id="r-submit" class="full">${lucideIcon("userPlus")} إتمام التسجيل وإصدار رمز QR</button>
         <div id="r-msg" class="msg"></div>
 
-        <div class="nav-row no-print">
-          <a class="nav-link" href="/">${lucideIcon("qr")} لدي حساب بالفعل (عرض بطاقتي)</a>
-        </div>
       </div>
 
       <div id="reg-success-view" class="hidden">
@@ -73,7 +70,6 @@ export function renderRegistrationPage({ brandName, currency }) {
             <button type="button" id="s-print-qr" class="ghost">${lucideIcon("printer")} طباعة QR</button>
           </div>
         </div>
-        <a href="/" class="nav-link" style="margin-top:14px;display:inline-flex">${lucideIcon("qr")} الذهاب إلى بطاقتي</a>
       </div>
     </div>
   </div>

@@ -59,10 +59,6 @@ export function renderStaffPage({ brandName, currency }) {
         <button type="button" class="key submit" id="pin-submit">دخول</button>
       </div>
 
-      <div class="nav-row">
-        <a class="nav-link" href="/">${lucideIcon("qr")} بطاقة العميل</a>
-        <a class="nav-link" href="/register">${lucideIcon("userPlus")} تسجيل عميل</a>
-      </div>
     </div>
 
     <div id="cashier-screen" class="box hidden">
@@ -144,10 +140,8 @@ export function renderStaffPage({ brandName, currency }) {
 
       <div id="s-result" class="banner neutral">جاهز للعمل.</div>
 
-      <div class="nav-row">
-        <a class="nav-link" href="/">${lucideIcon("qr")} بطاقة العميل</a>
-        <a class="nav-link" href="/register">${lucideIcon("userPlus")} تسجيل عميل</a>
-        <span id="session-timer-label" class="muted"></span>
+      <div class="muted no-print" style="margin-top:12px">
+        <span id="session-timer-label" role="status" aria-live="polite"></span>
       </div>
     </div>
 

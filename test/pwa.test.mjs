@@ -20,6 +20,31 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
   assert.equal(pages[0].split('class="nav-row no-print"').length - 1, 0,
     "customer page must not duplicate the shared bottom navigation");
 
+  const registrationPage = withPwaShell(pages[1]);
+  const cashierPage = withPwaShell(pages[2]);
+  for (const [pageName, renderedPage] of [
+    ["registration", registrationPage],
+    ["cashier", cashierPage]
+  ]) {
+    assert.equal(renderedPage.split('href="/"').length - 1, 1,
+      pageName + " page should link to the customer card only through the shared dock");
+    assert.equal(renderedPage.split('href="/register"').length - 1, 1,
+      pageName + " page should contain only the shared registration navigation item");
+    assert.equal(renderedPage.split('href="/staff"').length - 1, 1,
+      pageName + " page should contain only the shared cashier navigation item");
+    assert.equal(renderedPage.split('href="/manager"').length - 1, 1,
+      pageName + " page should contain only one manager navigation item");
+  }
+
+  assert.equal(pages[1].includes("<a "), false,
+    "registration page must not create its own in-page navigation anchors");
+  assert.equal(pages[2].includes("<a "), false,
+    "cashier page must not create its own in-page navigation anchors");
+  assert.ok(pages[2].includes('id="session-timer-label"'),
+    "cashier session timer must remain available");
+  assert.ok(pages[2].includes('aria-live="polite"'),
+    "cashier session timer should announce status accessibly");
+
   for (const page of pages) {
     const enhanced = withPwaShell(page);
     assert.ok(enhanced.includes('<link rel="manifest" href="/manifest.webmanifest">'));

@@ -123,6 +123,8 @@ function getDateRange(query, required = true) {
   if (!isValidDate(from) || !isValidDate(to) || from > to) {
     return { error: "فترة غير صالحة." };
   }
+  const dayCount = (Date.parse(to + "T00:00:00.000Z") - Date.parse(from + "T00:00:00.000Z")) / 86400000 + 1;
+  if (dayCount > 366) return { error: "لا يمكن أن تتجاوز فترة التقرير 366 يوماً في الطلب الواحد." };
   return { from, to };
 }
 

@@ -260,15 +260,15 @@ async function exportReport(reportType, query, sql, timeZone) {
     if (Number(count[0]?.total || 0) > MAX_EXPORT_ROWS) return { error: "يتجاوز تقرير العملاء الحد الآمن البالغ 5,000 عميل. استخدم فلاتر إضافية.", status: 413 };
     const sort = SORTS[query.get("sort")] || SORTS.created;
     const customerRows = await sql(
-      "SELECT c.id,c.full_name,c.phone,c.created_at,c.tier,c.points,c.total_spent_lyd,c.qr_status FROM customers c " +
+      "SELECT c.id,c.full_name,c.created_at,c.tier,c.points,c.total_spent_lyd,c.qr_status FROM customers c " +
       "LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM transactions WHERE customer_id=c.id) a ON TRUE " +
       "WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
       "AND ($2::text IS NULL OR c.tier=$2) " +
       "ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $3",
       [search,tier,MAX_EXPORT_ROWS]
     );
-    headers = ["رقم العميل","الاسم","الهاتف","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"];
-    rows = customerRows.map((item) => [item.id,item.full_name,item.phone,item.created_at,item.tier,item.points,item.total_spent_lyd,item.qr_status]);
+    headers = ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"];
+    rows = customerRows.map((item) => [item.id,item.full_name,item.created_at,item.tier,item.points,item.total_spent_lyd,item.qr_status]);
     auditFilters = { has_search: Boolean(search), tier, sort: query.get("sort") || "created" };
   } else if (["financial","loyalty"].includes(reportType)) {
     const range = getDateRange(query, true);

@@ -101,6 +101,7 @@ function csvResponse(content, fileName) {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${safeName}"`,
+      "Cache-Control": "no-store, private",
       ...SECURITY_HEADERS,
     },
   });

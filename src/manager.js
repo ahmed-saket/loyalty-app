@@ -217,7 +217,7 @@ async function queryTransactions(sql, query, timeZone, page, size) {
     LEFT JOIN transactions original ON original.id=t.reference_tx_id
     WHERE ${filter.where}
     ORDER BY t.created_at DESC,t.id DESC
-    LIMIT ${filter.values.length + 1} OFFSET ${filter.values.length + 2}`,
+    LIMIT $${filter.values.length + 1} OFFSET $${filter.values.length + 2}`,
     [...filter.values, size, (page - 1) * size]
   );
   return {

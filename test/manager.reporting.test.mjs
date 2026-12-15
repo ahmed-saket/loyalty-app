@@ -157,8 +157,9 @@ test("customer CSV export is audited without storing customer search text", asyn
   );
   assert.equal(res.status, 200);
   assert.match(csvName, /^nafaes-customers-\d{4}-\d{2}-\d{2}\.csv$/);
-  const body = await res.text();
-  assert.ok(body.startsWith("\uFEFF"));
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assert.deepEqual(Array.from(bytes.slice(0,3)), [0xef,0xbb,0xbf]);
+  const body = new TextDecoder().decode(bytes.slice(3));
   assert.ok(body.includes("'=Formula Name"));
   const audit = calls.find((call) => call.query.includes("INSERT INTO manager_audit_events"));
   assert.ok(audit);

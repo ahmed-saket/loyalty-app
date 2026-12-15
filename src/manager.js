@@ -148,8 +148,18 @@ function positiveId(value) {
 }
 
 function transactionFilters(query, timeZone) {
-  const range = getDateRange(query, false);
-  if (range?.error) return range;
+  const from = query.get("from") || null;
+  const to = query.get("to") || null;
+  let range = null;
+  if (from && to) {
+    range = getDateRange(query, false);
+    if (range?.error) return range;
+  } else if (from || to) {
+    if ((from && !isValidDate(from)) || (to && !isValidDate(to))) {
+      return { error: "فترة غير صالحة." };
+    }
+    range = { from, to };
+  }
   const type = query.get("type") || null;
   if (type && !TRANSACTION_TYPES.has(type)) return { error: "نوع العملية غير صالح." };
 
@@ -163,10 +173,13 @@ function transactionFilters(query, timeZone) {
   const values = [timeZone];
   const clauses = ["$1::text IS NOT NULL"];
   const bind = (value) => { values.push(value); return "$" + values.length; };
-  if (range) {
-    const from = bind(range.from), to = bind(range.to);
-    clauses.push("t.created_at >= (" + from + "::date::timestamp AT TIME ZONE $1)");
-    clauses.push("t.created_at < ((" + to + "::date + 1)::timestamp AT TIME ZONE $1)");
+  if (range?.from) {
+    const fromParam = bind(range.from);
+    clauses.push("t.created_at >= (" + fromParam + "::date::timestamp AT TIME ZONE $1)");
+  }
+  if (range?.to) {
+    const toParam = bind(range.to);
+    clauses.push("t.created_at < ((" + toParam + "::date + 1)::timestamp AT TIME ZONE $1)");
   }
   if (type) clauses.push("t.tx_type = " + bind(type));
   const search = escapeSearch(query.get("search"));

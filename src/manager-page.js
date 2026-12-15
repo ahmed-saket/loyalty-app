@@ -437,7 +437,7 @@ async function downloadReport(type) {
   const status = $("export-status"); status.textContent = "جارٍ إعداد ملف التقرير…";
   let params = new URLSearchParams(dateRange());
   if (type === "transactions") params = new URLSearchParams(ledgerFilters());
-  if (type === "customers") params = new URLSearchParams({ search: $("search").value, tier: $("tier").value, sort: $("sort").value });
+  if (type === "customers") params = new URLSearchParams({ ...dateRange(), search: $("search").value, tier: $("tier").value, sort: $("sort").value });
   let response;
   try {
     response = await fetch(new URL("/api/manager/export/" + encodeURIComponent(type) + "?" + params, window.location.origin), { credentials: "same-origin", headers: { Accept: "text/csv, application/json" } });

@@ -95,7 +95,7 @@ test("overview classifies purchase refunds and redemption reversals by original 
 
     const customer = await client.query(
       "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier,created_at) " +
-      "VALUES ('KPI Example','0910000001',150,50,'برونزي','2026-12-15T10:00:00Z') RETURNING id"
+      "VALUES ('KPI Example','0910000001',150,50,'برونزي','2026-12-14T22:00:00Z') RETURNING id"
     );
     const customerId = Number(customer.rows[0].id);
     const insert = async (type, amount, points, referenceId = null, at = "2026-12-15T10:00:00Z") => {
@@ -107,11 +107,21 @@ test("overview classifies purchase refunds and redemption reversals by original 
       return Number(result.rows[0].id);
     };
 
-    const earnedRefundOriginal = await insert("EARN","100.00",200);
-    await insert("REFUND","100.00",-200,earnedRefundOriginal,"2026-12-15T10:05:00Z");
-    await insert("EARN","50.00",150,null,"2026-12-15T10:10:00Z");
-    const redemptionOriginal = await insert("REDEEM","6.00",-60,null,"2026-12-15T10:15:00Z");
-    await insert("REFUND","6.00",60,redemptionOriginal,"2026-12-15T10:20:00Z");
+    const earnedRefundOriginal = await insert("EARN","100.00",200,null,"2026-12-14T22:00:00Z");
+    await insert("REFUND","100.00",-200,earnedRefundOriginal,"2026-12-14T22:05:00Z");
+    await insert("EARN","50.00",150,null,"2026-12-15T21:59:59.999Z");
+    const redemptionOriginal = await insert("REDEEM","6.00",-60,null,"2026-12-15T21:59:59.999Z");
+    await insert("REFUND","6.00",60,redemptionOriginal,"2026-12-15T21:59:59.999Z");
+
+    const nextDay = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier,created_at) " +
+      "VALUES ('Next Day','0910000002',99,99,'برونزي','2026-12-15T22:00:00Z') RETURNING id"
+    );
+    await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,created_at) " +
+      "VALUES ($1,'EARN',99,99,'2026-12-15T22:00:00Z')",
+      [Number(nextDay.rows[0].id)]
+    );
 
     await client.query(
       "INSERT INTO manager_sessions(token_hash,expires_at) VALUES ($1,NOW()+INTERVAL '1 hour')",
@@ -120,7 +130,7 @@ test("overview classifies purchase refunds and redemption reversals by original 
     const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
     const deps = {
       sql,
-      env: { BUSINESS_TZ: "UTC" },
+      env: { BUSINESS_TZ: "Africa/Tripoli" },
       json: (data, status = 200) => new Response(JSON.stringify(data), { status }),
     };
     const request = new Request(
@@ -148,10 +158,23 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(Number(report.buyers),1);
     assert.equal(Number(report.repeat_customers),1);
     assert.equal(Number(report.new_customers),1);
-    assert.equal(Number(report.customers),1);
-    assert.equal(Number(report.points_held),150);
-    assert.equal(Number(report.avg_lifetime),50);
-    assert.equal(Number(report.bronze),1);
+    assert.equal(Number(report.customers),2);
+    assert.equal(Number(report.points_held),249);
+    assert.equal(Number(report.avg_lifetime),74.5);
+    assert.equal(Number(report.bronze),2);
+
+    const analyticsRequest = new Request(
+      "https://shop.test/api/manager/analytics?from=2026-12-15&to=2026-12-15",
+      { headers: { Cookie: "nafaes_mgr_sid=" + token } }
+    );
+    const analyticsResponse = await handleManager(analyticsRequest,deps);
+    assert.equal(analyticsResponse.status,200);
+    const analytics = await analyticsResponse.json();
+    assert.equal(analytics.rows.length,1);
+    assert.equal(analytics.rows[0].day,"2026-12-15");
+    assert.equal(Number(analytics.rows[0].purchases),150);
+    assert.equal(Number(analytics.rows[0].purchase_refunds),100);
+    assert.equal(Number(analytics.rows[0].new_customers),1);
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
     await client.end();

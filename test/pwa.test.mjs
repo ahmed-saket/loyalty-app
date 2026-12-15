@@ -36,10 +36,10 @@ test("shared PWA shell is attached to customer, registration, cashier and manage
       pageName + " page should contain only one manager navigation item");
   }
 
-  assert.equal((pages[1].match(/<a\\b[^>]*href=["']\\//g) || []).length, 0,
-    "registration page must not create its own in-page section navigation");
-  assert.equal((pages[2].match(/<a\\b[^>]*href=["']\\//g) || []).length, 0,
-    "cashier page must not create its own in-page section navigation");
+  assert.equal(pages[1].includes("<a "), false,
+    "registration page must not create its own in-page navigation anchors");
+  assert.equal(pages[2].includes("<a "), false,
+    "cashier page must not create its own in-page navigation anchors");
   assert.ok(pages[2].includes('id="session-timer-label"'),
     "cashier session timer must remain available");
   assert.ok(pages[2].includes('aria-live="polite"'),

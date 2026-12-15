@@ -85,7 +85,7 @@ test("overview classifies purchase refunds and redemption reversals by original 
   const { sha256Hex } = await import("../src/auth.js");
   const client = new pg.Client({ connectionString: databaseUrl });
   const schema = "manager_kpi_" + randomUUID().replace(/-/g, "");
-  const token = "manager-report-test-token";
+  const token = "b".repeat(64);
   await client.connect();
   try {
     await client.query("CREATE SCHEMA \"" + schema + "\"");

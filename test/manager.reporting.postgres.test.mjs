@@ -76,3 +76,84 @@ test("migration 004 is repeatable and preserves the existing customer and transa
     await client.end();
   }
 });
+
+
+test("overview classifies purchase refunds and redemption reversals by original transaction", {
+  skip: !databaseUrl,
+}, async () => {
+  const { handleManager } = await import("../src/manager.js");
+  const { sha256Hex } = await import("../src/auth.js");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  const schema = "manager_kpi_" + randomUUID().replace(/-/g, "");
+  const token = "manager-report-test-token";
+  await client.connect();
+  try {
+    await client.query("CREATE SCHEMA \"" + schema + "\"");
+    await client.query('SET search_path TO "' + schema + '"');
+    const canonical = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+    await client.query(canonical);
+
+    const customer = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier,created_at) " +
+      "VALUES ('KPI Example','0910000001',150,50,'برونزي','2026-12-15T10:00:00Z') RETURNING id"
+    );
+    const customerId = Number(customer.rows[0].id);
+    const insert = async (type, amount, points, referenceId = null, at = "2026-12-15T10:00:00Z") => {
+      const result = await client.query(
+        "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,reference_tx_id,created_at) " +
+        "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+        [customerId,type,amount,points,referenceId,at]
+      );
+      return Number(result.rows[0].id);
+    };
+
+    const earnedRefundOriginal = await insert("EARN","100.00",200);
+    await insert("REFUND","100.00",-200,earnedRefundOriginal,"2026-12-15T10:05:00Z");
+    await insert("EARN","50.00",150,null,"2026-12-15T10:10:00Z");
+    const redemptionOriginal = await insert("REDEEM","6.00",-60,null,"2026-12-15T10:15:00Z");
+    await insert("REFUND","6.00",60,redemptionOriginal,"2026-12-15T10:20:00Z");
+
+    await client.query(
+      "INSERT INTO manager_sessions(token_hash,expires_at) VALUES ($1,NOW()+INTERVAL '1 hour')",
+      [await sha256Hex(token)]
+    );
+    const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
+    const deps = {
+      sql,
+      env: { BUSINESS_TZ: "UTC" },
+      json: (data, status = 200) => new Response(JSON.stringify(data), { status }),
+    };
+    const request = new Request(
+      "https://shop.test/api/manager/overview?from=2026-12-15&to=2026-12-15",
+      { headers: { Cookie: "nafaes_mgr_sid=" + token } }
+    );
+    const response = await handleManager(request,deps);
+    assert.equal(response.status,200);
+    const report = await response.json();
+
+    assert.equal(Number(report.gross_purchase_value),150);
+    assert.equal(Number(report.purchase_refund_value),100);
+    assert.equal(Number(report.net_purchase_value),50);
+    assert.equal(Number(report.purchase_count),2);
+    assert.equal(Number(report.purchase_refund_count),1);
+    assert.equal(Number(report.average_purchase_value),75);
+    assert.equal(Number(report.gross_redemption_value),6);
+    assert.equal(Number(report.reversed_redemption_value),6);
+    assert.equal(Number(report.net_redemption_value),0);
+    assert.equal(Number(report.points_earned),350);
+    assert.equal(Number(report.points_redeemed),60);
+    assert.equal(Number(report.points_restored),60);
+    assert.equal(Number(report.points_earned_reversed),200);
+    assert.equal(Number(report.net_points_movement),150);
+    assert.equal(Number(report.buyers),1);
+    assert.equal(Number(report.repeat_customers),1);
+    assert.equal(Number(report.new_customers),1);
+    assert.equal(Number(report.customers),1);
+    assert.equal(Number(report.points_held),150);
+    assert.equal(Number(report.avg_lifetime),50);
+    assert.equal(Number(report.bronze),1);
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    await client.end();
+  }
+});

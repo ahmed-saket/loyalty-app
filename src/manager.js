@@ -509,7 +509,7 @@ export async function handleManager(request, {
     const [transactionCount] = await sql("SELECT COUNT(*)::bigint AS total FROM transactions WHERE customer_id=$1", [id]);
     const transactions = await sql(
       "SELECT id,created_at,tx_type,amount_lyd,points_delta,note,reference_tx_id,operation_id " +
-      "FROM transactions WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3",
+      "FROM transactions WHERE customer_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
       [id,transactionPage.size,transactionPage.offset]
     );
     return json({

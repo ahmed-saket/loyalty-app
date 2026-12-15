@@ -18,7 +18,7 @@ All endpoints below require an active Manager session. They are GET-only except 
 |---|---|
 | `GET /api/manager/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` | Period KPIs and current business snapshots |
 | `GET /api/manager/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD` | Daily purchase, refund, redemption, points, and registration series |
-| `GET /api/manager/transactions` | Read-only filtered transaction ledger |
+| `GET /api/manager/transactions` | Read-only filtered transaction ledger; `from` and `to` may be supplied independently or together |
 | `GET /api/manager/customers` | Existing customer search, tier filter, sorting, and pagination |
 | `GET /api/manager/customers/:id` | Customer profile, lifetime activity summary, and paginated history |
 | `GET /api/manager/integrity` | Manager-triggered, read-only reconciliation report |

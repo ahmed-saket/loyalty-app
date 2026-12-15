@@ -186,13 +186,13 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 <script>
 const $ = (id) => document.getElementById(id);
 const CUR = ${safeCurrency};
-const TZ = ${safeTimeZone};
+const TZ=${safeTimeZone};
 const esc = (value) => String(value ?? "—").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const numeric = (value) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 const num = (value) => numeric(value).toLocaleString("en", { maximumFractionDigits: 2 });
 const money = (value) => num(value) + " " + CUR;
 const day = (value) => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { timeZone:TZ }); };
-const dateOnly = (value) => { const s = String(value ?? ""); return /^\\d{4}-\\d{2}-\\d{2}$/.test(s) ? s.split("-").reverse().join("/") : day(value); };
+const dateOnly = (value) => { const s = String(value ?? ""); return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s) ? s.split("-").reverse().join("/") : day(value); };
 const dateParts = (date) => { const parts = new Intl.DateTimeFormat("en-CA", { timeZone:TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date); const o = {}; parts.forEach((p) => { if (p.type !== "literal") o[p.type] = p.value; }); return o.year + "-" + o.month + "-" + o.day; };
 const addDays = (iso, amount) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); };
 const monthStart = (iso) => iso.slice(0, 7) + "-01";
@@ -257,7 +257,7 @@ function applyPreset(value) {
 }
 function datePartsInShop() { return dateParts(new Date()); }
 function updatePeriodLabel() { const r = dateRange(); $("period").textContent = "الفترة المحددة: " + (r.from || "—") + " إلى " + (r.to || "—") + " — المنطقة الزمنية: " + TZ; }
-function selectedRangeValid() { const r = dateRange(); return /^\\d{4}-\\d{2}-\\d{2}$/.test(r.from) && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.to) && r.from <= r.to; }
+function selectedRangeValid() { const r = dateRange(); return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.from) && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.to) && r.from <= r.to; }
 function makeKpis(data) {
   const groups = [
     ["المشتريات الإجمالية", data.gross_purchase_value, "money", "قيمة EARN قبل المرتجعات"],
@@ -302,7 +302,7 @@ function chartCard(title, rows, series) {
   });
   let labels = "";
   const step = Math.max(1, Math.ceil(rows.length / 7));
-  rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc((/^\\d{4}-\\d{2}-\\d{2}$/.test(String(row.day)) ? String(row.day).slice(5) : String(row.day))) + "</text>"; });
+  rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc((/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(row.day)) ? String(row.day).slice(5) : String(row.day))) + "</text>"; });
   const legend = series.map((s) => "<span><i class='legend-dot' style='background:" + s.color + "'></i>" + esc(s.label) + "</span>").join("");
   const summary = series.map((s) => "<span>" + esc(s.label) + ": <b>" + esc(num(rows.reduce((sum, row) => sum + numeric(row[s.key]), 0))) + "</b></span>").join("");
   const valueRows = rows.map((row) => "<tr><td>" + esc(row.day) + "</td>" + series.map((s) => "<td>" + esc(num(row[s.key])) + "</td>").join("") + "</tr>").join("");
@@ -394,7 +394,7 @@ function ledgerFilters() {
 }
 async function loadLedger() {
   const seq = ++ledgerSeq, filters = ledgerFilters();
-  if ((filters.from && !/^\\d{4}-\\d{2}-\\d{2}$/.test(filters.from)) || (filters.to && !/^\\d{4}-\\d{2}-\\d{2}$/.test(filters.to)) || (filters.from && filters.to && filters.from > filters.to)) {
+  if ((filters.from && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(filters.from)) || (filters.to && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(filters.to)) || (filters.from && filters.to && filters.from > filters.to)) {
     setMessage("فترة سجل العمليات غير صالحة."); return;
   }
   $("transactions").textContent = "جارٍ تحميل سجل العمليات…";

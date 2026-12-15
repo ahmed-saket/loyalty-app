@@ -139,7 +139,7 @@ test("customer CSV export is audited without storing customer search text", asyn
     calls.push({ query, params });
     if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
     if (query.includes("COUNT(*)::bigint AS total FROM customers")) return [{ total: "1" }];
-    if (query.includes("SELECT c.id,c.full_name,c.phone,c.created_at")) {
+    if (query.includes("SELECT c.id,c.full_name,c.created_at")) {
       return [{ id: 3, full_name: "=Formula Name", phone: "0910000003", created_at: "2026-12-12T10:00:00Z", tier: "برونزي", points: 5, total_spent_lyd: "5.00", qr_status: "ACTIVE" }];
     }
     if (query.includes("INSERT INTO manager_audit_events")) return [];

@@ -159,7 +159,7 @@ function transactionFilters(query, timeZone) {
   }
 
   const values = [timeZone];
-  const clauses = [];
+  const clauses = ["$1::text IS NOT NULL"];
   const bind = (value) => { values.push(value); return "$" + values.length; };
   if (range) {
     const from = bind(range.from), to = bind(range.to);
@@ -202,7 +202,7 @@ async function queryTransactions(sql, query, timeZone, page, size) {
     LEFT JOIN transactions original ON original.id=t.reference_tx_id
     WHERE ${filter.where}
     ORDER BY t.created_at DESC,t.id DESC
-    LIMIT $ ${filter.values.length + 1} OFFSET $ ${filter.values.length + 2}`.replace(/\\$ /g, "$"),
+    LIMIT ${filter.values.length + 1} OFFSET ${filter.values.length + 2}`,
     [...filter.values, size, (page - 1) * size]
   );
   return {
@@ -259,8 +259,10 @@ async function exportReport(reportType, query, sql, timeZone) {
     const sort = SORTS[query.get("sort")] || SORTS.created;
     const customerRows = await sql(
       "SELECT c.id,c.full_name,c.phone,c.created_at,c.tier,c.points,c.total_spent_lyd,c.qr_status FROM customers c " +
+      "LEFT JOIN LATERAL (SELECT MAX(created_at) AS last_activity FROM transactions WHERE customer_id=c.id) a ON TRUE " +
       "WHERE ($1::text IS NULL OR c.full_name ILIKE '%' || $1 || '%' OR c.phone ILIKE '%' || $1 || '%') " +
-      "AND ($2::text IS NULL OR c.tier=$2) ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $3",
+      "AND ($2::text IS NULL OR c.tier=$2) " +
+      "ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $3",
       [search,tier,MAX_EXPORT_ROWS]
     );
     headers = ["رقم العميل","الاسم","الهاتف","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"];
@@ -464,7 +466,6 @@ export async function handleManager(request, {
 
   if (path === "/api/manager/customers") {
     const search = escapeSearch(query.get("search"));
-    const size = getPage(query).size;
     const page = getPage(query, 25, [10,25,50]);
     const tier = query.get("tier") || null;
     if (tier && !CUSTOMER_TIERS.has(tier)) return json({ error: "مستوى الولاء غير صالح." }, 400);

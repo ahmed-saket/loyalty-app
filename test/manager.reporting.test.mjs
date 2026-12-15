@@ -98,6 +98,7 @@ test("transaction filters are parameterized and ledger ordering is deterministic
   assert.equal(data.size, 25);
   const rowQuery = calls.find((call) => call.query.includes("FROM transactions t") && call.query.includes("LIMIT"));
   assert.ok(rowQuery.query.includes("ORDER BY t.created_at DESC,t.id DESC"));
+  assert.equal(rowQuery.query.includes("LIMIT $9 OFFSET $10"), true);
   assert.ok(!rowQuery.query.includes(search));
   assert.ok(rowQuery.params.includes(search.replace(/[%_\\]/g, "\\$&")));
   assert.deepEqual(rowQuery.params.slice(-2), [25, 25]);

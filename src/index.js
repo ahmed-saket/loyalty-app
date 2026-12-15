@@ -94,6 +94,18 @@ function htmlResponse(html, status = 200) {
   });
 }
 
+function csvResponse(content, fileName) {
+  const safeName = String(fileName || "report.csv").replace(/[^a-zA-Z0-9._-]/g, "");
+  return new Response(content, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${safeName}"`,
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
 async function requireStaffAuth(request, sql, env, isHttps) {
   const auth = await validateStaffRequest(request, sql, env);
   if (!auth.authorized) {
@@ -193,7 +205,7 @@ export default {
 
     if (pathname === "/manager" || pathname.startsWith("/api/manager/")) {
       return await handleManager(request, {
-        sql, env, isHttps, requireAdminAuth, json: jsonResponse, html: htmlResponse,
+        sql, env, isHttps, requireAdminAuth, json: jsonResponse, html: htmlResponse, csv: csvResponse,
       });
     }
 

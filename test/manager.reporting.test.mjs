@@ -156,7 +156,7 @@ test("customer CSV export is audited without storing customer search text", asyn
     { ...baseDeps, sql, csv }
   );
   assert.equal(res.status, 200);
-  assert.match(csvName, /^nafaes-customers-\\d{4}-\\d{2}-\\d{2}\\.csv$/);
+  assert.match(csvName, /^nafaes-customers-\d{4}-\d{2}-\d{2}\.csv$/);
   const body = await res.text();
   assert.ok(body.startsWith("\uFEFF"));
   assert.ok(body.includes("'=Formula Name"));

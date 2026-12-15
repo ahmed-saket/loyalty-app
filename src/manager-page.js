@@ -197,13 +197,24 @@ const dateParts = (date) => { const parts = new Intl.DateTimeFormat("en-CA", { t
 const addDays = (iso, amount) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + amount); return d.toISOString().slice(0, 10); };
 const monthStart = (iso) => iso.slice(0, 7) + "-01";
 const escapeParam = (v) => String(v ?? "").trim();
-let customerPage = 1, customerSeq = 0, overviewSeq = 0, ledgerPage = 1, ledgerSeq = 0, profileSeq = 0;
+let customerPage = 1, customerSeq = 0, overviewSeq = 0, ledgerPage = 1, ledgerSeq = 0, profileSeq = 0, integritySeq = 0;
 let activeCustomerId = null, transactionPage = 1, currentTab = "overview", searchTimer = null;
 
 function setMessage(message) { $("msg").textContent = message || ""; }
 function show(on) {
   $("app").hidden = !on; $("out").hidden = !on; $("login").hidden = on;
-  if (!on) { $("profile").close(); $("kpis").innerHTML = ""; $("charts").innerHTML = ""; $("list").innerHTML = ""; $("detail").innerHTML = ""; }
+  if (!on) {
+    overviewSeq++; customerSeq++; ledgerSeq++; profileSeq++; integritySeq++;
+    activeCustomerId = null; customerPage = 1; ledgerPage = 1; transactionPage = 1;
+    $("profile").close();
+    $("kpis").innerHTML = ""; $("charts").innerHTML = ""; $("list").innerHTML = ""; $("detail").innerHTML = "";
+    $("transactions").innerHTML = ""; $("tx-totals").innerHTML = "";
+    $("integrity-results").innerHTML = ""; $("integrity-status").textContent = "لم يتم تشغيل الفحص في هذه الجلسة.";
+    $("export-status").textContent = ""; $("info").textContent = ""; $("tx-info").textContent = "";
+    $("search").value = ""; $("tier").value = ""; $("sort").value = "created";
+    $("tx-from").value = ""; $("tx-to").value = ""; $("tx-type").value = ""; $("tx-search").value = "";
+    $("tx-customer").value = ""; $("tx-id").value = ""; $("tx-original").value = "";
+  }
 }
 async function api(path, options = {}) {
   const requestOptions = { ...options, credentials: "same-origin" };
@@ -235,10 +246,11 @@ async function api(path, options = {}) {
   setMessage("");
   return data;
 }
-function setTab(name) {
+function setTab(name, load = true) {
   currentTab = name;
   document.querySelectorAll("[data-tab]").forEach((button) => button.setAttribute("aria-selected", String(button.dataset.tab === name)));
   document.querySelectorAll(".manager-section").forEach((section) => { section.hidden = section.id !== "section-" + name; });
+  if (!load) return;
   if (name === "overview") loadOverview().catch(() => {});
   if (name === "transactions") loadLedger().catch(() => {});
   if (name === "customers") loadCustomers().catch(() => {});
@@ -415,8 +427,10 @@ async function loadLedger() {
 async function runIntegrity() {
   const button = $("run-integrity"); if (button.disabled) return;
   button.disabled = true; $("integrity-status").textContent = "جارٍ تنفيذ فحص قراءة فقط…"; $("integrity-results").textContent = "";
+  const seq = ++integritySeq;
   try {
     const data = await api("integrity");
+    if (seq !== integritySeq || $("app").hidden) return;
     const s = data.summary || {};
     const issues = numeric(s.inconsistent_customer_count) + numeric(s.invalid_transaction_count) + numeric(s.potential_duplicate_phone_group_count) + numeric(s.duplicate_reversal_reference_count);
     $("integrity-status").textContent = "اكتمل الفحص في " + day(data.checked_at) + ". هذا وقت الفحص الحالي وليس تاريخاً محفوظاً لفحوص سابقة.";
@@ -426,7 +440,7 @@ async function runIntegrity() {
       sectionTable("سجلات عمليات غير صالحة",["العملية","العميل","النوع","المبلغ","النقاط","العملية الأصلية","المشكلة"],data.invalid_transactions || [],["transaction_id","customer_id","tx_type","amount_lyd","points_delta","reference_tx_id","issue"]) +
       sectionTable("مجموعات أرقام الهواتف المحتمل تكرارها",["الهاتف بعد التوحيد","العملاء"],(data.duplicate_phone_groups || []).map((g) => ({normalized_phone:g.normalized_phone,customers:g.customers.map((c) => c.customer_id + " – " + c.customer_name + " (" + c.stored_phone + ")").join(" | ")})),["normalized_phone","customers"]) +
       sectionTable("مراجع المرتجعات المكررة",["رقم العملية الأصلية","عدد المرتجعات"],data.duplicate_reversals || [],["reference_tx_id","count"]);
-  } catch (error) { $("integrity-status").textContent = error.message || "تعذر إكمال الفحص."; }
+  } catch (error) { if (seq === integritySeq && !$("app").hidden) $("integrity-status").textContent = error.message || "تعذر إكمال الفحص."; }
   finally { button.disabled = false; }
 }
 function sectionTable(title, headers, records, keys) {
@@ -448,7 +462,9 @@ async function downloadReport(type, button) {
       if (response.status === 401) show(false);
       status.textContent = payload.error || "تعذر إنشاء التقرير."; return;
     }
-    const blob = await response.blob(), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    const blob = await response.blob();
+    if ($("app").hidden) return;
+    const url = URL.createObjectURL(blob), anchor = document.createElement("a");
     anchor.href = url; anchor.download = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
     document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
     status.textContent = "تم إنشاء ملف CSV. عدد الصفوف يحدده الخادم وفق الفلاتر والحد الآمن.";
@@ -460,6 +476,7 @@ async function downloadReport(type, button) {
 }
 async function start() {
   show(true); $("tx-from").value = $("from").value; $("tx-to").value = $("to").value;
+  setTab("overview", false);
   await loadOverview();
 }
 $("login").onsubmit = async (event) => {

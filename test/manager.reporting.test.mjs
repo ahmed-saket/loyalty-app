@@ -152,7 +152,7 @@ test("customer CSV export is audited without storing customer search text", asyn
   };
   const search = "=private-query";
   const res = await handleManager(
-    new Request("https://shop.test/api/manager/export/customers?search=" + encodeURIComponent(search), { headers: cookie }),
+    new Request("https://shop.test/api/manager/export/customers?from=2026-12-01&to=2026-12-15&search=" + encodeURIComponent(search), { headers: cookie }),
     { ...baseDeps, sql, csv }
   );
   assert.equal(res.status, 200);

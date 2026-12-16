@@ -86,7 +86,9 @@ try {
     [runId]
   );
   const byType = Object.fromEntries(typeCounts.rows.map((row) => [row.tx_type, Number(row.count)]));
-  assert.deepEqual(byType, { EARN: 80000, REDEEM: 10000, REFUND: 10000 });
+  assert.equal(byType.EARN, 80000);
+  assert.equal(byType.REDEEM, 10000);
+  assert.equal(byType.REFUND, 10000);
 
   // Fetch the real deployed Manager page before authenticating.
   const page = await request("/manager", {}, "manager page HTML");

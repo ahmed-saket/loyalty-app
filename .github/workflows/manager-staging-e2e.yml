@@ -1,0 +1,62 @@
+name: Manager staging dataset and website test
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_target:
+        description: "I confirm the configured URL and database are a disposable staging environment"
+        required: true
+        type: choice
+        options:
+          - "NO"
+          - "I_CONFIRM_THIS_IS_A_DISPOSABLE_STAGING_DATABASE"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manager-staging-load-test
+  cancel-in-progress: false
+
+jobs:
+  seed-and-test:
+    if: inputs.confirm_staging_target == 'I_CONFIRM_THIS_IS_A_DISPOSABLE_STAGING_DATABASE'
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+      STAGING_DATABASE_NAME: ${{ secrets.STAGING_DATABASE_NAME }}
+      STAGING_SEED_CONFIRMATION: ${{ secrets.STAGING_SEED_CONFIRMATION }}
+      STAGING_BASE_URL: ${{ secrets.STAGING_BASE_URL }}
+      STAGING_ADMIN_SECRET: ${{ secrets.STAGING_ADMIN_SECRET }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Validate staging configuration
+        run: |
+          test -n "$STAGING_DATABASE_URL"
+          test -n "$STAGING_DATABASE_NAME"
+          test -n "$STAGING_BASE_URL"
+          test -n "$STAGING_ADMIN_SECRET"
+          test "$STAGING_SEED_CONFIRMATION" = "I_CONFIRM_THIS_IS_A_DISPOSABLE_STAGING_DATABASE"
+      - name: Seed the staging database
+        id: seed
+        run: |
+          result="$(npm run --silent seed:staging)"
+          echo "$result"
+          run_id="$(printf '%s' "$result" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).run_id))')"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - name: Test the deployed Manager website and live database
+        env:
+          LOAD_TEST_RUN_ID: ${{ steps.seed.outputs.run_id }}
+        run: npm run --silent test:staging
+      - name: Keep the synthetic dataset for manual browser inspection
+        if: always()
+        run: echo "The dataset remains in the staging database. Use the run_id in the test output with npm run cleanup:staging when finished."

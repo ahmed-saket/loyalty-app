@@ -7,7 +7,7 @@ DO $guard$
 DECLARE
   v_expected_database text := '__EXPECTED_STAGING_DATABASE__';
 BEGIN
-  IF v_expected_database = '__EXPECTED_STAGING_DATABASE__' OR btrim(v_expected_database) = '' THEN
+  IF btrim(v_expected_database) = '' THEN
     RAISE EXCEPTION 'Set __EXPECTED_STAGING_DATABASE__ to the exact disposable staging database name before running this script.';
   END IF;
   IF current_database() <> v_expected_database THEN
@@ -168,6 +168,7 @@ BEGIN
   refund_sources AS (
     SELECT
       c.id AS customer_id,
+      c.seq,
       CASE WHEN c.seq % 3 = 0 THEN purchase.id ELSE redemption.id END AS original_id
     FROM load_customers c
     JOIN public.transactions purchase

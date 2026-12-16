@@ -7,7 +7,10 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test",
-    "reconcile": "node scripts/reconcile.js"
+    "reconcile": "node scripts/reconcile.js",
+    "seed:staging": "node scripts/seed-manager-load.mjs",
+    "cleanup:staging": "node scripts/cleanup-manager-load.mjs",
+    "test:staging": "node scripts/test-manager-website.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4"

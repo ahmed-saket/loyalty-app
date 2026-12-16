@@ -196,10 +196,10 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     const expected = (await client.query(
       `SELECT
          COUNT(*)::int AS transactions,
-         COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN'),0)::numeric AS gross_purchases,
-         COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original.tx_type='EARN'),0)::numeric AS purchase_refunds,
-         COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REDEEM'),0)::numeric AS redemptions,
-         COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original.tx_type='REDEEM'),0)::numeric AS reversed_redemptions
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0)::numeric AS gross_purchases,
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0)::numeric AS purchase_refunds,
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0)::numeric AS redemptions,
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0)::numeric AS reversed_redemptions
        FROM transactions t
        LEFT JOIN transactions original ON original.id=t.reference_tx_id`
     )).rows[0];

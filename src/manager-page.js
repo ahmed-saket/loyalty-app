@@ -531,15 +531,21 @@ async function runIntegrity() {
         metricCard("مجموعات هواتف محتملة التكرار",s.potential_duplicate_phone_group_count),
         metricCard("مراجع مرتجعات مكررة",s.duplicate_reversal_reference_count),metricCard("العملاء المفحوصون",s.customers_scanned)
       ].join("") + "</div>" +
-      sectionTable("اختلافات أرصدة العملاء والإنفاق",["رقم العميل","العميل","النقاط المسجلة","النقاط المتوقعة","فرق النقاط","الإنفاق المسجل","الإنفاق المتوقع","المستوى المسجل","المستوى المتوقع"],data.inconsistent_customers || [],["customer_id","customer_name","stored_points","expected_points","points_difference","stored_spending","expected_spending","stored_tier","expected_tier"]) +
-      sectionTable("سجلات عمليات غير صالحة",["العملية","العميل","النوع","المبلغ","النقاط","العملية الأصلية","المشكلة"],data.invalid_transactions || [],["transaction_id","customer_id","tx_type","amount_lyd","points_delta","reference_tx_id","issue"]) +
+      sectionTable("اختلافات أرصدة العملاء والإنفاق",["رقم العميل","العميل","النقاط المسجلة","النقاط المتوقعة","فرق النقاط","الإنفاق المسجل","الإنفاق المتوقع","المستوى المسجل","المستوى المتوقع"],data.inconsistent_customers || [],["customer_id","customer_name","stored_points","expected_points","points_difference","stored_spending","expected_spending","stored_tier","expected_tier"],["stored_points","expected_points","points_difference","stored_spending","expected_spending"]) +
+      sectionTable("سجلات عمليات غير صالحة",["العملية","العميل","النوع","المبلغ","النقاط","العملية الأصلية","المشكلة"],data.invalid_transactions || [],["transaction_id","customer_id","tx_type","amount_lyd","points_delta","reference_tx_id","issue"],["amount_lyd","points_delta"]) +
       sectionTable("مجموعات أرقام الهواتف المحتمل تكرارها",["الهاتف بعد التوحيد","العملاء"],(data.duplicate_phone_groups || []).map((g) => ({normalized_phone:g.normalized_phone,customers:g.customers.map((c) => c.customer_id + " – " + c.customer_name + " (" + c.stored_phone + ")").join(" | ")})),["normalized_phone","customers"]) +
-      sectionTable("مراجع المرتجعات المكررة",["رقم العملية الأصلية","عدد المرتجعات"],data.duplicate_reversals || [],["reference_tx_id","count"]);
+      sectionTable("مراجع المرتجعات المكررة",["رقم العملية الأصلية","عدد المرتجعات"],data.duplicate_reversals || [],["reference_tx_id","count"],["count"]);
   } catch (error) { if (seq === integritySeq && !$("app").hidden) $("integrity-status").textContent = error.message || "تعذر إكمال الفحص."; }
   finally { button.disabled = false; }
 }
-function sectionTable(title, headers, records, keys) {
-  const rows = records.map((record) => "<tr>" + keys.map((key) => "<td>" + esc(record[key]) + "</td>").join("") + "</tr>");
+function sectionTable(title, headers, records, keys, numericKeys = []) {
+  const numericFields = new Set(numericKeys);
+  const rows = records.map((record) => "<tr>" + keys.map((key) => {
+    const value = record[key];
+    return numericFields.has(key) && value !== null && value !== undefined && value !== ""
+      ? tableCell(num(value),fullNum(value))
+      : tableCell(value);
+  }).join("") + "</tr>");
   return "<h3>" + esc(title) + "</h3><div class='wrap'><table>" + table(headers, rows, "لا توجد اختلافات") + "</table></div>";
 }
 async function downloadReport(type, button) {

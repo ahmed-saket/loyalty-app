@@ -93,4 +93,4 @@ You may also use `scripts/cleanup-manager-load.sql` directly after replacing `__
 
 ## Optional GitHub Actions run
 
-The manual-only workflow `.github/workflows/manager-staging-e2e.yml` requires an explicit staging confirmation input and these repository/environment secrets: `STAGING_DATABASE_URL`, `STAGING_DATABASE_NAME`, `STAGING_SEED_CONFIRMATION`, `STAGING_BASE_URL`, and `STAGING_ADMIN_SECRET`. It seeds and tests the staging deployment, then deliberately leaves the synthetic dataset available for browser inspection. Run the cleanup command after inspection.
+The manual-only workflow `.github/workflows/manager-staging-e2e.yml` requires an explicit staging confirmation input and these staging environment secrets: `STAGING_DATABASE_URL`, `STAGING_DATABASE_NAME`, `STAGING_BASE_URL`, and `STAGING_ADMIN_SECRET`. The workflow itself supplies the confirmation value only after the manual confirmation input is selected. It seeds and tests the staging deployment, then deliberately leaves the synthetic dataset available for browser inspection. Run the cleanup command after inspection.

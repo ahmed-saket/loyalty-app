@@ -29,10 +29,10 @@ try {
   }
 
   const template = await readFile(new URL("./seed-manager-load.sql", import.meta.url), "utf8");
-  if (template.split("__EXPECTED_STAGING_DATABASE__").length !== 2) {
-    throw new Error("Seed SQL must contain exactly one staging database placeholder.");
+  if (!template.includes("__EXPECTED_STAGING_DATABASE__")) {
+    throw new Error("Seed SQL is missing its staging database placeholder.");
   }
-  await client.query(template.replace("__EXPECTED_STAGING_DATABASE__", expectedDatabase.replace(/'/g, "''")));
+  await client.query(template.replaceAll("__EXPECTED_STAGING_DATABASE__", expectedDatabase.replace(/'/g, "''")));
 
   const seeded = await client.query(
     "SELECT run_id::text,run_code,status,customer_count,transaction_count,from_date::text,to_date::text,seeded_at " +

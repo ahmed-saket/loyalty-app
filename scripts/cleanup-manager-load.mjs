@@ -28,13 +28,12 @@ try {
   }
 
   const template = await readFile(new URL("./cleanup-manager-load.sql", import.meta.url), "utf8");
-  if (template.split("__EXPECTED_STAGING_DATABASE__").length !== 2 ||
-      template.split("__LOAD_TEST_RUN_ID__").length !== 2) {
-    throw new Error("Cleanup SQL must contain exactly one database placeholder and one run ID placeholder.");
+  if (!template.includes("__EXPECTED_STAGING_DATABASE__") || !template.includes("__LOAD_TEST_RUN_ID__")) {
+    throw new Error("Cleanup SQL is missing its database-name or run-ID placeholder.");
   }
   const sql = template
-    .replace("__EXPECTED_STAGING_DATABASE__", expectedDatabase.replace(/'/g, "''"))
-    .replace("__LOAD_TEST_RUN_ID__", runId);
+    .replaceAll("__EXPECTED_STAGING_DATABASE__", expectedDatabase.replace(/'/g, "''"))
+    .replaceAll("__LOAD_TEST_RUN_ID__", runId);
   await client.query(sql);
 
   const remaining = await client.query(

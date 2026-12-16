@@ -35,9 +35,9 @@ button.secondary{background:#f1e9dc;color:#604528;border:1px solid #e5d8c4;box-s
 .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:13px 0 18px;padding:7px;background:#f4eee4;border:1px solid var(--border);border-radius:15px}
 .tabs button{background:transparent;color:#68563f;box-shadow:none;border:1px solid transparent}
 .tabs button[aria-selected="true"]{background:#fff;color:#392819;border-color:#e6d9c6;box-shadow:0 3px 9px rgba(54,39,22,.07)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:11px;margin:14px 0 23px}
-.kpi{min-height:100px;background:linear-gradient(145deg,#fff,#fbf7ef);border:1px solid var(--border);border-radius:15px;padding:13px;color:var(--muted);font-size:12px;font-weight:650;box-shadow:0 5px 15px rgba(54,39,22,.035)}
-.kpi b{display:block;margin-top:6px;color:var(--dark);font-size:clamp(17px,2vw,22px);font-weight:850;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:11px;margin:14px 0 23px}
+.kpi{min-width:0;min-height:100px;background:linear-gradient(145deg,#fff,#fbf7ef);border:1px solid var(--border);border-radius:15px;padding:13px;color:var(--muted);font-size:12px;font-weight:650;box-shadow:0 5px 15px rgba(54,39,22,.035)}
+.kpi b{display:block;max-width:100%;margin-top:6px;color:var(--dark);font-size:clamp(14px,2vw,22px);font-weight:850;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;word-break:break-word}
 .kpi small{display:block;margin-top:4px;font-size:10px;font-weight:500;color:#877d70}
 .section-note{font-size:12px;color:var(--muted);margin:0 0 12px}
 h2{font-size:19px;color:var(--dark);margin:9px 0}
@@ -48,7 +48,15 @@ h3{font-size:16px;color:var(--dark);margin:22px 0 10px}
 .chart-card svg{display:block;width:100%;height:auto;overflow:visible}
 .chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:7px 0}
 .legend-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-inline-end:4px}
-.chart-summary{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:10px;margin-top:5px}details{margin-top:9px;font-size:11px;color:var(--muted)}details summary{cursor:pointer;font-weight:750}
+.chart-summary{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:10px;margin-top:5px}
+.chart-summary>span{min-width:0;overflow-wrap:anywhere}
+.onboarding-card{margin:18px 0;padding:clamp(20px,4vw,36px);border:1px solid var(--border);border-radius:18px;background:linear-gradient(145deg,#fff,#fbf5e9);text-align:center}
+.onboarding-card h3{margin:8px 0;font-size:20px}
+.onboarding-card p{max-width:620px;margin:8px auto 18px;color:var(--muted);font-size:13px}
+.onboarding-card button{min-width:min(100%,220px)}
+.chart-empty{display:flex;min-height:120px;flex-direction:column;justify-content:center}
+.chart-empty p{margin:6px 0;color:var(--muted);font-size:12px}
+details{margin-top:9px;font-size:11px;color:var(--muted)}details summary{cursor:pointer;font-weight:750}
 .wrap{width:100%;overflow:auto;border:1px solid var(--border);border-radius:14px;background:#fff}
 table{width:100%;min-width:850px;border-collapse:separate;border-spacing:0;background:#fff;font-size:12px}
 th,td{padding:11px 10px;border-bottom:1px solid #eee8de;text-align:start;white-space:nowrap;vertical-align:middle}
@@ -63,11 +71,11 @@ dialog{width:min(980px,calc(100% - 28px));max-height:88vh;overflow:auto;backgrou
 dialog::backdrop{background:rgba(32,24,17,.52);backdrop-filter:blur(3px)}
 dialog h3{margin:6px 0 12px;font-size:19px}
 .profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px;margin:12px 0}
-.profile-grid div{border:1px solid var(--border);border-radius:11px;padding:10px;background:#fff;font-size:12px;color:var(--muted)}
-.profile-grid b{display:block;color:var(--dark);font-size:14px;overflow-wrap:anywhere}
-.integrity-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}
-.integrity-summary div{border:1px solid var(--border);border-radius:12px;padding:13px;background:#fff}
-.integrity-summary b{display:block;font-size:22px;color:var(--dark)}
+.profile-grid div{min-width:0;border:1px solid var(--border);border-radius:11px;padding:10px;background:#fff;font-size:12px;color:var(--muted)}
+.profile-grid b{display:block;max-width:100%;color:var(--dark);font-size:14px;overflow-wrap:anywhere;word-break:break-word}
+.integrity-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:12px 0}
+.integrity-summary div{min-width:0;border:1px solid var(--border);border-radius:12px;padding:13px;background:#fff}
+.integrity-summary b{display:block;max-width:100%;font-size:22px;color:var(--dark);overflow-wrap:anywhere;word-break:break-word}
 .status-ok{color:#2e6b42;font-weight:800}.status-warning{color:#a45b20;font-weight:800}
 .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:14px 0}
 .report-actions button{min-height:58px;text-align:start}
@@ -75,7 +83,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
  header{padding:11px 14px}header b{font-size:15px}header img{width:42px;height:42px}
  main,#login{width:calc(100% - 24px)}#login{margin:5vh auto 14px;padding:18px;flex-direction:column;align-items:stretch}
  #app{padding:13px;border-radius:17px}.toolbar,.bar{align-items:stretch}.toolbar input,.toolbar select,.toolbar button,.bar input,.bar select,.bar button{width:100%;min-width:0}
- .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{min-height:83px;padding:10px}.kpi b{font-size:16px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{min-width:0;min-height:83px;padding:10px}.kpi b{font-size:clamp(14px,4vw,16px)}
  .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{width:100%}
  dialog{padding:14px}
 }
@@ -120,10 +128,13 @@ dialog h3{margin:6px 0 12px;font-size:19px}
   <section id="section-overview" class="manager-section">
     <h2>ملخص النشاط التجاري والولاء</h2>
     <p class="section-note">تُعرض مؤشرات المشتريات والاستبدال خلال الفترة المحددة. إجمالي العملاء والنقاط الحالية ومتوسط الإنفاق وتوزيع الفئات هي لقطات حالية لجميع السجلات.</p>
-    <div class="kpis" id="kpis" aria-live="polite"></div>
-    <h3>الاتجاهات والتحليلات</h3>
-    <div class="chart-grid" id="charts"></div>
-    <p id="trend-summary" class="section-note"></p>
+    <div id="overview-empty" class="onboarding-card" hidden aria-live="polite"></div>
+    <div id="overview-content">
+      <div class="kpis" id="kpis" aria-live="polite"></div>
+      <h3>الاتجاهات والتحليلات</h3>
+      <div class="chart-grid" id="charts"></div>
+      <p id="trend-summary" class="section-note"></p>
+    </div>
   </section>
 
   <section id="section-transactions" class="manager-section" hidden>
@@ -189,7 +200,16 @@ const CUR = ${safeCurrency};
 const TZ=${safeTimeZone};
 const esc = (value) => String(value ?? "—").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const numeric = (value) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
-const num = (value) => numeric(value).toLocaleString("en", { maximumFractionDigits: 2 });
+const fullNum = (value) => numeric(value).toLocaleString("en", { maximumFractionDigits: 2 });
+const num = (value) => {
+  const n = numeric(value);
+  return n.toLocaleString("en", {
+    notation: Math.abs(n) >= 1000 ? "compact" : "standard",
+    compactDisplay: "short",
+    maximumFractionDigits: 2
+  });
+};
+const fullMoney = (value) => fullNum(value) + " " + CUR;
 const money = (value) => num(value) + " " + CUR;
 const day = (value) => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-GB", { timeZone:TZ }); };
 const dateOnly = (value) => { const s = String(value ?? ""); return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s) ? s.split("-").reverse().join("/") : day(value); };
@@ -213,6 +233,7 @@ function show(on) {
     overviewSeq++; customerSeq++; ledgerSeq++; profileSeq++; integritySeq++;
     activeCustomerId = null; customerPage = 1; ledgerPage = 1; transactionPage = 1;
     $("profile").close();
+    $("overview-empty").innerHTML = ""; $("overview-empty").hidden = true; $("overview-content").hidden = false;
     $("kpis").innerHTML = ""; $("charts").innerHTML = ""; $("list").innerHTML = ""; $("detail").innerHTML = "";
     $("transactions").innerHTML = ""; $("tx-totals").innerHTML = "";
     $("integrity-results").innerHTML = ""; $("integrity-status").textContent = "لم يتم تشغيل الفحص في هذه الجلسة.";
@@ -302,10 +323,16 @@ function makeKpis(data) {
     ["الفئة الفضية", data.silver, "number", "توزيع حالي لجميع العملاء"],
     ["الفئة الذهبية", data.gold, "number", "توزيع حالي لجميع العملاء"]
   ];
-  $("kpis").innerHTML = groups.map((item) => "<div class='kpi'>" + esc(item[0]) + "<b>" + esc(item[2] === "money" ? money(item[1]) : num(item[1])) + "</b><small>" + esc(item[3]) + "</small></div>").join("");
+  $("kpis").innerHTML = groups.map((item) => {
+    const isMoney = item[2] === "money";
+    const display = isMoney ? money(item[1]) : num(item[1]);
+    const full = isMoney ? fullMoney(item[1]) : fullNum(item[1]);
+    return "<div class='kpi'>" + esc(item[0]) + "<b title='" + esc(full) + "'>" + esc(display) + "</b><small>" + esc(item[3]) + "</small></div>";
+  }).join("");
 }
 function chartCard(title, rows, series) {
-  if (!rows.length) return "<article class='chart-card'><h3>" + esc(title) + "</h3><p class='muted'>لا توجد بيانات خلال الفترة المحددة.</p></article>";
+  const hasValues = Array.isArray(rows) && rows.some((row) => series.some((s) => numeric(row[s.key]) !== 0));
+  if (!hasValues) return "<article class='chart-card chart-empty'><h3>" + esc(title) + "</h3><p>لا توجد قيم مسجلة لهذا المؤشر خلال الفترة المحددة.</p></article>";
   const width = 720, height = 210, left = 38, top = 12, plotW = 660, plotH = 142;
   const max = Math.max(1, ...rows.flatMap((r) => series.map((s) => numeric(r[s.key]))));
   const groupW = plotW / rows.length, gap = Math.max(1, Math.min(5, groupW * .12)), barW = Math.max(1, (groupW - gap * 2) / series.length - 1);
@@ -315,15 +342,18 @@ function chartCard(title, rows, series) {
       const value = numeric(row[s.key]), barH = value / max * (plotH - 12);
       const x = left + index * groupW + gap + si * (barW + 1);
       const y = top + plotH - barH;
-      bars += "<rect x='" + x.toFixed(2) + "' y='" + y.toFixed(2) + "' width='" + Math.max(.8, barW).toFixed(2) + "' height='" + Math.max(0, barH).toFixed(2) + "' rx='2' fill='" + s.color + "'><title>" + esc(row.day) + " – " + esc(s.label) + ": " + esc(num(value)) + "</title></rect>";
+      bars += "<rect x='" + x.toFixed(2) + "' y='" + y.toFixed(2) + "' width='" + Math.max(.8, barW).toFixed(2) + "' height='" + Math.max(0, barH).toFixed(2) + "' rx='2' fill='" + s.color + "'><title>" + esc(row.day) + " – " + esc(s.label) + ": " + esc(fullNum(value)) + "</title></rect>";
     });
   });
   let labels = "";
   const step = Math.max(1, Math.ceil(rows.length / 7));
   rows.forEach((row, i) => { if (i % step === 0 || i === rows.length - 1) labels += "<text x='" + (left + i * groupW + groupW / 2).toFixed(2) + "' y='178' text-anchor='middle' font-size='9' fill='#766e64'>" + esc((/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(row.day)) ? String(row.day).slice(5) : String(row.day))) + "</text>"; });
   const legend = series.map((s) => "<span><i class='legend-dot' style='background:" + s.color + "'></i>" + esc(s.label) + "</span>").join("");
-  const summary = series.map((s) => "<span>" + esc(s.label) + ": <b>" + esc(num(rows.reduce((sum, row) => sum + numeric(row[s.key]), 0))) + "</b></span>").join("");
-  const valueRows = rows.map((row) => "<tr><td>" + esc(row.day) + "</td>" + series.map((s) => "<td>" + esc(num(row[s.key])) + "</td>").join("") + "</tr>").join("");
+  const summary = series.map((s) => {
+    const total = rows.reduce((sum, row) => sum + numeric(row[s.key]), 0);
+    return "<span>" + esc(s.label) + ": <b title='" + esc(fullNum(total)) + "'>" + esc(num(total)) + "</b></span>";
+  }).join("");
+  const valueRows = rows.map((row) => "<tr><td>" + esc(row.day) + "</td>" + series.map((s) => "<td title='" + esc(fullNum(row[s.key])) + "'>" + esc(num(row[s.key])) + "</td>").join("") + "</tr>").join("");
   const valueTable = "<details><summary>عرض القيم الرقمية اليومية</summary><div class='wrap'><table><thead><tr><th>اليوم</th>" + series.map((s) => "<th>" + esc(s.label) + "</th>").join("") + "</tr></thead><tbody>" + valueRows + "</tbody></table></div></details>";
   return "<article class='chart-card'><h3>" + esc(title) + "</h3><div class='chart-legend'>" + legend + "</div><svg viewBox='0 0 " + width + " " + height + "' role='img' aria-label='" + esc(title) + "'><line x1='" + left + "' y1='" + (top + plotH) + "' x2='" + (left + plotW) + "' y2='" + (top + plotH) + "' stroke='#ded5c8'/>" + bars + labels + "</svg><div class='chart-summary'>" + summary + "</div>" + valueTable + "</article>";
 }
@@ -344,14 +374,48 @@ function renderCharts(rows, overviewData) {
   $("charts").innerHTML = charts.join("");
   $("trend-summary").textContent = "تُعرض القيم الرقمية مجمعة أسفل كل رسم. اتجاهات التسجيل والشراء والاستبدال تخص الفترة المحددة، أما توزيع الفئات فيمثل الوضع الحالي.";
 }
+function renderFirstCustomerStep() {
+  $("overview-content").hidden = true;
+  $("overview-empty").hidden = false;
+  $("overview-empty").innerHTML =
+    "<div aria-hidden='true'>✦</div>" +
+    "<h3>ابدأ بتسجيل أول عميل</h3>" +
+    "<p>حسابك جاهز للعمل، لكن لا توجد حسابات عملاء بعد. الخطوة الأولى هي دعوة عميل للتسجيل في برنامج الولاء؛ يمكنه إنشاء حسابه بنفسه والحصول على بطاقة QR.</p>" +
+    "<button id='first-step-action' type='button'>فتح صفحة تسجيل العملاء</button>";
+  $("first-step-action").addEventListener("click", () => { window.location.href = "/register"; }, { once: true });
+}
 async function loadOverview() {
   if (!selectedRangeValid()) { setMessage("يرجى اختيار فترة صحيحة."); return; }
   const seq = ++overviewSeq, r = dateRange();
-  updatePeriodLabel(); $("kpis").textContent = "جارٍ تحميل المؤشرات…"; $("charts").textContent = "جارٍ تحميل التحليلات…";
+  updatePeriodLabel();
+  $("overview-empty").hidden = true; $("overview-content").hidden = false;
+  $("kpis").textContent = "جارٍ تحميل المؤشرات…"; $("charts").textContent = "جارٍ تحميل التحليلات…";
   const params = new URLSearchParams(r);
   const results = await Promise.all([api("overview?" + params), api("analytics?" + params)]);
   if (seq !== overviewSeq) return;
-  makeKpis(results[0]); renderCharts(results[1].rows || [], results[0]);
+  const overview = results[0];
+  if (!overview || typeof overview !== "object" || !Object.prototype.hasOwnProperty.call(overview, "customers")) {
+    throw new Error("استجابة ملخص لوحة المدير غير مكتملة.");
+  }
+  if (numeric(overview.customers) === 0) {
+    renderFirstCustomerStep();
+    return;
+  }
+  if (!Array.isArray(results[1]?.rows)) throw new Error("استجابة التحليلات غير مكتملة.");
+  makeKpis(overview); renderCharts(results[1].rows, overview);
+}
+function tableCell(value, fullValue) {
+  const title = fullValue === undefined ? "" : " title='" + esc(fullValue) + "'";
+  return "<td" + title + ">" + esc(value) + "</td>";
+}
+function metricCard(label, value, isMoney = false) {
+  const display = isMoney ? money(value) : num(value);
+  const full = isMoney ? fullMoney(value) : fullNum(value);
+  return "<div>" + esc(label) + "<b title='" + esc(full) + "'>" + esc(display) + "</b></div>";
+}
+function profileField(label, value, fullValue) {
+  const title = fullValue === undefined ? "" : " title='" + esc(fullValue) + "'";
+  return "<div>" + esc(label) + "<b" + title + ">" + esc(value) + "</b></div>";
 }
 function table(headers, rows, emptyText) {
   return "<thead><tr>" + headers.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" + (rows.join("") || "<tr><td colspan='" + headers.length + "'>" + esc(emptyText || "لا توجد بيانات") + "</td></tr>") + "</tbody>";
@@ -361,10 +425,15 @@ async function loadCustomers() {
   const params = new URLSearchParams({ search: $("search").value, tier: $("tier").value, sort: $("sort").value, page: String(customerPage), size: "25" });
   const data = await api("customers?" + params);
   if (seq !== customerSeq) return;
-  $("list").innerHTML = table(["رقم","الاسم","الهاتف","التسجيل","المستوى","النقاط","الإنفاق الصافي المسجل","آخر نشاط","حالة QR"],
-    data.rows.map((c) => "<tr><td><button type='button' data-customer-id='" + Number(c.id) + "'>" + Number(c.id) + "</button></td>" +
-      [c.full_name,c.phone,day(c.created_at),c.tier,num(c.points),money(c.total_spent_lyd),day(c.last_activity),c.qr_status].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"));
+  const customerRows = data.rows.map((c) => "<tr><td><button type='button' data-customer-id='" + Number(c.id) + "'>" + Number(c.id) + "</button></td>" +
+    [
+      tableCell(c.full_name),tableCell(c.phone),tableCell(day(c.created_at)),tableCell(c.tier),
+      tableCell(num(c.points),fullNum(c.points)),tableCell(money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)),
+      tableCell(day(c.last_activity)),tableCell(c.qr_status)
+    ].join("") + "</tr>");
+  $("list").innerHTML = table(["رقم","الاسم","الهاتف","التسجيل","المستوى","النقاط","الإنفاق الصافي المسجل","آخر نشاط","حالة QR"], customerRows);
   $("info").textContent = "صفحة " + customerPage + " — " + num(data.total) + " عميل";
+  $("info").title = fullNum(data.total);
   $("prev").disabled = customerPage <= 1; $("next").disabled = customerPage * data.size >= data.total;
 }
 async function openCustomer(id) {
@@ -374,8 +443,13 @@ async function openCustomer(id) {
   if (seq !== profileSeq) return;
   const c = data.customer, a = data.activity || {};
   $("detail").innerHTML = "<h3>" + esc(c.full_name) + " (#" + Number(c.id) + ")</h3><div class='profile-grid'>" +
-    [["الهاتف",c.phone],["البريد",c.email],["تاريخ الميلاد",dateOnly(c.date_of_birth)],["تاريخ التسجيل",day(c.created_at)],["المستوى",c.tier],["النقاط الحالية",num(c.points)],["الإنفاق المسجل",money(c.total_spent_lyd)],["حالة QR",c.qr_status],["إجمالي المشتريات",money(a.gross_purchases)],["مرتجعات المشتريات",money(a.purchase_refunds)],["صافي المشتريات",money(a.net_purchases)],["الاستبدالات",money(a.redemptions)],["آخر نشاط",day(a.last_activity)]]
-      .map((pair) => "<div>" + esc(pair[0]) + "<b>" + esc(pair[1]) + "</b></div>").join("") + "</div>" +
+    [
+      ["الهاتف",c.phone],["البريد",c.email],["تاريخ الميلاد",dateOnly(c.date_of_birth)],["تاريخ التسجيل",day(c.created_at)],
+      ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["الإنفاق المسجل",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
+      ["حالة QR",c.qr_status],["إجمالي المشتريات",money(a.gross_purchases),fullMoney(a.gross_purchases)],
+      ["مرتجعات المشتريات",money(a.purchase_refunds),fullMoney(a.purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
+      ["الاستبدالات",money(a.redemptions),fullMoney(a.redemptions)],["آخر نشاط",day(a.last_activity)]
+    ].map((pair) => profileField(pair[0],pair[1],pair[2])).join("") + "</div>" +
     "<h3>سجل عمليات العميل</h3><div class='wrap'><table id='profile-transactions'></table></div>" +
     "<div class='pager'><button id='load-more-transactions' class='secondary' type='button'>عرض عمليات أقدم</button><span id='transaction-count' class='muted'></span></div>";
   renderProfileTransactions(data);
@@ -383,9 +457,10 @@ async function openCustomer(id) {
 }
 function renderProfileTransactions(data, append) {
   const rows = (data.transactions || []).map((x) => "<tr>" + [
-    x.id,day(x.created_at),{EARN:"شراء (EARN)",REDEEM:"استبدال (REDEEM)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type,
-    money(x.amount_lyd),num(x.points_delta),x.note,x.reference_tx_id || "—"
-  ].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>").join("");
+    tableCell(x.id),tableCell(day(x.created_at)),tableCell({EARN:"شراء (EARN)",REDEEM:"استبدال (REDEEM)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type),
+    tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
+    tableCell(x.note),tableCell(x.reference_tx_id || "—")
+  ].join("") + "</tr>").join("");
   if (append) $("profile-transactions").querySelector("tbody").insertAdjacentHTML("beforeend", rows);
   else $("profile-transactions").innerHTML = table(["رقم","التاريخ","النوع","المبلغ","تغير النقاط","ملاحظة","العملية الأصلية"], [rows], "لا توجد عمليات");
   const shown = Math.min(data.transactionPage * data.transactionSize, data.transactionTotal);
@@ -425,14 +500,19 @@ async function loadLedger() {
   }
   $("transactions").innerHTML = table(["رقم العملية","التاريخ","العميل","رقم العميل","النوع","المبلغ","تغير النقاط","معرّف العملية","العملية الأصلية","ملاحظة"],
     data.rows.map((x) => "<tr>" + [
-      x.id,day(x.created_at),x.customer_name,x.customer_id,x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال"),money(x.amount_lyd),num(x.points_delta),x.operation_id || "—",x.reference_tx_id || "—",x.note
-    ].map((v) => "<td>" + esc(v) + "</td>").join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");
+      tableCell(x.id),tableCell(day(x.created_at)),tableCell(x.customer_name),tableCell(x.customer_id),
+      tableCell(x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال")),
+      tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
+      tableCell(x.operation_id || "—"),tableCell(x.reference_tx_id || "—"),tableCell(x.note)
+    ].join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");
   const t = data.totals || {};
   $("tx-totals").innerHTML = [
-    ["عدد النتائج",num(data.total)],["مشتريات",money(t.gross_purchases)],["مرتجعات مشتريات",money(t.purchase_refunds)],
-    ["استبدالات",money(t.redemptions)],["استبدالات معكوسة",money(t.reversed_redemptions)],["صافي المشتريات",money(numeric(t.gross_purchases)-numeric(t.purchase_refunds))]
-  ].map((pair) => "<div>" + esc(pair[0]) + "<b>" + esc(pair[1]) + "</b></div>").join("");
+    metricCard("عدد النتائج",data.total),metricCard("مشتريات",t.gross_purchases,true),metricCard("مرتجعات مشتريات",t.purchase_refunds,true),
+    metricCard("استبدالات",t.redemptions,true),metricCard("استبدالات معكوسة",t.reversed_redemptions,true),
+    metricCard("صافي المشتريات",numeric(t.gross_purchases)-numeric(t.purchase_refunds),true)
+  ].join("");
   $("tx-info").textContent = "صفحة " + ledgerPage + " — " + num(data.total) + " عملية";
+  $("tx-info").title = fullNum(data.total);
   $("tx-prev").disabled = ledgerPage <= 1; $("tx-next").disabled = ledgerPage * data.size >= data.total;
 }
 async function runIntegrity() {
@@ -446,7 +526,11 @@ async function runIntegrity() {
     const issues = numeric(s.inconsistent_customer_count) + numeric(s.invalid_transaction_count) + numeric(s.potential_duplicate_phone_group_count) + numeric(s.duplicate_reversal_reference_count);
     $("integrity-status").textContent = "اكتمل الفحص في " + day(data.checked_at) + ". هذا وقت الفحص الحالي وليس تاريخاً محفوظاً لفحوص سابقة.";
     $("integrity-results").innerHTML = "<p class='" + (issues ? "status-warning" : "status-ok") + "'>" + (issues ? "تم العثور على عناصر تحتاج إلى مراجعة." : "لم يتم العثور على اختلافات ضمن الفحوص المنفذة.") + "</p>" +
-      "<div class='integrity-summary'>" + [["عملاء غير متطابقين",s.inconsistent_customer_count],["عمليات غير صالحة",s.invalid_transaction_count],["مجموعات هواتف محتملة التكرار",s.potential_duplicate_phone_group_count],["مراجع مرتجعات مكررة",s.duplicate_reversal_reference_count],["العملاء المفحوصون",s.customers_scanned]].map((pair) => "<div>" + esc(pair[0]) + "<b>" + num(pair[1]) + "</b></div>").join("") + "</div>" +
+      "<div class='integrity-summary'>" + [
+        metricCard("عملاء غير متطابقين",s.inconsistent_customer_count),metricCard("عمليات غير صالحة",s.invalid_transaction_count),
+        metricCard("مجموعات هواتف محتملة التكرار",s.potential_duplicate_phone_group_count),
+        metricCard("مراجع مرتجعات مكررة",s.duplicate_reversal_reference_count),metricCard("العملاء المفحوصون",s.customers_scanned)
+      ].join("") + "</div>" +
       sectionTable("اختلافات أرصدة العملاء والإنفاق",["رقم العميل","العميل","النقاط المسجلة","النقاط المتوقعة","فرق النقاط","الإنفاق المسجل","الإنفاق المتوقع","المستوى المسجل","المستوى المتوقع"],data.inconsistent_customers || [],["customer_id","customer_name","stored_points","expected_points","points_difference","stored_spending","expected_spending","stored_tier","expected_tier"]) +
       sectionTable("سجلات عمليات غير صالحة",["العملية","العميل","النوع","المبلغ","النقاط","العملية الأصلية","المشكلة"],data.invalid_transactions || [],["transaction_id","customer_id","tx_type","amount_lyd","points_delta","reference_tx_id","issue"]) +
       sectionTable("مجموعات أرقام الهواتف المحتمل تكرارها",["الهاتف بعد التوحيد","العملاء"],(data.duplicate_phone_groups || []).map((g) => ({normalized_phone:g.normalized_phone,customers:g.customers.map((c) => c.customer_id + " – " + c.customer_name + " (" + c.stored_phone + ")").join(" | ")})),["normalized_phone","customers"]) +

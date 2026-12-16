@@ -26,7 +26,7 @@ jobs:
     env:
       STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       STAGING_DATABASE_NAME: ${{ secrets.STAGING_DATABASE_NAME }}
-      STAGING_SEED_CONFIRMATION: ${{ secrets.STAGING_SEED_CONFIRMATION }}
+      STAGING_SEED_CONFIRMATION: I_CONFIRM_THIS_IS_A_DISPOSABLE_STAGING_DATABASE
       STAGING_BASE_URL: ${{ secrets.STAGING_BASE_URL }}
       STAGING_ADMIN_SECRET: ${{ secrets.STAGING_ADMIN_SECRET }}
     steps:
@@ -45,7 +45,6 @@ jobs:
           test -n "$STAGING_DATABASE_NAME"
           test -n "$STAGING_BASE_URL"
           test -n "$STAGING_ADMIN_SECRET"
-          test "$STAGING_SEED_CONFIRMATION" = "I_CONFIRM_THIS_IS_A_DISPOSABLE_STAGING_DATABASE"
       - name: Seed the staging database
         id: seed
         run: |

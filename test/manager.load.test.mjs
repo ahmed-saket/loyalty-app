@@ -33,6 +33,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     // database's public tables and customer/transaction records are untouched.
     await client.query('CREATE SCHEMA "' + schema + '"');
     await client.query('SET search_path TO "' + schema + '"');
+    await client.query("SET TIME ZONE 'UTC'");
     const canonicalSchema = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
     await client.query(canonicalSchema);
 
@@ -65,7 +66,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
            WHEN closing_points >= 300 THEN 'فضي'
            ELSE 'برونزي'
          END,
-         NOW() - ((g % $2) * INTERVAL '1 day')
+         DATE_TRUNC('day', NOW()) - ((g % $2) * INTERVAL '1 day') + INTERVAL '12 hours'
        FROM balances`,
       [CUSTOMER_COUNT,DAYS]
     );
@@ -80,8 +81,8 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
          20 + (c.id % 15) * 10,
          'Synthetic load-test purchase',
          'load-earn-' || c.id || '-' || series.slot,
-         NOW() - ((c.id % $1) * INTERVAL '1 day')
-              - ((9 - series.slot) * INTERVAL '1 minute')
+         DATE_TRUNC('day', NOW()) - ((c.id % $1) * INTERVAL '1 day')
+              + INTERVAL '12 hours' - ((9 - series.slot) * INTERVAL '1 minute')
        FROM customers c
        CROSS JOIN generate_series(1,8) AS series(slot)`,
       [DAYS]
@@ -97,7 +98,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
          -50,
          'Synthetic load-test redemption',
          'load-redeem-' || c.id,
-         NOW() - ((c.id % $1) * INTERVAL '1 day') - INTERVAL '30 seconds'
+         DATE_TRUNC('day', NOW()) - ((c.id % $1) * INTERVAL '1 day') + INTERVAL '12 hours 1 minute'
        FROM customers c`,
       [DAYS]
     );
@@ -130,7 +131,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
          original.id,
          'Synthetic load-test reversal',
          'load-refund-' || original.customer_id,
-         NOW() - ((original.customer_id % $1) * INTERVAL '1 day')
+         DATE_TRUNC('day', NOW()) - ((original.customer_id % $1) * INTERVAL '1 day') + INTERVAL '13 hours'
        FROM refund_sources
        JOIN transactions original ON original.id = refund_sources.original_id`,
       [DAYS]
@@ -272,7 +273,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     assert.equal(integrity.data.summary.customers_scanned, CUSTOMER_COUNT);
     assert.equal(integrity.data.summary.inconsistent_customer_count, 0);
     assert.equal(integrity.data.summary.invalid_transaction_count, 0);
-    assert.equal(integrity.data.summary.duplicate_phone_group_count, 0);
+    assert.equal(integrity.data.summary.potential_duplicate_phone_group_count, 0);
     assert.equal(integrity.data.summary.duplicate_reversal_reference_count, 0);
 
     // Capture representative execution plans for deep customer and ledger

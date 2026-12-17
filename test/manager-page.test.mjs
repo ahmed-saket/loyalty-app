@@ -8,7 +8,7 @@ test("empty manager accounts get a first-customer onboarding action", () => {
   assert.match(html, /id="overview-empty" class="onboarding-card" hidden/);
   assert.match(html, /function renderFirstCustomerStep\(\)/);
   assert.match(html, /ابدأ بتسجيل أول عميل/);
-  assert.match(html, /window\.location\.href = "\/register"/);
+  assert.match(html, /window\.location\.href = "\/internal\/register"/);
 });
 
 test("large dashboard numbers are compact but retain full hover values", () => {

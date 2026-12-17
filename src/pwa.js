@@ -18,8 +18,8 @@ function bodyMarkup(audience) {
   <a href="/" data-pwa-route="/" aria-label="بطاقة العميل"><span aria-hidden="true">▣</span><small>بطاقة العميل</small></a>
   <a href="/register" data-pwa-route="/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>`
     : `
-  <a href="/" data-pwa-route="/" aria-label="بطاقة العميل"><span aria-hidden="true">▣</span><small>بطاقة العميل</small></a>
-  <a href="/register" data-pwa-route="/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>
+  <a href="/internal/card" data-pwa-route="/internal/card" aria-label="بطاقات العملاء"><span aria-hidden="true">▣</span><small>بطاقات العملاء</small></a>
+  <a href="/internal/register" data-pwa-route="/internal/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>
   <a href="/staff" data-pwa-route="/staff" aria-label="واجهة الكاشير"><span aria-hidden="true">▤</span><small>الكاشير</small></a>
   <a href="/manager" data-pwa-route="/manager" aria-label="لوحة المدير"><span aria-hidden="true">⚙</span><small>المدير</small></a>`;
   const columnCount = isCustomer ? 2 : 4;

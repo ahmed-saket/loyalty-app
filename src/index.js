@@ -210,13 +210,23 @@ export default {
       });
     }
 
-    // HTML Pages
+    // Customer-facing pages: only the customer card and self-registration.
     if (request.method === "GET" && pathname === "/") {
       return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });
     }
 
     if (request.method === "GET" && pathname === "/register") {
       return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });
+    }
+
+    // Internal application pages: same underlying UI, with the full staff/manager navigation.
+    // These dedicated URLs prevent internal users from accidentally switching to the customer shell.
+    if (request.method === "GET" && pathname === "/internal/card") {
+      return htmlResponse(renderCustomerPage({ brandName, currency }));
+    }
+
+    if (request.method === "GET" && pathname === "/internal/register") {
+      return htmlResponse(renderRegistrationPage({ brandName, currency }));
     }
 
     if (request.method === "GET" && pathname === "/staff") {

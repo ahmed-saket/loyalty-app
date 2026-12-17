@@ -84,8 +84,8 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
   });
 }
 
-function htmlResponse(html, status = 200) {
-  return new Response(withPwaShell(html), {
+function htmlResponse(html, status = 200, { audience = "internal" } = {}) {
+  return new Response(withPwaShell(html, { audience }), {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -212,11 +212,11 @@ export default {
 
     // HTML Pages
     if (request.method === "GET" && pathname === "/") {
-      return htmlResponse(renderCustomerPage({ brandName, currency }));
+      return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });
     }
 
     if (request.method === "GET" && pathname === "/register") {
-      return htmlResponse(renderRegistrationPage({ brandName, currency }));
+      return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });
     }
 
     if (request.method === "GET" && pathname === "/staff") {

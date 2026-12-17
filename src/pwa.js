@@ -1,5 +1,6 @@
-const HEAD_MARKUP = `
-<link rel="manifest" href="/manifest.webmanifest">
+function headMarkup(manifestHref) {
+  return `
+<link rel="manifest" href="${manifestHref}">
 <meta name="theme-color" content="#251a12">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -8,13 +9,28 @@ const HEAD_MARKUP = `
 <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg">
 <link rel="apple-touch-icon" href="/logo.jpg">
 `;
+}
 
-const BODY_MARKUP = `
-<nav class="pwa-dock" aria-label="التنقل بين أقسام التطبيق">
+function bodyMarkup(audience) {
+  const isCustomer = audience === "customer";
+  const navigation = isCustomer
+    ? `
+  <a href="/" data-pwa-route="/" aria-label="بطاقة العميل"><span aria-hidden="true">▣</span><small>بطاقة العميل</small></a>
+  <a href="/register" data-pwa-route="/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>`
+    : `
   <a href="/" data-pwa-route="/" aria-label="بطاقة العميل"><span aria-hidden="true">▣</span><small>بطاقة العميل</small></a>
   <a href="/register" data-pwa-route="/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>
   <a href="/staff" data-pwa-route="/staff" aria-label="واجهة الكاشير"><span aria-hidden="true">▤</span><small>الكاشير</small></a>
-  <a href="/manager" data-pwa-route="/manager" aria-label="لوحة المدير"><span aria-hidden="true">⚙</span><small>المدير</small></a>
+  <a href="/manager" data-pwa-route="/manager" aria-label="لوحة المدير"><span aria-hidden="true">⚙</span><small>المدير</small></a>`;
+  const columnCount = isCustomer ? 2 : 4;
+  const dockWidth = isCustomer ? "440px" : "680px";
+  const navigationLabel = isCustomer
+    ? "التنقل بين بطاقة العميل والتسجيل"
+    : "التنقل بين أقسام التطبيق";
+
+  return `
+<nav class="pwa-dock" aria-label="${navigationLabel}">
+${navigation}
 </nav>
 <button id="pwa-install-button" class="pwa-install-button" type="button">تثبيت التطبيق</button>
 <style data-pwa-styles>
@@ -22,8 +38,8 @@ const BODY_MARKUP = `
   .pwa-dock {
     position: fixed; z-index: 1000; left: 50%;
     bottom: calc(10px + env(safe-area-inset-bottom));
-    transform: translateX(-50%); width: min(680px, calc(100% - 20px));
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+    transform: translateX(-50%); width: min(${dockWidth}, calc(100% - 20px));
+    display: grid; grid-template-columns: repeat(${columnCount}, minmax(0, 1fr)); gap: 4px;
     padding: 8px; border: 1px solid rgba(139, 98, 52, .2); border-radius: 19px;
     background: rgba(255, 253, 249, .96); box-shadow: 0 10px 32px rgba(37, 26, 18, .18);
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -107,14 +123,20 @@ const BODY_MARKUP = `
 })();
 </script>
 `;
+}
 
-export function withPwaShell(html) {
+export function withPwaShell(html, options = {}) {
+  const audience = options?.audience === "customer" ? "customer" : "internal";
+  const manifestHref = audience === "customer"
+    ? "/customer-manifest.webmanifest"
+    : "/manifest.webmanifest";
   let output = String(html ?? "");
-  if (!output.includes('rel="manifest" href="/manifest.webmanifest"')) {
-    output = output.replace("</head>", HEAD_MARKUP + "\n</head>");
+
+  if (!output.includes(`rel="manifest" href="${manifestHref}"`)) {
+    output = output.replace("</head>", headMarkup(manifestHref) + "\n</head>");
   }
-  if (!output.includes('data-pwa-runtime')) {
-    output = output.replace("</body>", BODY_MARKUP + "\n</body>");
+  if (!output.includes("data-pwa-runtime")) {
+    output = output.replace("</body>", bodyMarkup(audience) + "\n</body>");
   }
   return output;
 }

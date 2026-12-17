@@ -5,7 +5,7 @@
   "description": "تطبيق موحد لبطاقات العملاء والتسجيل والكاشير ولوحة المدير.",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "/",
+  "start_url": "/internal/card",
   "scope": "/",
   "display": "standalone",
   "display_override": [
@@ -39,7 +39,7 @@
       "name": "تسجيل عميل جديد",
       "short_name": "التسجيل",
       "description": "فتح صفحة التسجيل الذاتي",
-      "url": "/register",
+      "url": "/internal/register",
       "icons": [
         {
           "src": "/pwa-icon-192.svg",

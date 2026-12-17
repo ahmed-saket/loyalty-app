@@ -382,7 +382,7 @@ function renderFirstCustomerStep() {
     "<h3>ابدأ بتسجيل أول عميل</h3>" +
     "<p>حسابك جاهز للعمل، لكن لا توجد حسابات عملاء بعد. الخطوة الأولى هي دعوة عميل للتسجيل في برنامج الولاء؛ يمكنه إنشاء حسابه بنفسه والحصول على بطاقة QR.</p>" +
     "<button id='first-step-action' type='button'>فتح صفحة تسجيل العملاء</button>";
-  $("first-step-action").addEventListener("click", () => { window.location.href = "/register"; }, { once: true });
+  $("first-step-action").addEventListener("click", () => { window.location.href = "/internal/register"; }, { once: true });
 }
 async function loadOverview() {
   if (!selectedRangeValid()) { setMessage("يرجى اختيار فترة صحيحة."); return; }

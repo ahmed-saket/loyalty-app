@@ -218,10 +218,12 @@ function safeClickUrl(value) {
 }
 async function scheduleBirthdays(sql, timeZone) {
   const rows = await sql(
-    "SELECT c.id FROM customers c WHERE c.date_of_birth::text ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])
+    "SELECT c.id FROM customers c WHERE c.date_of_birth IS NOT NULL " +
+    "AND c.date_of_birth::text ~ $2 " +
+    "AND RIGHT(c.date_of_birth::text,5)=TO_CHAR((NOW() AT TIME ZONE $1)::date,'MM-DD') " +
     "AND NOT EXISTS (SELECT 1 FROM customer_notification_events e WHERE e.event_key=" +
     "'birthday:' || c.id || ':' || TO_CHAR(NOW() AT TIME ZONE $1,'YYYY')) ORDER BY c.id LIMIT 250",
-    [timeZone]
+    [timeZone, "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"]
   );
   const yearRows = await sql("SELECT TO_CHAR(NOW() AT TIME ZONE $1,'YYYY') AS year", [timeZone]);
   const year = yearRows[0]?.year || new Date().getUTCFullYear();

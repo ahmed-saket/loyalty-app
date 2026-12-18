@@ -76,12 +76,7 @@
     if (!("Notification" in window)) return;
     if (Notification.permission !== "granted") {
       if (Notification.permission === "denied") {
-        try {
-          await postJson("/api/engagement/permissions", {
-            notification_permission: "denied",
-            geolocation_permission: safeGeoPermission()
-          });
-        } catch {}
+        try { await postJson("/api/engagement/unsubscribe", {}); } catch {}
       }
       return;
     }
@@ -140,17 +135,24 @@
     monitoring = true;
     try {
       if (navigator.permissions && typeof navigator.permissions.query === "function") {
-        const permission = await navigator.permissions.query({ name: "geolocation" });
-        if (permission.state !== "granted" || document.hidden) {
-          monitoring = false;
+        try {
+          const permission = await navigator.permissions.query({ name: "geolocation" });
           if (permission.state === "denied") {
+            monitoring = false;
             try { localStorage.setItem(GEO_PERMISSION_KEY, "denied"); } catch {}
             postJson("/api/engagement/permissions", {
               notification_permission: ("Notification" in window ? Notification.permission : "unsupported"),
               geolocation_permission: "denied"
             }).catch(() => {});
+            return;
           }
-          return;
+          if (permission.state !== "granted" || document.hidden) {
+            monitoring = false;
+            return;
+          }
+        } catch {
+          // Some browsers reject the Permissions API descriptor. The stored grant came
+          // from the registration click; watchPosition remains the authoritative check.
         }
       }
       if (document.hidden) {

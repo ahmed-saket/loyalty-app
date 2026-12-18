@@ -47,6 +47,7 @@ export function renderRegistrationPage({ brandName, currency }) {
           <span>أوافق على سياسة الخصوصية وشروط وأحكام برنامج الولاء لمتجر ${safeBrand}.</span>
         </label>
 
+        <p class="section-note" style="margin-top:12px">عند الضغط على إتمام التسجيل سيطلب المتصفح إذن الإشعارات والموقع. نستخدم الموقع للتحقق من القرب أثناء فتح التطبيق فقط؛ رفض أي إذن لا يمنع إتمام العضوية.</p>
         <button type="button" id="r-submit" class="full">${lucideIcon("userPlus")} إتمام التسجيل وإصدار رمز QR</button>
         <div id="r-msg" class="msg"></div>
 

@@ -485,7 +485,7 @@ test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned a
     });
 
     const outbox = await client.query(
-      "SELECT customer_id,subscription_id,category,title,body,campaign_id,status FROM notification_outbox"
+      "SELECT id,customer_id,subscription_id,category,title,body,campaign_id,status FROM notification_outbox"
     );
     assert.equal(outbox.rowCount, 1);
     assert.equal(outbox.rows[0].customer_id, customerId);

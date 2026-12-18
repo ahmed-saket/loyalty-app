@@ -1071,12 +1071,35 @@ export default {
     }
   },
   async scheduled(controller, env, ctx) {
-    if (!env.DATABASE_URL || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+    if (!env.DATABASE_URL) {
+      console.error(JSON.stringify({
+        event: "scheduled_engagement_skipped",
+        reason: "DATABASE_URL_NOT_CONFIGURED",
+        cron: controller?.cron || null,
+      }));
+      return;
+    }
+
     const sql = neon(env.DATABASE_URL);
-    ctx.waitUntil(
-      runScheduledEngagement(sql, env).catch((error) => {
-        console.error(JSON.stringify({ event: "scheduled_engagement_failed", message: error?.message || String(error) }));
-      })
-    );
+    ctx.waitUntil((async () => {
+      try {
+        // Campaigns and automatic events must still be queued when VAPID is absent.
+        // runScheduledEngagement keeps outbox delivery pending until both keys exist.
+        const result = await runScheduledEngagement(sql, env);
+        console.log(JSON.stringify({
+          event: "scheduled_engagement_completed",
+          cron: controller?.cron || null,
+          scheduled: result.scheduled,
+          delivered: result.delivered,
+          vapid_configured: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+        }));
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: "scheduled_engagement_failed",
+          cron: controller?.cron || null,
+          message: error?.message || String(error),
+        }));
+      }
+    })());
   },
 };

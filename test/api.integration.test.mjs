@@ -43,15 +43,23 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     await db.query("SET search_path TO public");
     await db.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
     env = { DATABASE_URL: databaseUrl, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321", CUSTOMER_SESSION_SECRET: "integration-test-customer-session-secret-0123456789" };
-    const tableCheck = await db.query("SELECT to_regclass('registration_rate_limits') AS registration_table");
+    const tableCheck = await db.query(
+      "SELECT current_database() AS database_name,current_schema() AS schema_name," +
+      "current_schemas(true) AS search_path,to_regclass('public.registration_rate_limits') AS qualified_table," +
+      "to_regclass('registration_rate_limits') AS registration_table"
+    );
     assert.ok(tableCheck.rows[0].registration_table, "test database schema must include registration rate limits");
     const adapterSql = shim.neon(databaseUrl);
     const adapterTableCheck = await adapterSql(
-      "SELECT current_database() AS database_name,current_schema() AS schema_name," +
+      "SELECT current_database() AS database_name,current_user AS database_user,current_schema() AS schema_name," +
+      "current_schemas(true) AS search_path,to_regclass('public.registration_rate_limits') AS qualified_table," +
       "to_regclass('registration_rate_limits') AS registration_table"
     );
     assert.ok(adapterTableCheck[0].registration_table,
-      "test Neon adapter must resolve the same public database tables as the setup client");
+      "test Neon adapter must resolve initialized database tables: " + JSON.stringify({
+        direct: tableCheck.rows[0],
+        adapter: adapterTableCheck[0],
+      }));
   });
 
   beforeEach(async () => {

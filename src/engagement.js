@@ -9,6 +9,30 @@ const CATEGORIES = new Set(["BIRTHDAY", "NEARBY", "PROMOTION", "LOYALTY", "INACT
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export function isValidVapidSubject(value) {
+  const subject = String(value || "").trim();
+  if (!subject || /(your-domain\\.example|example\\.invalid|nafaes\\.example|replace[_ -]?with|placeholder)/i.test(subject)) {
+    return false;
+  }
+  if (/^mailto:/i.test(subject)) {
+    const email = subject.slice(7).split(/[?#]/, 1)[0];
+    return /^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$/.test(email) &&
+      !/\\.(?:example|invalid|test)$/i.test(email);
+  }
+  try {
+    const url = new URL(subject);
+    return url.protocol === "https:" && Boolean(url.hostname) &&
+      !url.username && !url.password &&
+      !/\\.(?:example|invalid|test)$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function isPushDeliveryReady(env = {}) {
+  return Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && isValidVapidSubject(env.VAPID_SUBJECT));
+}
+
 function bytesToBase64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -301,7 +325,8 @@ async function processCampaignBatch(sql) {
   return ids.length;
 }
 async function deliverOutbox(sql, env) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return 0;
+  // Keep queued notifications pending until a real, monitored VAPID contact is configured.
+  if (!isPushDeliveryReady(env)) return 0;
   const rows = await sql(
     "WITH picked AS (SELECT id FROM notification_outbox WHERE (status='PENDING' AND next_attempt_at<=NOW()) " +
     "OR (status='SENDING' AND claimed_at<NOW()-INTERVAL '10 minutes') " +
@@ -310,7 +335,7 @@ async function deliverOutbox(sql, env) {
     "FROM picked WHERE o.id=picked.id RETURNING o.id,o.customer_id,o.subscription_id,o.category,o.title,o.body,o.click_url,o.attempt_count", []
   );
   const vapid = {
-    subject: String(env.VAPID_SUBJECT || "mailto:notifications@nafaes.example"),
+    subject: String(env.VAPID_SUBJECT).trim(),
     publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY,
   };
   let processed = 0;

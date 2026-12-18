@@ -138,7 +138,10 @@ test("scheduled campaigns are queued even when VAPID delivery keys are not confi
   assert.deepEqual(result, { scheduled: 1, delivered: 0 });
   assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='PROCESSING'")));
   assert.ok(calls.some((query) => query.includes("INSERT INTO notification_outbox")));
-  assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='COMPLETED'")));
+  assert.ok(calls.some((query) =>
+    query.includes("UPDATE notification_campaigns SET last_customer_id") &&
+    query.includes("THEN 'COMPLETED'")
+  ), "campaign should be completed when its final recipient batch is below 100");
   assert.equal(calls.some((query) => query.includes("WITH picked AS")), false,
     "delivery stays paused until both VAPID keys are configured");
 });

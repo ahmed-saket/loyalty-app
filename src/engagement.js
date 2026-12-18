@@ -121,6 +121,8 @@ export async function recordCashierVisit(sql, customerId, transactionId = null) 
 }
 export async function enqueueLoyaltyNotification(sql, transaction) {
   if (!transaction || !transaction.id || !transaction.customer_id) return;
+  const [settings] = await sql("SELECT loyalty_enabled FROM notification_settings WHERE id=1", []);
+  if (!settings || !settings.loyalty_enabled) return;
   const type = String(transaction.tx_type || "");
   const content = type === "EARN"
     ? { title: "تمت إضافة نقاط إلى رصيدك", body: "تم تسجيل مشترياتك وإضافة النقاط إلى بطاقة الولاء." }
@@ -211,8 +213,8 @@ async function scheduleInactivity(sql, settings) {
   const rows = await sql(
     "SELECT c.id,c.last_visit_at FROM customers c WHERE c.last_visit_at IS NOT NULL " +
     "AND c.last_visit_at <= NOW()-make_interval(days=>$1::int) " +
-    "AND NOT EXISTS (SELECT 1 FROM customer_notification_events e WHERE e.customer_id=c.id " +
-    "AND e.category='INACTIVITY' AND e.metadata->>'visit_at'=c.last_visit_at::text) " +
+    "AND NOT EXISTS (SELECT 1 FROM customer_notification_events e WHERE e.event_key=" +
+    "'inactive:' || c.id || ':' || TO_CHAR(c.last_visit_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) " +
     "ORDER BY c.last_visit_at,c.id LIMIT 250", [days]
   );
   for (const row of rows) {
@@ -330,7 +332,7 @@ export async function runScheduledEngagement(sql, env) {
   let scheduled = 0;
   if (settings.birthday_enabled) scheduled += await scheduleBirthdays(sql, settings.business_time_zone || "Africa/Tripoli");
   if (settings.inactivity_enabled) scheduled += await scheduleInactivity(sql, settings);
-  scheduled += await processCampaignBatch(sql);
+  if (settings.campaigns_enabled) scheduled += await processCampaignBatch(sql);
   const delivered = await deliverOutbox(sql, env);
   await sql("UPDATE push_subscriptions SET status='EXPIRED',updated_at=NOW() WHERE status='ACTIVE' AND expiration_time IS NOT NULL AND expiration_time<NOW()", []);
   return { scheduled, delivered };

@@ -97,13 +97,17 @@ test("the customer manifest exposes only card and registration, while the intern
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v3";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v4";'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
+  assert.ok(worker.includes('"/engagement.js"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));
   assert.ok(worker.includes('if (url.pathname.startsWith("/api/")) return;'));
   assert.ok(worker.includes('if (request.mode === "navigate")'));
   assert.ok(worker.includes('if (!CACHEABLE_STATIC_PATHS.has(url.pathname)) return;'));
   assert.ok(worker.includes('await cache.put(request, response.clone());'));
+  assert.ok(worker.includes('self.addEventListener("push"'));
+  assert.ok(worker.includes('self.addEventListener("notificationclick"'));
+  assert.ok(worker.includes("safeNotificationTarget"));
   assert.doesNotThrow(() => new Function(worker));
 });
 

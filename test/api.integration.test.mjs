@@ -279,8 +279,9 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
         geolocation_permission: "granted",
       },
     });
-    assert.equal(foreignDeviceLogin.status, 200);
-    assert.equal(foreignDeviceLogin.data.customer_device_id, null);
+    assert.equal(foreignDeviceLogin.status, 403);
+    assert.equal(foreignDeviceLogin.data.customer, undefined);
+    assert.equal(foreignDeviceLogin.data.transactions, undefined);
     assert.doesNotMatch(foreignDeviceLogin.headers.get("set-cookie") || "", /nafaes_customer=/);
     const originalDeviceOwner = await db.query(
       "SELECT d.customer_id,c.id AS registered_customer_id FROM customer_devices d " +

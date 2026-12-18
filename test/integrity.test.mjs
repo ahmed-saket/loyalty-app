@@ -190,7 +190,7 @@ test("registration page has no OTP inputs, controls, messages, or routes", () =>
   assert.doesNotMatch(html, /otp|SMS_OTP/i);
   assert.doesNotMatch(html, /verify.*phone|phone.*verify/i);
   assert.match(html, /api\/register/);
-  assert.doesNotMatch(html, /id="r-terms"[^>]*\\bchecked\\b/);
+    assert.doesNotMatch(html, /id="r-terms"[^>]*\bchecked\b/);
 });
 
 

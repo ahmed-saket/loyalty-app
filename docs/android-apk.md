@@ -5,7 +5,7 @@ This Android app is a native WebView shell for the existing HTTPS website. It do
 ## App details
 
 - Display name: نفائس الدار
-- Android application ID: com.nafaesaldar.loyalty
+- Android application ID: com.nafaesaldar.loyalty (debug test build: com.nafaesaldar.loyalty.debug)
 - Minimum Android version: Android 6.0 (API 23)
 - Target Android version: Android 16 (API 36)
 - Launch route: /internal/card (the all-in-one interface with customer cards, registration, cashier, and manager navigation)
@@ -19,10 +19,8 @@ Requirements: JDK 17, Android SDK Platform 36, Android Build Tools 36.0.0, and G
 
 From the repository root:
 
-\`\`\`bash
-sdkmanager "platforms;android-36" "build-tools;36.0.0"
-gradle --no-daemon -p android assembleDebug
-\`\`\`
+    sdkmanager "platforms;android-36" "build-tools;36.0.0"
+    gradle --no-daemon -p android assembleDebug
 
 The installable debug APK is written to:
 

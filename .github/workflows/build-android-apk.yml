@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-apk-\${{ github.ref }}
+  group: nafaes-aldaar-android-apk
   cancel-in-progress: true
 
 jobs:
@@ -42,6 +42,7 @@ jobs:
       - name: Install Android 16 SDK
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          set +o pipefail
           yes | sdkmanager --licenses
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

@@ -242,6 +242,9 @@ test("UI HTML pages escape brandName/currency, have valid JS syntax, and avoid X
   const staffHtml = renderStaffPage({ brandName: "نفائس الدار", currency: "د.ل" });
   assert.ok(!staffHtml.includes("data.customer.full_name + ' ('"));
   assert.ok(staffHtml.includes(`id="s-refund-tx-id"`));
+  assert.ok(staffHtml.includes(`id="btn-pair-device"`));
+  assert.ok(!staffHtml.includes(`id="admin-disable-pin"`));
+  assert.ok(custHtml.includes(`id="show-device-code"`));
 });
 
 test("Phone normalization and candidate matching unify Libyan formats and Arabic digits", () => {
@@ -378,6 +381,18 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
     () => applyRefundReversal(txRunner, { customerId: 1, transactionId: 7, note: "مرتجع مكرر" }),
     (err) => err.status === 409
   );
+});
+
+test("refund operations reject missing transaction IDs before opening a database transaction", async () => {
+  let transactionStarted = false;
+  await assert.rejects(
+    () => applyRefundReversal(async (fn) => {
+      transactionStarted = true;
+      return fn(async () => ({ rows: [] }));
+    }, { customerId: 1 }),
+    (err) => err.status === 400
+  );
+  assert.equal(transactionStarted, false);
 });
 
 test("Auth helpers handle PIN hashing, conditional Secure cookies, and admin secret verification", async () => {

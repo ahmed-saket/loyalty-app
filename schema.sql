@@ -334,3 +334,11 @@ WHERE c.last_visit_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_customers_last_visit_at
   ON customers(last_visit_at,id) WHERE last_visit_at IS NOT NULL;
 
+
+
+-- Migration 006: notification delivery claims and operational indexes.
+ALTER TABLE notification_outbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_notification_outbox_claimed ON notification_outbox(status,claimed_at) WHERE status='SENDING';
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_active_customer ON push_subscriptions(customer_id,id) WHERE status='ACTIVE';
+CREATE INDEX IF NOT EXISTS idx_customer_notification_events_category_created ON customer_notification_events(category,created_at DESC,id DESC);
+UPDATE notification_outbox SET status='PENDING',claimed_at=NULL WHERE status='SENDING' AND claimed_at IS NULL;

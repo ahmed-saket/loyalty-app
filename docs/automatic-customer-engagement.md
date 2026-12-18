@@ -18,6 +18,7 @@ This feature adds customer web-push notifications, registration-time permission 
 - Birthday and inactivity events are idempotent. Inactivity uses last_visit_at, which is seeded from prior visit history or prior EARN activity during migration and updated by cashier identification. A subsequent visit starts a new inactivity episode.
 - The manager configures one inactivity threshold: 30, 45, 60, or 90 days. Category toggles are centrally controlled by the manager; customers are not asked to select notification categories.
 - A scheduled Worker processes due birthdays, inactivity episodes, campaign batches, subscription expiry, and the delivery outbox every five minutes. Delivery uses bounded batches, stale-claim recovery, retry backoff, and per-attempt records.
+- Campaign and delivery SQL explicitly casts PostgreSQL `BIGSERIAL` IDs to `bigint`. The Worker records the exact scheduler stage when a cron task fails, so a later database/type error can be located without guessing.
 
 A push service accepting a request means it accepted the message for delivery; it does not prove that the operating system displayed it or that the customer read it.
 
@@ -45,7 +46,9 @@ Generate one VAPID key pair locally and store the two values as Worker secrets. 
     npx wrangler secret put VAPID_PUBLIC_KEY
     npx wrangler secret put VAPID_PRIVATE_KEY
 
-Set VAPID_SUBJECT in the deployed Worker settings (and wrangler.jsonc for future deployments) to a real monitored mailto: address or HTTPS contact URL. Placeholder domains such as example.invalid and your-domain.example are rejected by the application. Campaigns may be queued while this value is invalid, but outbox delivery remains paused until both keys and a valid contact URI are present. The checked-in value mailto:notifications@your-domain.example is a placeholder and must be replaced.
+The top-level `vars.VAPID_SUBJECT` in the remediation branch is set to `https://nafaes-aldaar.ahmedsaket200.workers.dev/`, the HTTPS URI supplied for this Worker. Keep `wrangler.jsonc` as the source of truth: Wrangler removes dashboard-only variables on deployment by default, so changing the dashboard value alone is not durable. The Preview placeholder remains invalid by design. Campaigns and automatic events can still be queued while the subject is empty or invalid, but sending remains paused until both VAPID key secrets and a valid contact URI are present.
+
+After `VAPID_SUBJECT` is corrected, customers who previously granted notification permission do not need another browser permission prompt. Their already-opened/returning PWA calls the subscription sync routine and registers or refreshes its push subscription. Customers who denied permission must change that in browser settings themselves; the app does not prompt again after registration.
 
 CUSTOMER_SESSION_SECRET must be a high-entropy value of at least 32 characters. The same secret must be configured in every environment serving the customer PWA. Never copy production secrets into tests or commit them.
 

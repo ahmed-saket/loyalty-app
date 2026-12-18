@@ -1155,6 +1155,7 @@ export default {
         console.error(JSON.stringify({
           event: "scheduled_engagement_failed",
           cron: controller?.cron || null,
+          stage: error?.engagementStage || "unknown",
           message: error?.message || String(error),
         }));
       }

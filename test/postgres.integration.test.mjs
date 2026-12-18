@@ -9,6 +9,7 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
 } from "../src/loyalty.js";
+import { isValidVapidSubject, runScheduledEngagement } from "../src/engagement.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -369,6 +370,315 @@ test("Canonical schema.sql creates a clean PostgreSQL database schema", {
       [schema]
     );
     assert.equal(trigger.rows[0].count, 1);
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    client.release();
+    await pool.end();
+  }
+});
+
+
+test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned as strings", {
+  skip: !databaseUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const schema = "loyalty_engagement_" + randomUUID().replace(/-/g, "");
+  const client = await pool.connect();
+
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+    await client.query(`
+      CREATE TABLE notification_settings (
+        id INTEGER PRIMARY KEY,
+        birthday_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        inactivity_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        campaigns_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        business_time_zone TEXT NOT NULL DEFAULT 'Africa/Tripoli',
+        inactivity_days INTEGER NOT NULL DEFAULT 30
+      );
+      INSERT INTO notification_settings(id,campaigns_enabled) VALUES (1,TRUE);
+
+      CREATE TABLE customers (
+        id SERIAL PRIMARY KEY
+      );
+      CREATE TABLE push_subscriptions (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        expiration_time TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ,
+        last_delivery_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE notification_campaigns (
+        id BIGSERIAL PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        click_url TEXT NOT NULL DEFAULT '/',
+        scheduled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        status TEXT NOT NULL DEFAULT 'SCHEDULED',
+        last_customer_id INTEGER NOT NULL DEFAULT 0,
+        recipient_count BIGINT NOT NULL DEFAULT 0,
+        started_at TIMESTAMPTZ,
+        completed_at TIMESTAMPTZ,
+        claimed_at TIMESTAMPTZ,
+        claim_token TEXT
+      );
+      CREATE TABLE notification_outbox (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        category TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        click_url TEXT NOT NULL DEFAULT '/',
+        campaign_id BIGINT,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        related_transaction_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        claimed_at TIMESTAMPTZ,
+        last_error_category TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent_at TIMESTAMPTZ,
+        accepted_at TIMESTAMPTZ
+      );
+      CREATE TABLE notification_delivery_attempts (
+        id BIGSERIAL PRIMARY KEY,
+        outbox_id BIGINT NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        push_response_status INTEGER,
+        error_category TEXT,
+        attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(outbox_id,attempt_number)
+      );
+    `);
+
+    const customer = await client.query("INSERT INTO customers DEFAULT VALUES RETURNING id");
+    const customerId = customer.rows[0].id;
+    await client.query("INSERT INTO push_subscriptions(customer_id,endpoint,p256dh,auth) VALUES ($1,$2,$3,$4)", [customerId,"https://push.example.test/subscription/1","test-p256dh","test-auth"]);
+    const campaign = await client.query(
+      "INSERT INTO notification_campaigns(title,body,scheduled_at) VALUES ($1,$2,NOW()-INTERVAL '1 minute') RETURNING id",
+      ["اختبار حملة", "رسالة اختبار"]
+    );
+    assert.equal(typeof campaign.rows[0].id, "string",
+      "node-postgres must expose BIGSERIAL identifiers as strings in this test");
+
+    const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
+    const result = await runScheduledEngagement(sql, {});
+    assert.deepEqual(result, { scheduled: 1, delivered: 0 });
+
+    const completed = await client.query(
+      "SELECT status,recipient_count,last_customer_id FROM notification_campaigns WHERE id=$1::bigint",
+      [campaign.rows[0].id]
+    );
+    assert.deepEqual(completed.rows[0], {
+      status: "COMPLETED",
+      recipient_count: "1",
+      last_customer_id: customerId,
+    });
+
+    const outbox = await client.query(
+      "SELECT id,customer_id,subscription_id,category,title,body,campaign_id,status FROM notification_outbox"
+    );
+    assert.equal(outbox.rowCount, 1);
+    assert.equal(outbox.rows[0].customer_id, customerId);
+    assert.equal(outbox.rows[0].subscription_id, "1");
+    assert.equal(outbox.rows[0].campaign_id, campaign.rows[0].id);
+    assert.equal(outbox.rows[0].category, "PROMOTION");
+    assert.equal(outbox.rows[0].status, "PENDING",
+      "the outbox remains pending until valid VAPID configuration is supplied");
+
+    const vapidEnv = {
+      VAPID_PUBLIC_KEY: "test-public-key",
+      VAPID_PRIVATE_KEY: "test-private-key",
+      VAPID_SUBJECT: "mailto:alerts@my-shop.com",
+    };
+    assert.equal(isValidVapidSubject(vapidEnv.VAPID_SUBJECT), true);
+    const pushRequests = [];
+    const delivered = await runScheduledEngagement(sql, vapidEnv, {
+      send: async (request) => {
+        pushRequests.push(request);
+        return { kind: "accepted" };
+      },
+    });
+    assert.deepEqual(delivered, { scheduled: 0, delivered: 1 });
+    assert.equal(pushRequests.length, 1,
+      "one queued subscription should be sent through the injected Push transport");
+    assert.equal(pushRequests[0].subscription.endpoint, "https://push.example.test/subscription/1");
+    assert.equal(pushRequests[0].vapid.subject, "mailto:alerts@my-shop.com");
+
+    const accepted = await client.query(
+      "SELECT status,attempt_count FROM notification_outbox WHERE id=$1::bigint",
+      [outbox.rows[0].id]
+    );
+    assert.deepEqual(accepted.rows[0], { status: "ACCEPTED", attempt_count: 1 });
+    const attempts = await client.query(
+      "SELECT outbox_id,subscription_id,attempt_number,push_response_status,error_category FROM notification_delivery_attempts"
+    );
+    assert.equal(attempts.rowCount, 1);
+    assert.equal(attempts.rows[0].outbox_id, outbox.rows[0].id);
+    assert.equal(attempts.rows[0].subscription_id, "1");
+    assert.equal(attempts.rows[0].push_response_status, 201);
+    assert.equal(attempts.rows[0].error_category, null);
+    const lastDelivery = await client.query(
+      "SELECT last_delivery_at FROM push_subscriptions WHERE id=$1::bigint",
+      ["1"]
+    );
+    assert.ok(lastDelivery.rows[0].last_delivery_at,
+      "accepted delivery must update the subscription's last-delivery timestamp");
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    client.release();
+    await pool.end();
+  }
+});
+
+
+test("birthday and inactivity reminders are queued idempotently and delivered from PostgreSQL", {
+  skip: !databaseUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const schema = "loyalty_automated_events_" + randomUUID().replace(/-/g, "");
+  const client = await pool.connect();
+
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+    await client.query(`
+      CREATE TABLE notification_settings (
+        id INTEGER PRIMARY KEY,
+        birthday_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        inactivity_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        campaigns_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        business_time_zone TEXT NOT NULL DEFAULT 'Africa/Tripoli',
+        inactivity_days INTEGER NOT NULL DEFAULT 30
+      );
+      INSERT INTO notification_settings(id) VALUES (1);
+
+      CREATE TABLE customers (
+        id BIGSERIAL PRIMARY KEY,
+        date_of_birth TEXT,
+        last_visit_at TIMESTAMPTZ
+      );
+      CREATE TABLE push_subscriptions (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id BIGINT NOT NULL,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        expiration_time TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ,
+        last_delivery_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE customer_notification_events (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id BIGINT NOT NULL,
+        category TEXT NOT NULL,
+        event_key TEXT NOT NULL UNIQUE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE notification_outbox (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id BIGINT NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        category TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        click_url TEXT NOT NULL DEFAULT '/',
+        campaign_id BIGINT,
+        related_transaction_id BIGINT,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        claimed_at TIMESTAMPTZ,
+        last_error_category TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent_at TIMESTAMPTZ,
+        accepted_at TIMESTAMPTZ
+      );
+      CREATE TABLE notification_delivery_attempts (
+        id BIGSERIAL PRIMARY KEY,
+        outbox_id BIGINT NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        push_response_status INTEGER,
+        error_category TEXT,
+        attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(outbox_id,attempt_number)
+      );
+    `);
+
+    const birthday = await client.query(
+      "INSERT INTO customers(date_of_birth) VALUES ('1990-' || TO_CHAR(NOW() AT TIME ZONE 'Africa/Tripoli','MM-DD')) RETURNING id"
+    );
+    const inactive = await client.query(
+      "INSERT INTO customers(last_visit_at) VALUES (NOW()-INTERVAL '45 days') RETURNING id"
+    );
+    for (const row of [birthday.rows[0], inactive.rows[0]]) {
+      await client.query(
+        "INSERT INTO push_subscriptions(customer_id,endpoint,p256dh,auth) VALUES ($1,$2,$3,$4)",
+        [row.id,"https://push.example.test/subscription/" + row.id,"test-p256dh","test-auth"]
+      );
+    }
+
+    const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
+    const queued = await runScheduledEngagement(sql, {});
+    assert.deepEqual(queued, { scheduled: 2, delivered: 0 },
+      "birthday and inactivity events should be scheduled while VAPID is not configured");
+
+    const events = await client.query(
+      "SELECT category,event_key FROM customer_notification_events ORDER BY category"
+    );
+    assert.deepEqual(events.rows.map((row) => row.category), ["BIRTHDAY","INACTIVITY"]);
+    assert.equal(new Set(events.rows.map((row) => row.event_key)).size, 2);
+
+    const outbox = await client.query(
+      "SELECT id,customer_id,subscription_id,category,status FROM notification_outbox ORDER BY category"
+    );
+    assert.equal(outbox.rowCount, 2);
+    assert.deepEqual(outbox.rows.map((row) => row.category), ["BIRTHDAY","INACTIVITY"]);
+    assert.ok(outbox.rows.every((row) => row.status === "PENDING"));
+
+    const ready = await runScheduledEngagement(sql, {
+      VAPID_PUBLIC_KEY: "test-public-key",
+      VAPID_PRIVATE_KEY: "test-private-key",
+      VAPID_SUBJECT: "mailto:alerts@my-shop.com",
+    }, {
+      send: async () => ({ kind: "accepted" }),
+    });
+    assert.deepEqual(ready, { scheduled: 0, delivered: 2 },
+      "existing birthday and inactivity queue items should deliver after VAPID becomes ready");
+
+    const statuses = await client.query(
+      "SELECT status,COUNT(*)::int AS count FROM notification_outbox GROUP BY status ORDER BY status"
+    );
+    assert.deepEqual(statuses.rows, [{ status: "ACCEPTED", count: 2 }]);
+
+    const attemptCount = await client.query(
+      "SELECT COUNT(*)::int AS count FROM notification_delivery_attempts"
+    );
+    assert.equal(attemptCount.rows[0].count, 2);
+
+    const repeated = await runScheduledEngagement(sql, {
+      VAPID_PUBLIC_KEY: "test-public-key",
+      VAPID_PRIVATE_KEY: "test-private-key",
+      VAPID_SUBJECT: "mailto:alerts@my-shop.com",
+    }, {
+      send: async () => ({ kind: "accepted" }),
+    });
+    assert.deepEqual(repeated, { scheduled: 0, delivered: 0 },
+      "re-running the scheduled job must not duplicate birthday or inactivity events");
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
     client.release();

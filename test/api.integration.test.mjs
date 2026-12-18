@@ -281,8 +281,8 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     );
     await db.query(
       "INSERT INTO notification_outbox(customer_id,subscription_id,category,title,body,click_url,idempotency_key) " +
-      "VALUES ($1,$2,'PROMOTION','Test','Pending test message','/','test-pending:' || $2::text)",
-      [subscriptionRow.rows[0].customer_id, subscriptionRow.rows[0].id]
+      "VALUES ($1,$2,'PROMOTION','Test','Pending test message','/',$3)",
+      [subscriptionRow.rows[0].customer_id, subscriptionRow.rows[0].id, "test-pending:" + subscriptionRow.rows[0].id]
     );
     const refreshedSubscription = await call("/api/engagement/subscription", {
       headers: { Cookie: customerCookie },

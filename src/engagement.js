@@ -300,7 +300,7 @@ async function processCampaignBatch(sql) {
   if (!customers.length) {
     await sql(
       "UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL,claim_token=NULL " +
-      "WHERE id=$1 AND status='PROCESSING' AND claim_token=$2",
+      "WHERE id=$1::bigint AND status='PROCESSING' AND claim_token=$2",
       [campaign.id, claimToken]
     );
     return 0;
@@ -308,10 +308,10 @@ async function processCampaignBatch(sql) {
   const ids = customers.map((row) => Number(row.id));
   await sql(
     "INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,campaign_id,idempotency_key) " +
-    "SELECT ps.customer_id,ps.id,'PROMOTION',$2,$3,$4,$5," +
-    "'campaign:' || $5 || ':customer:' || ps.customer_id || ':subscription:' || ps.id " +
+    "SELECT ps.customer_id,ps.id,'PROMOTION',$2,$3,$4,$5::bigint," +
+    "'campaign:' || $5::text || ':customer:' || ps.customer_id || ':subscription:' || ps.id " +
     "FROM notification_campaigns c JOIN push_subscriptions ps ON ps.customer_id=ANY($1::int[]) AND ps.status='ACTIVE' " +
-    "WHERE c.id=$5 AND c.status='PROCESSING' AND c.claim_token=$6 " +
+    "WHERE c.id=$5::bigint AND c.status='PROCESSING' AND c.claim_token=$6 " +
     "ON CONFLICT(idempotency_key) DO NOTHING",
     [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id, claimToken]
   );
@@ -319,7 +319,7 @@ async function processCampaignBatch(sql) {
     "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3," +
     "status=CASE WHEN $3<100 THEN 'COMPLETED' ELSE 'PROCESSING' END," +
     "completed_at=CASE WHEN $3<100 THEN NOW() ELSE completed_at END,claimed_at=NULL,claim_token=NULL " +
-    "WHERE id=$1 AND status='PROCESSING' AND claim_token=$4",
+    "WHERE id=$1::bigint AND status='PROCESSING' AND claim_token=$4",
     [campaign.id, Math.max(...ids), ids.length, claimToken]
   );
   return ids.length;
@@ -341,11 +341,11 @@ async function deliverOutbox(sql, env) {
   let processed = 0;
   for (const row of rows) {
     const [subscription] = await sql(
-      "SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE id=$1 AND customer_id=$2 AND status='ACTIVE'",
+      "SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE id=$1::bigint AND customer_id=$2::integer AND status='ACTIVE'",
       [row.subscription_id, row.customer_id]
     );
     if (!subscription) {
-      await sql("UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL WHERE id=$1", [row.id]);
+      await sql("UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL WHERE id=$1::bigint", [row.id]);
       continue;
     }
     let statusCode = 201, errorCategory = null, gone = false;
@@ -365,21 +365,21 @@ async function deliverOutbox(sql, env) {
     }
     await sql(
       "INSERT INTO notification_delivery_attempts (outbox_id,subscription_id,attempt_number,push_response_status,error_category) " +
-      "VALUES ($1,$2,$3,$4,$5) ON CONFLICT(outbox_id,attempt_number) DO NOTHING",
+      "VALUES ($1::bigint,$2::bigint,$3,$4,$5) ON CONFLICT(outbox_id,attempt_number) DO NOTHING",
       [row.id, row.subscription_id, row.attempt_count, gone ? 410 : statusCode, gone ? "SUBSCRIPTION_GONE" : errorCategory]
     );
     if (gone) {
-      await sql("UPDATE push_subscriptions SET status='EXPIRED',revoked_at=NOW(),updated_at=NOW() WHERE id=$1", [row.subscription_id]);
-      await sql("UPDATE notification_outbox SET status='FAILED',last_error_category='SUBSCRIPTION_GONE',claimed_at=NULL WHERE id=$1", [row.id]);
+      await sql("UPDATE push_subscriptions SET status='EXPIRED',revoked_at=NOW(),updated_at=NOW() WHERE id=$1::bigint", [row.subscription_id]);
+      await sql("UPDATE notification_outbox SET status='FAILED',last_error_category='SUBSCRIPTION_GONE',claimed_at=NULL WHERE id=$1::bigint", [row.id]);
     } else if (!errorCategory) {
-      await sql("UPDATE notification_outbox SET status='ACCEPTED',accepted_at=NOW(),sent_at=NOW(),claimed_at=NULL,last_error_category=NULL WHERE id=$1", [row.id]);
-      await sql("UPDATE push_subscriptions SET last_delivery_at=NOW(),updated_at=NOW() WHERE id=$1", [row.subscription_id]);
+      await sql("UPDATE notification_outbox SET status='ACCEPTED',accepted_at=NOW(),sent_at=NOW(),claimed_at=NULL,last_error_category=NULL WHERE id=$1::bigint", [row.id]);
+      await sql("UPDATE push_subscriptions SET last_delivery_at=NOW(),updated_at=NOW() WHERE id=$1::bigint", [row.subscription_id]);
     } else {
       const retry = (!statusCode || statusCode === 429 || statusCode >= 500) && Number(row.attempt_count) < 5;
       const delay = Math.min(21600, 30 * (2 ** Math.max(0, Number(row.attempt_count) - 1)));
       await sql(
         "UPDATE notification_outbox SET status=$2,next_attempt_at=CASE WHEN $2='PENDING' THEN NOW()+make_interval(secs=>$3::int) ELSE next_attempt_at END," +
-        "last_error_category=$4,claimed_at=NULL WHERE id=$1",
+        "last_error_category=$4,claimed_at=NULL WHERE id=$1::bigint",
         [row.id, retry ? "PENDING" : "FAILED", delay, errorCategory]
       );
     }
@@ -387,15 +387,39 @@ async function deliverOutbox(sql, env) {
   }
   return processed;
 }
+async function runEngagementStage(stage, operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    const stagedError = error instanceof Error ? error : new Error(String(error));
+    stagedError.engagementStage = stage;
+    throw stagedError;
+  }
+}
+
 export async function runScheduledEngagement(sql, env) {
-  const [settings] = await sql("SELECT * FROM notification_settings WHERE id=1", []);
+  const [settings] = await runEngagementStage(
+    "settings",
+    () => sql("SELECT * FROM notification_settings WHERE id=1", [])
+  );
   if (!settings) return { scheduled: 0, delivered: 0 };
   let scheduled = 0;
-  if (settings.birthday_enabled) scheduled += await scheduleBirthdays(sql, settings.business_time_zone || "Africa/Tripoli");
-  if (settings.inactivity_enabled) scheduled += await scheduleInactivity(sql, settings);
-  if (settings.campaigns_enabled) scheduled += await processCampaignBatch(sql);
-  const delivered = await deliverOutbox(sql, env);
-  await sql("UPDATE push_subscriptions SET status='EXPIRED',updated_at=NOW() WHERE status='ACTIVE' AND expiration_time IS NOT NULL AND expiration_time<NOW()", []);
+  if (settings.birthday_enabled) {
+    scheduled += await runEngagementStage(
+      "birthdays",
+      () => scheduleBirthdays(sql, settings.business_time_zone || "Africa/Tripoli")
+    );
+  }
+  if (settings.inactivity_enabled) {
+    scheduled += await runEngagementStage("inactivity", () => scheduleInactivity(sql, settings));
+  }
+  if (settings.campaigns_enabled) {
+    scheduled += await runEngagementStage("campaigns", () => processCampaignBatch(sql));
+  }
+  const delivered = await runEngagementStage("delivery", () => deliverOutbox(sql, env));
+  await runEngagementStage("subscription_expiry", () =>
+    sql("UPDATE push_subscriptions SET status='EXPIRED',updated_at=NOW() WHERE status='ACTIVE' AND expiration_time IS NOT NULL AND expiration_time<NOW()", [])
+  );
   return { scheduled, delivered };
 }
 export function sanitizeEngagementSettings(input) {

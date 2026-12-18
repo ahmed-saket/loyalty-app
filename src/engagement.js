@@ -139,6 +139,8 @@ export function haversineMeters(lat1, lon1, lat2, lon2) {
   const values = [lat1, lon1, lat2, lon2].map(Number);
   if (!values.every(Number.isFinite)) return Infinity;
   const [aLat, aLon, bLat, bLon] = values;
+  if (aLat < -90 || aLat > 90 || bLat < -90 || bLat > 90 ||
+      aLon < -180 || aLon > 180 || bLon < -180 || bLon > 180) return Infinity;
   const radians = (degrees) => degrees * Math.PI / 180;
   const dLat = radians(bLat - aLat);
   const dLon = radians(bLon - aLon);

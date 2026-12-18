@@ -350,6 +350,10 @@ export function sanitizeEngagementSettings(input) {
     return { error: "يجب إدخال إحداثيي المتجر معاً بصيغة صحيحة." };
   }
   const timeZone = String(input.business_time_zone || "Africa/Tripoli").trim();
+  const inactivityDays = Number(input.inactivity_days);
+  if (![30, 45, 60, 90].includes(inactivityDays)) {
+    return { error: "اختر مدة عدم النشاط 30 أو 45 أو 60 أو 90 يوماً." };
+  }
   try { new Intl.DateTimeFormat("en", { timeZone }).format(new Date()); }
   catch { return { error: "المنطقة الزمنية غير صالحة." }; }
   return {
@@ -359,7 +363,7 @@ export function sanitizeEngagementSettings(input) {
     nearby_cooldown_minutes: number(input.nearby_cooldown_minutes, 720, 15, 10080),
     visit_cooldown_minutes: number(input.visit_cooldown_minutes, 1440, 15, 10080),
     visit_dedupe_minutes: number(input.visit_dedupe_minutes, 30, 5, 240),
-    inactivity_days: number(input.inactivity_days, 30, 7, 365),
+    inactivity_days: inactivityDays,
     birthday_enabled: Boolean(input.birthday_enabled), nearby_enabled: Boolean(input.nearby_enabled),
     campaigns_enabled: Boolean(input.campaigns_enabled), loyalty_enabled: Boolean(input.loyalty_enabled),
     inactivity_enabled: Boolean(input.inactivity_enabled), visit_enabled: Boolean(input.visit_enabled),

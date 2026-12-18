@@ -46,7 +46,7 @@ Generate one VAPID key pair locally and store the two values as Worker secrets. 
     npx wrangler secret put VAPID_PUBLIC_KEY
     npx wrangler secret put VAPID_PRIVATE_KEY
 
-Before a production deployment, replace the empty top-level `vars.VAPID_SUBJECT` value in `wrangler.jsonc` with a real, monitored `mailto:` address or HTTPS contact URL. Do not use the Worker URL as an email address. Keep `wrangler.jsonc` as the source of truth: Wrangler removes dashboard-only variables on deployment by default, so changing the dashboard value alone is not durable. The Preview placeholder remains invalid by design. Campaigns and automatic events can still be queued while the subject is empty or invalid, but sending remains paused until both VAPID key secrets and a valid contact URI are present.
+The top-level `vars.VAPID_SUBJECT` in the remediation branch is set to `https://nafaes-aldaar.ahmedsaket200.workers.dev/`, the HTTPS URI supplied for this Worker. Keep `wrangler.jsonc` as the source of truth: Wrangler removes dashboard-only variables on deployment by default, so changing the dashboard value alone is not durable. The Preview placeholder remains invalid by design. Campaigns and automatic events can still be queued while the subject is empty or invalid, but sending remains paused until both VAPID key secrets and a valid contact URI are present.
 
 After `VAPID_SUBJECT` is corrected, customers who previously granted notification permission do not need another browser permission prompt. Their already-opened/returning PWA calls the subscription sync routine and registers or refreshes its push subscription. Customers who denied permission must change that in browser settings themselves; the app does not prompt again after registration.
 

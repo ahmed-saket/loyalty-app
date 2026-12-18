@@ -276,13 +276,13 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     });
     assert.equal(initialSubscription.status, 200);
     const subscriptionRow = await db.query(
-      "SELECT id FROM push_subscriptions WHERE device_id=$1",
+      "SELECT id,customer_id FROM push_subscriptions WHERE device_id=$1",
       [registration.data.customer_device_id]
     );
     await db.query(
       "INSERT INTO notification_outbox(customer_id,subscription_id,category,title,body,click_url,idempotency_key) " +
       "VALUES ($1,$2,'PROMOTION','Test','Pending test message','/','test-pending:' || $2)",
-      [registration.data.customer.id, subscriptionRow.rows[0].id]
+      [subscriptionRow.rows[0].customer_id, subscriptionRow.rows[0].id]
     );
     const refreshedSubscription = await call("/api/engagement/subscription", {
       headers: { Cookie: customerCookie },

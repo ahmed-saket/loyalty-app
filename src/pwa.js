@@ -27,7 +27,7 @@ function bodyMarkup(audience) {
   const navigationLabel = isCustomer
     ? "التنقل بين بطاقة العميل والتسجيل"
     : "التنقل بين أقسام التطبيق";
-  const engagementScript = isCustomer ? '<script src="/engagement.js" defer></script>' : "";
+  const engagementScript = isCustomer ? '<script src="/engagement.js"></script>' : "";
 
   return `
 <nav class="pwa-dock" aria-label="${navigationLabel}">

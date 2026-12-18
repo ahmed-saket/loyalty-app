@@ -8,6 +8,10 @@ ALTER TABLE notification_outbox
 ALTER TABLE notification_campaigns
   ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 
+CREATE INDEX IF NOT EXISTS idx_notification_campaigns_claimed
+  ON notification_campaigns(status,claimed_at,scheduled_at,id)
+  WHERE status IN ('SCHEDULED','PROCESSING');
+
 CREATE INDEX IF NOT EXISTS idx_notification_outbox_claimed
   ON notification_outbox(status,claimed_at)
   WHERE status='SENDING';

@@ -222,9 +222,10 @@ export default {
 
       const body = await request.json().catch(() => ({}));
       if (pathname === "/api/engagement/permissions") {
-        const allowed = new Set(["granted", "denied", "default", "prompt", "unsupported", "unknown"]);
-        const notificationPermission = allowed.has(String(body.notification_permission)) ? String(body.notification_permission) : "unknown";
-        const geolocationPermission = allowed.has(String(body.geolocation_permission)) ? String(body.geolocation_permission) : "unknown";
+        const notificationAllowed = new Set(["granted", "denied", "default", "unsupported", "unknown"]);
+        const geolocationAllowed = new Set(["granted", "denied", "prompt", "unsupported", "unknown"]);
+        const notificationPermission = notificationAllowed.has(String(body.notification_permission)) ? String(body.notification_permission) : "unknown";
+        const geolocationPermission = geolocationAllowed.has(String(body.geolocation_permission)) ? String(body.geolocation_permission) : "unknown";
         await sql(
           "UPDATE customer_devices SET notification_permission=$1,geolocation_permission=$2,last_seen_at=NOW(),updated_at=NOW() " +
           "WHERE device_id=$3 AND customer_id=$4",

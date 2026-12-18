@@ -78,8 +78,8 @@ export async function attachCustomerDevice(sql, customerId, candidateDeviceId, p
   await sql(
     "INSERT INTO customer_devices (device_id,customer_id,notification_permission,geolocation_permission,last_seen_at,updated_at) " +
     "VALUES ($1,$2,$3,$4,NOW(),NOW()) ON CONFLICT (device_id) DO UPDATE SET " +
-    "notification_permission=EXCLUDED.notification_permission,geolocation_permission=EXCLUDED.geolocation_permission," +
-    "last_seen_at=NOW(),updated_at=NOW() WHERE customer_devices.customer_id=EXCLUDED.customer_id",
+    "notification_permission=CASE WHEN EXCLUDED.notification_permission='unknown' THEN customer_devices.notification_permission ELSE EXCLUDED.notification_permission END," +
+    "geolocation_permission=CASE WHEN EXCLUDED.geolocation_permission='unknown' THEN customer_devices.geolocation_permission ELSE EXCLUDED.geolocation_permission END," +
     [deviceId, Number(customerId), notificationPermission, geolocationPermission]
   );
   return deviceId;

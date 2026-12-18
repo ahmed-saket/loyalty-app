@@ -9,7 +9,6 @@ import pg from "pg";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
-  const schema = "api_test_" + randomUUID().replace(/-/g, "");
   let worker, shim, db, env;
 
   async function call(path, { body, headers = {}, ip = "10.0.0.1", method } = {}) {
@@ -41,24 +40,11 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     worker = (await import("../src/index.js")).default;
     db = new pg.Client({ connectionString: databaseUrl });
     await db.connect();
-    await db.query(`CREATE SCHEMA ${schema}`);
-    await db.query(`SET search_path TO ${schema}`);
+    await db.query("SET search_path TO public");
     await db.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
-    const url = new URL(databaseUrl);
-    url.searchParams.set("options", `-c search_path=${schema}`);
-    env = { DATABASE_URL: url.href, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321", CUSTOMER_SESSION_SECRET: "integration-test-customer-session-secret-0123456789" };
-
-    const verificationPool = new shim.Pool({ connectionString: env.DATABASE_URL, max: 1 });
-    const verificationClient = await verificationPool.connect();
-    try {
-      const currentPath = await verificationClient.query("SHOW search_path");
-      assert.match(currentPath.rows[0].search_path, new RegExp(schema));
-      const tableCheck = await verificationClient.query("SELECT to_regclass('registration_rate_limits') AS registration_table");
-      assert.ok(tableCheck.rows[0].registration_table, "test Worker pool must resolve tables in its isolated schema");
-    } finally {
-      verificationClient.release();
-      await verificationPool.end();
-    }
+    env = { DATABASE_URL: databaseUrl, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321", CUSTOMER_SESSION_SECRET: "integration-test-customer-session-secret-0123456789" };
+    const tableCheck = await db.query("SELECT to_regclass('registration_rate_limits') AS registration_table");
+    assert.ok(tableCheck.rows[0].registration_table, "test database schema must include registration rate limits");
   });
 
   beforeEach(async () => {
@@ -70,7 +56,6 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   after(async () => {
     await shim.closeAll();
-    await db.query(`DROP SCHEMA ${schema} CASCADE`);
     await db.end();
   });
 

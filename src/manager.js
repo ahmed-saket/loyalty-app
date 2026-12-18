@@ -499,7 +499,8 @@ export async function handleManager(request, {
 
   if (path === "/api/manager/engagement/campaigns" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
-    const campaign = safeCampaignInput(body);
+    const [engagementSettings] = await sql("SELECT business_time_zone FROM notification_settings WHERE id=1", []);
+    const campaign = safeCampaignInput(body, engagementSettings?.business_time_zone || "Africa/Tripoli");
     if (campaign.error) return json({ error: campaign.error }, 400);
     if (!Number.isFinite(campaign.scheduled_at.getTime())) return json({ error: "موعد الحملة غير صالح." }, 400);
     if (campaign.scheduled_at.getTime() > Date.now() + 366 * 86400000) {

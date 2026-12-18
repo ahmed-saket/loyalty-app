@@ -274,7 +274,7 @@ async function processCampaignBatch(sql) {
   );
   if (!customers.length) {
     await sql(
-      "UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL " +
+      "UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL,claim_token=NULL " +
       "WHERE id=$1 AND status='PROCESSING' AND claim_token=$2",
       [campaign.id, claimToken]
     );

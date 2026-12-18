@@ -213,7 +213,7 @@ async function scheduleInactivity(sql, settings) {
     "SELECT c.id,c.last_visit_at FROM customers c WHERE c.last_visit_at IS NOT NULL " +
     "AND c.last_visit_at <= NOW()-make_interval(days=>$1::int) " +
     "AND NOT EXISTS (SELECT 1 FROM customer_notification_events e WHERE e.event_key=" +
-    "'inactive:' || c.id || ':' || TO_CHAR(c.last_visit_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) " +
+    "'inactive:' || c.id || ':' || TO_CHAR(c.last_visit_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) " +
     "ORDER BY c.last_visit_at,c.id LIMIT 250", [days]
   );
   for (const row of rows) {

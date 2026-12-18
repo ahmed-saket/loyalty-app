@@ -42,6 +42,14 @@ test("VAPID delivery requires keys and a real monitored contact URI", () => {
   assert.equal(isValidVapidSubject("https://example.invalid/contact"), false);
   assert.equal(isValidVapidSubject("mailto:notifications@https://nafaes-aldaar.ahmedsaket200.workers.dev/"), false,
     "the malformed production subject must never enable push delivery");
+  assert.equal(isPushDeliveryReady({
+    VAPID_PUBLIC_KEY: "public-key",
+    VAPID_PRIVATE_KEY: "private-key",
+    VAPID_SUBJECT: "mailto:notifications@https://nafaes-aldaar.ahmedsaket200.workers.dev/",
+  }), false, "a malformed mailto URI must not make push delivery ready");
+  assert.equal(isValidVapidSubject("mailto:alerts@my-shop.com/path"), false,
+    "mailto addresses must not accept URL paths");
+  assert.equal(isValidVapidSubject("mailto:alerts@my-shop.com"), true);
   assert.equal(isValidVapidSubject("mailto:alerts@my-shop.com"), true);
   assert.equal(isValidVapidSubject("https://my-shop.com/contact"), true);
   assert.equal(isPushDeliveryReady(keys), false);

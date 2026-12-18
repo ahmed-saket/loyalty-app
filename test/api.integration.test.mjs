@@ -45,6 +45,13 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     env = { DATABASE_URL: databaseUrl, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321", CUSTOMER_SESSION_SECRET: "integration-test-customer-session-secret-0123456789" };
     const tableCheck = await db.query("SELECT to_regclass('registration_rate_limits') AS registration_table");
     assert.ok(tableCheck.rows[0].registration_table, "test database schema must include registration rate limits");
+    const adapterSql = shim.neon(databaseUrl);
+    const adapterTableCheck = await adapterSql(
+      "SELECT current_database() AS database_name,current_schema() AS schema_name," +
+      "to_regclass('registration_rate_limits') AS registration_table"
+    );
+    assert.ok(adapterTableCheck[0].registration_table,
+      "test Neon adapter must resolve the same public database tables as the setup client");
   });
 
   beforeEach(async () => {

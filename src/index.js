@@ -217,6 +217,9 @@ export default {
     if (request.method === "POST" && pathname.startsWith("/api/engagement/")) {
       const origin = request.headers.get("Origin");
       if (origin && origin !== url.origin) return jsonResponse({ error: "Cross-origin request rejected." }, 403);
+      if (!env.CUSTOMER_SESSION_SECRET || String(env.CUSTOMER_SESSION_SECRET).length < 32) {
+        return jsonResponse({ error: "خدمة إشعارات العملاء غير مهيأة حالياً." }, 503);
+      }
       const session = await getCustomerSession(request, env);
       if (!session) return jsonResponse({ error: "انتهت جلسة العميل. يرجى تسجيل الدخول مجدداً." }, 401);
 

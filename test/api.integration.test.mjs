@@ -46,7 +46,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     await db.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
     const url = new URL(databaseUrl);
     url.searchParams.set("options", `-c search_path=${schema}`);
-    env = { DATABASE_URL: url.href, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321" };
+    env = { DATABASE_URL: url.href, ADMIN_SECRET: "test-admin", INITIAL_STAFF_PIN: "4321", CUSTOMER_SESSION_SECRET: "integration-test-customer-session-secret-0123456789" };
   });
 
   beforeEach(async () => {
@@ -182,6 +182,69 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     const res = await call("/api/staff/identify", { headers, body: { query: "' OR 1=1; DROP TABLE customers;--" } });
     assert.equal(res.status, 404);
     assert.equal((await db.query("SELECT COUNT(*)::int n FROM customers")).rows[0].n, 1);
+  });
+
+  test("registration issues a signed device session and engagement APIs require it", async () => {
+    const registration = await register_("Engagement Person", "0910000011");
+    assert.equal(registration.status, 201);
+    assert.match(registration.data.customer_device_id, /^[A-Za-z0-9_-]{20,100}$/);
+    const setCookie = registration.headers.get("set-cookie") || "";
+    assert.match(setCookie, /nafaes_customer=/);
+    const customerCookie = setCookie.split(";")[0];
+
+    const unauthenticated = await call("/api/engagement/permissions", {
+      body: { notification_permission: "granted", geolocation_permission: "granted" },
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const permissions = await call("/api/engagement/permissions", {
+      headers: { Cookie: customerCookie },
+      body: { notification_permission: "denied", geolocation_permission: "denied" },
+    });
+    assert.equal(permissions.status, 200);
+
+    const rejectedEndpoint = await call("/api/engagement/subscription", {
+      headers: { Cookie: customerCookie },
+      body: {
+        subscription: {
+          endpoint: "https://attacker.example/push",
+          keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) },
+        },
+      },
+    });
+    assert.equal(rejectedEndpoint.status, 400);
+  });
+
+  test("manager engagement settings constrain inactivity thresholds and campaigns are same-origin", async () => {
+    const login = await call("/api/manager/login", { body: { admin_secret: "test-admin" } });
+    assert.equal(login.status, 200);
+    const headers = { Cookie: (login.headers.get("set-cookie") || "").split(";")[0] };
+    const settings = {
+      business_time_zone: "Africa/Tripoli",
+      shop_latitude: null, shop_longitude: null,
+      nearby_radius_m: 500, location_accuracy_m: 150,
+      nearby_cooldown_minutes: 720, visit_cooldown_minutes: 1440,
+      visit_dedupe_minutes: 30, inactivity_days: 45,
+      birthday_enabled: true, nearby_enabled: true, campaigns_enabled: true,
+      loyalty_enabled: true, inactivity_enabled: true, visit_enabled: true,
+    };
+    const saved = await call("/api/manager/engagement/settings", { headers, body: settings });
+    assert.equal(saved.status, 200);
+    const invalid = await call("/api/manager/engagement/settings", {
+      headers, body: { ...settings, inactivity_days: 31 },
+    });
+    assert.equal(invalid.status, 400);
+
+    const campaign = await call("/api/manager/engagement/campaigns", {
+      headers,
+      body: { title: "Test campaign", body: "No live push is sent by this test.", click_url: "https://attacker.example", scheduled_at: null },
+    });
+    assert.equal(campaign.status, 201);
+    assert.equal(campaign.data.campaign.click_url, "/");
+    const cancel = await call("/api/manager/engagement/campaigns/" + campaign.data.campaign.id + "/cancel", {
+      headers, body: {},
+    });
+    assert.equal(cancel.status, 200);
   });
 
   test("database outage returns a generic error", async () => {

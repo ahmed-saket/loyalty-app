@@ -6,11 +6,19 @@ const pools = new Map();
 
 export function neon(connectionString) {
   if (!pools.has(connectionString)) {
-    const options = new URL(connectionString).searchParams.get("options");
-    // pg-connection-string versions vary in how URL startup options are passed through.
-    // Set the PostgreSQL startup parameter explicitly so each worker pool uses its isolated test schema.
-    const poolOptions = { connectionString, max: 20, ...(options ? { options } : {}) };
-    pools.set(connectionString, new pg.Pool(poolOptions));
+    const options = new URL(connectionString).searchParams.get("options") || "";
+    const schemaMatch = options.match(/(?:^|\\s)-c\\s+search_path=([A-Za-z0-9_]+)/);
+    const pool = new pg.Pool({ connectionString, max: 20 });
+    if (schemaMatch) {
+      const schema = schemaMatch[1];
+      // Apply the same isolated schema to every connection created by this pool.
+      pool.on("connect", (client) => {
+        client.query("SET search_path TO \"" + schema + "\"").catch((error) => {
+          console.error("Unable to set PostgreSQL test search_path:", error.message);
+        });
+      });
+    }
+    pools.set(connectionString, pool);
   }
   const pool = pools.get(connectionString);
   return async (first, ...rest) => {

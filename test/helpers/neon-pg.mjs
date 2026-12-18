@@ -7,7 +7,7 @@ const pools = new Map();
 export function neon(connectionString) {
   if (!pools.has(connectionString)) {
     const options = new URL(connectionString).searchParams.get("options") || "";
-    const schemaMatch = options.match(/(?:^|\\s)-c\\s+search_path=([A-Za-z0-9_]+)/);
+    const schemaMatch = options.match(/search_path=([A-Za-z0-9_]+)/);
     const pool = new pg.Pool({ connectionString, max: 20 });
     if (schemaMatch) {
       const schema = schemaMatch[1];

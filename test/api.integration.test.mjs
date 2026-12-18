@@ -25,7 +25,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   const count = (results, status) => results.filter((r) => r.status === status).length;
   const register_ = (name, phone, ip) =>
-    call("/api/register", { body: { full_name: name, phone }, ip });
+    call("/api/register", { body: { full_name: name, phone, accept_terms: true }, ip });
 
   async function cashier() {
     const res = await call("/api/staff/pin/verify", { body: { pin: "4321" }, ip: "10.9.9.9" });
@@ -136,6 +136,35 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.ok(count(results, 403) <= 4, `${count(results, 403)} guesses were evaluated`);
   });
 
+  test("registration requires explicit affirmative terms acceptance", async () => {
+    const missing = await call("/api/register", {
+      body: { full_name: "Missing Consent", phone: "0910000091" },
+      ip: "10.8.0.1",
+    });
+    assert.equal(missing.status, 400);
+
+    const declined = await call("/api/register", {
+      body: { full_name: "Declined Consent", phone: "0910000092", accept_terms: false },
+      ip: "10.8.0.2",
+    });
+    assert.equal(declined.status, 400);
+
+    const accepted = await call("/api/register", {
+      body: { full_name: "Accepted Consent", phone: "0910000093", accept_terms: true },
+      ip: "10.8.0.3",
+    });
+    assert.equal(accepted.status, 201);
+
+    const saved = await db.query(
+      "SELECT terms_accepted_at IS NOT NULL AS accepted FROM customers WHERE phone='0910000093'"
+    );
+    assert.deepEqual(saved.rows, [{ accepted: true }]);
+    const rejectedRows = await db.query(
+      "SELECT COUNT(*)::int AS count FROM customers WHERE phone IN ('0910000091','0910000092')"
+    );
+    assert.equal(rejectedRows.rows[0].count, 0);
+  });
+
   test("parallel registrations respect the per-IP limit", async () => {
     const results = await Promise.all(Array.from({ length: 40 }, (_, i) =>
       register_("Bulk " + i, "09200000" + String(i).padStart(2, "0"))));
@@ -198,7 +227,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("duplicate self-registration never returns an existing customer's card or QR", async () => {
     const registration = await register_("Original Person", "0910000022");
     const duplicate = await call("/api/register", {
-      body: { full_name: "Impersonator", phone: "0910000022" },
+      body: { full_name: "Impersonator", phone: "0910000022", accept_terms: true },
     });
     assert.equal(duplicate.status, 409);
     assert.equal(duplicate.data.customer, undefined);

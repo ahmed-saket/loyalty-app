@@ -105,13 +105,14 @@ test("scheduled campaigns are queued even when VAPID delivery keys are not confi
     if (query.includes("UPDATE notification_campaigns SET status='PROCESSING'")) {
       return [{ id: 88, last_customer_id: 0, title: "Test campaign", body: "Test", click_url: "/" }];
     }
-    if (query.includes("SELECT c.id FROM customers c")) return [];
+    if (query.includes("SELECT c.id FROM customers c")) return [{ id: 7 }];
     return [];
   };
 
   const result = await runScheduledEngagement(sql, {});
-  assert.deepEqual(result, { scheduled: 0, delivered: 0 });
+  assert.deepEqual(result, { scheduled: 1, delivered: 0 });
   assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='PROCESSING'")));
+  assert.ok(calls.some((query) => query.includes("INSERT INTO notification_outbox")));
   assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='COMPLETED'")));
   assert.equal(calls.some((query) => query.includes("WITH picked AS")), false,
     "delivery stays paused until both VAPID keys are configured");

@@ -188,6 +188,25 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     const registration = await register_("Engagement Person", "0910000011");
     assert.equal(registration.status, 201);
     assert.match(registration.data.customer_device_id, /^[A-Za-z0-9_-]{20,100}$/);
+    const secondCustomer = await register_("Another Customer", "0910000012");
+    assert.equal(secondCustomer.status, 201);
+    const foreignDeviceLogin = await call("/api/login", {
+      body: {
+        phone: "0910000012",
+        device_id: registration.data.customer_device_id,
+        notification_permission: "granted",
+        geolocation_permission: "granted",
+      },
+    });
+    assert.equal(foreignDeviceLogin.status, 200);
+    assert.equal(foreignDeviceLogin.data.customer_device_id, null);
+    assert.doesNotMatch(foreignDeviceLogin.headers.get("set-cookie") || "", /nafaes_customer=/);
+    const originalDeviceOwner = await db.query(
+      "SELECT customer_id FROM customer_devices WHERE device_id=$1",
+      [registration.data.customer_device_id]
+    );
+    assert.equal(Number(originalDeviceOwner.rows[0].customer_id), Number(registration.data.customer.id));
+
     const setCookie = registration.headers.get("set-cookie") || "";
     assert.match(setCookie, /nafaes_customer=/);
     const customerCookie = setCookie.split(";")[0];

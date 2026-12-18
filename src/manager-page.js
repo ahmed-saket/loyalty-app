@@ -234,6 +234,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
         <label for="e-campaign-url">صفحة الفتح</label><input id="e-campaign-url" value="/" placeholder="/">
         <button id="e-campaign-create" type="button">جدولة الحملة</button>
       </div>
+      <p class="section-note">موعد الحملة يُفسر حسب المنطقة الزمنية للمتجر المحددة أعلاه.</p>
       <p id="e-campaign-message" class="section-note" role="status" aria-live="polite"></p>
       <h3>آخر الحملات</h3>
       <div class="wrap"><table id="e-campaign-table"></table></div>
@@ -722,7 +723,7 @@ async function createEngagementCampaign() {
         title:$("e-campaign-title").value,
         body:$("e-campaign-body").value,
         click_url:$("e-campaign-url").value,
-        scheduled_at:$("e-campaign-time").value ? new Date($("e-campaign-time").value).toISOString() : null
+        scheduled_at:$("e-campaign-time").value || null
       })
     });
     $("e-campaign-title").value = ""; $("e-campaign-body").value = "";

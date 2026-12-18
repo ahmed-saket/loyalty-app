@@ -344,3 +344,5 @@ CREATE INDEX IF NOT EXISTS idx_notification_outbox_claimed ON notification_outbo
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_active_customer ON push_subscriptions(customer_id,id) WHERE status='ACTIVE';
 CREATE INDEX IF NOT EXISTS idx_customer_notification_events_category_created ON customer_notification_events(category,created_at DESC,id DESC);
 UPDATE notification_outbox SET status='PENDING',claimed_at=NULL WHERE status='SENDING' AND claimed_at IS NULL;
+
+COMMIT;

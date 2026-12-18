@@ -301,7 +301,7 @@ async function deliverOutbox(sql, env) {
     try {
       const result = await WebPush.send({
         subscription: { endpoint: subscription.endpoint, expirationTime: null, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
-        payload: JSON.stringify({ title: row.title, body: row.body, url: safeClickUrl(row.click_url), category: row.category }),
+        payload: JSON.stringify({ id: row.id, title: row.title, body: row.body, url: safeClickUrl(row.click_url), category: row.category }),
         vapid, ttl: 3600, urgency: row.category === "PROMOTION" ? "low" : "normal",
       });
       gone = result?.kind === "gone";

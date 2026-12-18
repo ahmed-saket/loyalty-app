@@ -259,11 +259,12 @@ async function scheduleInactivity(sql, settings) {
   return rows.length;
 }
 async function processCampaignBatch(sql) {
+  const claimToken = crypto.randomUUID();
   const [campaign] = await sql(
-    "UPDATE notification_campaigns SET status='PROCESSING',started_at=COALESCE(started_at,NOW()),claimed_at=NOW() " +
+    "UPDATE notification_campaigns SET status='PROCESSING',started_at=COALESCE(started_at,NOW()),claimed_at=NOW(),claim_token=$1 " +
     "WHERE id=(SELECT id FROM notification_campaigns WHERE scheduled_at<=NOW() " +
     "AND (status='SCHEDULED' OR (status='PROCESSING' AND (claimed_at IS NULL OR claimed_at<NOW()-INTERVAL '10 minutes'))) " +
-    "ORDER BY scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *", []
+    "ORDER BY scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *", [claimToken]
   );
   if (!campaign) return 0;
   const customers = await sql(
@@ -274,8 +275,8 @@ async function processCampaignBatch(sql) {
   if (!customers.length) {
     await sql(
       "UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL " +
-      "WHERE id=$1 AND status='PROCESSING' AND claimed_at=$2",
-      [campaign.id, campaign.claimed_at]
+      "WHERE id=$1 AND status='PROCESSING' AND claim_token=$2",
+      [campaign.id, claimToken]
     );
     return 0;
   }
@@ -285,16 +286,16 @@ async function processCampaignBatch(sql) {
     "SELECT ps.customer_id,ps.id,'PROMOTION',$2,$3,$4,$5," +
     "'campaign:' || $5 || ':customer:' || ps.customer_id || ':subscription:' || ps.id " +
     "FROM notification_campaigns c JOIN push_subscriptions ps ON ps.customer_id=ANY($1::int[]) AND ps.status='ACTIVE' " +
-    "WHERE c.id=$5 AND c.status='PROCESSING' AND c.claimed_at=$6 " +
+    "WHERE c.id=$5 AND c.status='PROCESSING' AND c.claim_token=$6 " +
     "ON CONFLICT(idempotency_key) DO NOTHING",
-    [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id, campaign.claimed_at]
+    [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id, claimToken]
   );
   await sql(
     "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3," +
     "status=CASE WHEN $3<100 THEN 'COMPLETED' ELSE 'PROCESSING' END," +
-    "completed_at=CASE WHEN $3<100 THEN NOW() ELSE completed_at END,claimed_at=NULL " +
-    "WHERE id=$1 AND status='PROCESSING' AND claimed_at=$4",
-    [campaign.id, Math.max(...ids), ids.length, campaign.claimed_at]
+    "completed_at=CASE WHEN $3<100 THEN NOW() ELSE completed_at END,claimed_at=NULL,claim_token=NULL " +
+    "WHERE id=$1 AND status='PROCESSING' AND claim_token=$4",
+    [campaign.id, Math.max(...ids), ids.length, claimToken]
   );
   return ids.length;
 }

@@ -726,8 +726,12 @@ export default {
               notification_permission: body.notification_permission,
               geolocation_permission: body.geolocation_permission,
             }, { allowCreate: !result.duplicate });
-            const token = await createCustomerSessionToken(result.customer.id, deviceId, env);
-            sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+            // Phone-only recovery may not prove ownership of a device. Only issue a
+            // signed session when attachCustomerDevice confirms a customer-owned device.
+            if (deviceId) {
+              const token = await createCustomerSessionToken(result.customer.id, deviceId, env);
+              sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+            }
           } catch (sessionError) {
             console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
           }
@@ -795,8 +799,12 @@ export default {
             notification_permission: body.notification_permission,
             geolocation_permission: body.geolocation_permission,
           });
-          const token = await createCustomerSessionToken(customerRow.id, deviceId, env);
-          sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+          // A missing, unknown, or foreign device is an expected no-session outcome
+          // for phone-only login, not a session-signing error.
+          if (deviceId) {
+            const token = await createCustomerSessionToken(customerRow.id, deviceId, env);
+            sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+          }
         } catch (sessionError) {
           console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
         }

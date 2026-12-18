@@ -155,6 +155,27 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.ok(count(misses, 429) >= 10);
   });
 
+  test("phone-only login skips customer session issuance when the browser device is not enrolled", async () => {
+    await register_("Unenrolled Device Person", "0910000020");
+    const errors = [];
+    const originalConsoleError = console.error;
+    console.error = (...args) => errors.push(args.map(String).join(" "));
+    let login;
+    try {
+      login = await call("/api/login", {
+        body: { phone: "0910000020", device_id: "u".repeat(32) },
+      });
+    } finally {
+      console.error = originalConsoleError;
+    }
+
+    assert.equal(login.status, 200);
+    assert.equal(login.data.customer.full_name, "Unenrolled Device Person");
+    assert.equal(login.data.customer_device_id, null);
+    assert.doesNotMatch(login.headers.get("set-cookie") || "", /nafaes_customer=/);
+    assert.equal(errors.some((message) => message.includes("customer_session_issue_failed")), false);
+  });
+
   test("responses carry transport and framing protections", async () => {
     for (const path of ["/", "/api/staff/session/status"]) {
       const { headers } = await call(path);

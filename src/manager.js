@@ -451,7 +451,7 @@ export async function handleManager(request, {
       "SELECT COUNT(*) FILTER (WHERE status='ACTIVE')::int AS active,COUNT(*)::int AS total FROM push_subscriptions", []
     );
     const [deliveries] = await sql(
-      "SELECT COUNT(*) FILTER (WHERE status='PENDING')::int AS pending," +
+      "SELECT COUNT(*) FILTER (WHERE status IN ('PENDING','SENDING'))::int AS pending," +
       "COUNT(*) FILTER (WHERE status='ACCEPTED')::int AS accepted," +
       "COUNT(*) FILTER (WHERE status='FAILED')::int AS failed," +
       "COUNT(*) FILTER (WHERE status='CANCELLED')::int AS cancelled " +
@@ -489,11 +489,15 @@ export async function handleManager(request, {
   if (path === "/api/manager/engagement/campaigns" && get) {
     const campaigns = await sql(
       "SELECT c.id,c.title,c.body,c.click_url,c.scheduled_at,c.status,c.last_customer_id,c.recipient_count," +
-      "c.created_at,c.started_at,c.completed_at," +
-      "(SELECT COUNT(*)::int FROM notification_outbox o WHERE o.campaign_id=c.id) AS queued," +
-      "(SELECT COUNT(*)::int FROM notification_outbox o WHERE o.campaign_id=c.id AND o.status='ACCEPTED') AS accepted," +
-      "(SELECT COUNT(*)::int FROM notification_outbox o WHERE o.campaign_id=c.id AND o.status='FAILED') AS failed " +
-      "FROM notification_campaigns c ORDER BY c.id DESC LIMIT 50", []
+      "c.created_at,c.started_at,c.completed_at,delivery.total,delivery.pending,delivery.accepted,delivery.failed " +
+      "FROM notification_campaigns c " +
+      "LEFT JOIN LATERAL (" +
+      "SELECT COUNT(*)::int AS total," +
+      "COUNT(*) FILTER (WHERE o.status IN ('PENDING','SENDING'))::int AS pending," +
+      "COUNT(*) FILTER (WHERE o.status='ACCEPTED')::int AS accepted," +
+      "COUNT(*) FILTER (WHERE o.status='FAILED')::int AS failed " +
+      "FROM notification_outbox o WHERE o.campaign_id=c.id" +
+      ") delivery ON TRUE ORDER BY c.id DESC LIMIT 50", []
     );
     return json({ campaigns });
   }

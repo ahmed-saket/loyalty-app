@@ -99,6 +99,8 @@ test("registration engagement client requests permissions only through the regis
   assert.match(script, /document\.hidden/);
   assert.match(script, /clearWatch/);
   assert.match(script, /finishRegistration/);
+  assert.match(script, /postJson\("\/api\/engagement\/unsubscribe"/);
+  assert.match(script, /Some browsers reject the Permissions API descriptor/);
   const resumeBlock = script.slice(script.indexOf("async function resume()"), script.indexOf("window.NafaesEngagement"));
   assert.equal(resumeBlock.includes("Notification.requestPermission("), false);
 });

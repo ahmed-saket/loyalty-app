@@ -123,6 +123,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <button type="button" role="tab" data-tab="customers" aria-selected="false">العملاء</button>
     <button type="button" role="tab" data-tab="integrity" aria-selected="false">سلامة البيانات</button>
     <button type="button" role="tab" data-tab="reports" aria-selected="false">التقارير والتصدير</button>
+    <button type="button" role="tab" data-tab="engagement" aria-selected="false">التفاعل والإشعارات</button>
   </nav>
 
   <section id="section-overview" class="manager-section">
@@ -186,6 +187,58 @@ dialog h3{margin:6px 0 12px;font-size:19px}
       <button type="button" data-export="tiers">تصدير توزيع مستويات العملاء CSV</button>
     </div>
     <p id="export-status" class="section-note" aria-live="polite"></p>
+  </section>
+
+  <section id="section-engagement" class="manager-section" hidden>
+    <h2>التفاعل التلقائي مع العملاء</h2>
+    <p class="section-note">إعدادات مركزية لإشعارات أعياد الميلاد، القرب من المتجر، الحملات، عمليات الولاء، الزيارات، والعملاء غير النشطين. لا توجد تفضيلات تصنيف مطلوبة من العميل.</p>
+    <div id="engagement-status" class="integrity-summary" aria-live="polite"></div>
+    <div class="chart-card">
+      <h3>إعدادات المتجر والتنبيهات</h3>
+      <div class="bar">
+        <label for="e-timezone">المنطقة الزمنية</label><input id="e-timezone" value="Africa/Tripoli">
+        <label for="e-lat">خط العرض</label><input id="e-lat" inputmode="decimal" placeholder="32.8872">
+        <label for="e-lon">خط الطول</label><input id="e-lon" inputmode="decimal" placeholder="13.1913">
+      </div>
+      <div class="bar">
+        <label for="e-radius">نطاق القرب بالمتر</label><input id="e-radius" type="number" min="25" max="5000" value="500">
+        <label for="e-accuracy">أقصى خطأ GPS بالمتر</label><input id="e-accuracy" type="number" min="25" max="1000" value="150">
+        <label for="e-near-cooldown">فاصل تنبيه القرب بالدقائق</label><input id="e-near-cooldown" type="number" min="15" max="10080" value="720">
+      </div>
+      <div class="bar">
+        <label for="e-visit-cooldown">فاصل رسالة العودة بالدقائق</label><input id="e-visit-cooldown" type="number" min="15" max="10080" value="1440">
+        <label for="e-inactivity">عدم النشاط بعد (يوم)</label>
+        <select id="e-inactivity"><option value="30">30 يوماً</option><option value="45">45 يوماً</option><option value="60">60 يوماً</option><option value="90">90 يوماً</option></select>
+        <label for="e-visit-dedupe">دمج مسح الزيارة بالدقائق</label><input id="e-visit-dedupe" type="number" min="5" max="240" value="30">
+      </div>
+      <div class="bar" style="gap:14px">
+        <label><input id="e-birthday" type="checkbox" checked> أعياد الميلاد</label>
+        <label><input id="e-nearby" type="checkbox" checked> القرب من المتجر</label>
+        <label><input id="e-campaigns" type="checkbox" checked> الحملات الترويجية</label>
+        <label><input id="e-loyalty" type="checkbox" checked> عمليات الولاء</label>
+        <label><input id="e-inactivity-enabled" type="checkbox" checked> العملاء غير النشطين</label>
+        <label><input id="e-visits" type="checkbox" checked> رسائل العودة والزيارة</label>
+      </div>
+      <p class="section-note">تُحسب عدم النشاط من آخر زيارة مؤكدة بالكاشير أو آخر عملية شراء قديمة، وليس من آخر تسجيل دخول. عند زيارة جديدة تبدأ دورة عدم النشاط من جديد. الموقع لا يُراقب في الخلفية؛ القياس يتم فقط أثناء فتح التطبيق أو عند عودته للنشاط.</p>
+      <button id="e-save" type="button">حفظ إعدادات التفاعل</button>
+      <span id="e-settings-message" class="section-note" role="status" aria-live="polite"></span>
+    </div>
+    <div class="chart-card" style="margin-top:14px">
+      <h3>إنشاء حملة إشعارات</h3>
+      <div class="bar">
+        <label for="e-campaign-title">العنوان</label><input id="e-campaign-title" maxlength="120" placeholder="عنوان الإشعار">
+        <label for="e-campaign-time">موعد الإرسال</label><input id="e-campaign-time" type="datetime-local">
+      </div>
+      <div class="bar">
+        <label for="e-campaign-body">المحتوى</label><input id="e-campaign-body" maxlength="2000" style="flex:1;min-width:260px" placeholder="رسالة الحملة للعملاء">
+        <label for="e-campaign-url">صفحة الفتح</label><input id="e-campaign-url" value="/" placeholder="/">
+        <button id="e-campaign-create" type="button">جدولة الحملة</button>
+      </div>
+      <p class="section-note">موعد الحملة يُفسر حسب المنطقة الزمنية للمتجر المحددة أعلاه.</p>
+      <p id="e-campaign-message" class="section-note" role="status" aria-live="polite"></p>
+      <h3>آخر الحملات</h3>
+      <div class="wrap"><table id="e-campaign-table"></table></div>
+    </div>
   </section>
 </main>
 
@@ -281,6 +334,7 @@ function setTab(name, load = true) {
   if (name === "overview") loadOverview().catch(() => {});
   if (name === "transactions") loadLedger().catch(() => {});
   if (name === "customers") loadCustomers().catch(() => {});
+  if (name === "engagement") loadEngagement().catch((error) => setMessage(error.message));
 }
 function dateRange() { return { from: $("from").value, to: $("to").value }; }
 function applyPreset(value) {
@@ -575,6 +629,118 @@ async function downloadReport(type, button) {
     if (button) button.disabled = false;
   }
 }
+function renderEngagementStatus(data) {
+  const subs = data.subscriptions || {}, d = data.deliveries || {};
+  const rows = [
+    ["اشتراكات نشطة",num(subs.active || 0)],
+    ["إشعارات بانتظار الإرسال",num(d.pending || 0)],
+    ["قبلتها خدمة Push خلال 30 يوماً",num(d.accepted || 0)],
+    ["فشل الإرسال خلال 30 يوماً",num(d.failed || 0)],
+    ["مفاتيح VAPID",data.vapid_configured ? "مهيأة" : "غير مهيأة"],
+    ["مفتاح جلسة العميل",data.customer_session_configured ? "مهيأ" : "غير مهيأ"],
+    ["تكرار المهمة المجدولة",String(data.cron_interval_minutes || 5) + " دقائق"]
+  ];
+  $("engagement-status").innerHTML = rows.map((x) => "<div>" + esc(x[0]) + "<b>" + esc(x[1]) + "</b></div>").join("");
+  if (!data.vapid_configured || !data.customer_session_configured) {
+    $("engagement-status").insertAdjacentHTML("beforeend",
+      "<p class='status-warning'>يلزم إعداد أسرار Worker حتى يعمل التسجيل الموقّع وإرسال الإشعارات.</p>");
+  }
+}
+function renderCampaigns(campaigns) {
+  const rows = (campaigns || []).map((x) => {
+    const cancel = ["SCHEDULED","PROCESSING"].includes(x.status)
+      ? "<button class='secondary' type='button' data-campaign-cancel='" + Number(x.id) + "'>إلغاء</button>" : "—";
+    return "<tr>" + [
+      tableCell(x.id),tableCell(x.title),tableCell(day(x.scheduled_at)),tableCell(x.status),
+      tableCell(num(x.queued)),tableCell(num(x.accepted)),tableCell(num(x.failed))
+    ].join("") + "<td>" + cancel + "</td></tr>";
+  });
+  $("e-campaign-table").innerHTML = table(
+    ["رقم","الحملة","موعد الإرسال","الحالة","في الطابور","قبلتها خدمة Push","فشل","إجراء"],
+    rows,"لا توجد حملات بعد."
+  );
+}
+async function loadEngagement() {
+  const [data,campaignData] = await Promise.all([
+    api("engagement/settings"),api("engagement/campaigns")
+  ]);
+  const s = data.settings || {};
+  $("e-timezone").value = s.business_time_zone || TZ;
+  $("e-lat").value = s.shop_latitude ?? "";
+  $("e-lon").value = s.shop_longitude ?? "";
+  $("e-radius").value = s.nearby_radius_m ?? 500;
+  $("e-accuracy").value = s.location_accuracy_m ?? 150;
+  $("e-near-cooldown").value = s.nearby_cooldown_minutes ?? 720;
+  $("e-visit-cooldown").value = s.visit_cooldown_minutes ?? 1440;
+  $("e-visit-dedupe").value = s.visit_dedupe_minutes ?? 30;
+  $("e-inactivity").value = String(s.inactivity_days ?? 30);
+  $("e-birthday").checked = s.birthday_enabled !== false;
+  $("e-nearby").checked = s.nearby_enabled !== false;
+  $("e-campaigns").checked = s.campaigns_enabled !== false;
+  $("e-loyalty").checked = s.loyalty_enabled !== false;
+  $("e-inactivity-enabled").checked = s.inactivity_enabled !== false;
+  $("e-visits").checked = s.visit_enabled !== false;
+  renderEngagementStatus(data);
+  renderCampaigns(campaignData.campaigns || []);
+  $("e-settings-message").textContent = "";
+}
+async function saveEngagementSettings() {
+  const button = $("e-save"); if (button.disabled) return;
+  button.disabled = true; $("e-settings-message").textContent = "جارٍ الحفظ…";
+  const rawLat = $("e-lat").value.trim(), rawLon = $("e-lon").value.trim();
+  const payload = {
+    business_time_zone: $("e-timezone").value.trim(),
+    shop_latitude: rawLat === "" ? null : Number(rawLat),
+    shop_longitude: rawLon === "" ? null : Number(rawLon),
+    nearby_radius_m: Number($("e-radius").value),
+    location_accuracy_m: Number($("e-accuracy").value),
+    nearby_cooldown_minutes: Number($("e-near-cooldown").value),
+    visit_cooldown_minutes: Number($("e-visit-cooldown").value),
+    visit_dedupe_minutes: Number($("e-visit-dedupe").value),
+    inactivity_days: Number($("e-inactivity").value),
+    birthday_enabled: $("e-birthday").checked,
+    nearby_enabled: $("e-nearby").checked,
+    campaigns_enabled: $("e-campaigns").checked,
+    loyalty_enabled: $("e-loyalty").checked,
+    inactivity_enabled: $("e-inactivity-enabled").checked,
+    visit_enabled: $("e-visits").checked
+  };
+  try {
+    await api("engagement/settings",{method:"POST",body:JSON.stringify(payload)});
+    await loadEngagement();
+    $("e-settings-message").textContent = "تم حفظ إعدادات التفاعل بنجاح.";
+  } catch (error) {
+    $("e-settings-message").textContent = error.message || "تعذر حفظ الإعدادات.";
+  } finally { button.disabled = false; }
+}
+async function createEngagementCampaign() {
+  const button = $("e-campaign-create"); if (button.disabled) return;
+  button.disabled = true; $("e-campaign-message").textContent = "جارٍ جدولة الحملة…";
+  try {
+    await api("engagement/campaigns",{
+      method:"POST",
+      body:JSON.stringify({
+        title:$("e-campaign-title").value,
+        body:$("e-campaign-body").value,
+        click_url:$("e-campaign-url").value,
+        scheduled_at:$("e-campaign-time").value || null
+      })
+    });
+    $("e-campaign-title").value = ""; $("e-campaign-body").value = "";
+    $("e-campaign-message").textContent = "تمت جدولة الحملة. سيعالجها المجدول تلقائياً.";
+    await loadEngagement();
+  } catch (error) {
+    $("e-campaign-message").textContent = error.message || "تعذر إنشاء الحملة.";
+  } finally { button.disabled = false; }
+}
+async function cancelEngagementCampaign(id, button) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try { await api("engagement/campaigns/" + id + "/cancel",{method:"POST"}); await loadEngagement(); }
+  catch (error) { $("e-campaign-message").textContent = error.message || "تعذر إلغاء الحملة."; }
+  finally { if (button.isConnected) button.disabled = false; }
+}
+
 async function start() {
   show(true); $("tx-from").value = $("from").value; $("tx-to").value = $("to").value;
   setTab("overview", false);
@@ -604,6 +770,9 @@ $("tx-apply").onclick = () => { ledgerPage = 1; loadLedger().catch(() => {}); };
 $("tx-prev").onclick = () => { if (ledgerPage > 1) { ledgerPage--; loadLedger().catch(() => {}); } };
 $("tx-next").onclick = () => { ledgerPage++; loadLedger().catch(() => {}); };
 $("run-integrity").onclick = runIntegrity;
+$("e-save").onclick = saveEngagementSettings;
+$("e-campaign-create").onclick = createEngagementCampaign;
+$("e-campaign-table").onclick = (event) => { const button = event.target.closest("[data-campaign-cancel]"); if (button) cancelEngagementCampaign(Number(button.dataset.campaignCancel),button); };
 document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export, button)));
 const today = datePartsInShop(); $("to").value = today; $("from").value = monthStart(today); $("preset").value = "month";
 api("session").then(start).catch((error) => { if (error.status === 401) setMessage(""); });

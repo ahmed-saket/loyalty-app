@@ -135,12 +135,21 @@ export function renderCustomerPage({ brandName, currency }) {
         const res = await fetch("/api/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone })
+          body: JSON.stringify({
+            phone,
+            device_id: window.NafaesEngagement ? window.NafaesEngagement.getDeviceId() : "",
+            notification_permission: "unknown",
+            geolocation_permission: "unknown"
+          })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
         localStorage.setItem("nafaes_phone", phone);
+        if (data.customer_device_id && window.NafaesEngagement) {
+          try { localStorage.setItem("nafaes_device_id", data.customer_device_id); } catch {}
+        }
         renderCustomer(data.customer, data.transactions || []);
+        if (window.NafaesEngagement) window.NafaesEngagement.resume();
       } catch (_) {
         authMsg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
       }

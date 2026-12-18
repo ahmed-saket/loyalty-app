@@ -19,6 +19,8 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     withPwaShell(pages.customerRegistration, { audience: "customer" })
   ];
   for (const renderedPage of customerPages) {
+    assert.ok(renderedPage.includes('<script src="/engagement.js"></script>'),
+      "customer registration and card pages must load the engagement controller before interaction");
     assert.equal(renderedPage.split('href="/"').length - 1, 1);
     assert.equal(renderedPage.split('href="/register"').length - 1, 1);
     assert.equal(renderedPage.includes('href="/internal/card"'), false);
@@ -37,6 +39,8 @@ test("customer pages use customer-only navigation; internal pages retain all fou
   ];
   for (const [pageName,page] of internalPages) {
     const renderedPage = withPwaShell(page);
+    assert.equal(renderedPage.includes("/engagement.js"), false,
+      pageName + " must not load the customer permission controller");
     for (const route of ["/internal/card", "/internal/register", "/staff", "/manager"]) {
       assert.equal(renderedPage.split('href="' + route + '"').length - 1, 1,
         pageName + " must retain internal navigation to " + route);
@@ -97,13 +101,17 @@ test("the customer manifest exposes only card and registration, while the intern
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v3";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v4";'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
+  assert.ok(worker.includes('"/engagement.js"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));
   assert.ok(worker.includes('if (url.pathname.startsWith("/api/")) return;'));
   assert.ok(worker.includes('if (request.mode === "navigate")'));
   assert.ok(worker.includes('if (!CACHEABLE_STATIC_PATHS.has(url.pathname)) return;'));
   assert.ok(worker.includes('await cache.put(request, response.clone());'));
+  assert.ok(worker.includes('self.addEventListener("push"'));
+  assert.ok(worker.includes('self.addEventListener("notificationclick"'));
+  assert.ok(worker.includes("safeNotificationTarget"));
   assert.doesNotThrow(() => new Function(worker));
 });
 

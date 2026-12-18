@@ -1,7 +1,7 @@
-const CACHE_NAME = "nafaes-pwa-shell-v3";
+const CACHE_NAME = "nafaes-pwa-shell-v4";
 const OFFLINE_URL = "/offline.html";
-const PRECACHE_URLS = [OFFLINE_URL, "/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"];
-const CACHEABLE_STATIC_PATHS = new Set(["/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"]);
+const PRECACHE_URLS = [OFFLINE_URL, "/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest", "/engagement.js"];
+const CACHEABLE_STATIC_PATHS = new Set(["/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest", "/engagement.js"]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -58,5 +58,50 @@ self.addEventListener("fetch", (event) => {
       await cache.put(request, response.clone());
     }
     return response;
+  })());
+});
+
+
+function safeNotificationTarget(value) {
+  try {
+    const target = new URL(String(value || "/"), self.location.origin);
+    return target.origin === self.location.origin ? target.href : self.location.origin + "/";
+  } catch {
+    return self.location.origin + "/";
+  }
+}
+
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data ? event.data.json() : {};
+  } catch {
+    message = { body: event.data ? event.data.text() : "" };
+  }
+  const title = String(message.title || "نفائس الدار").slice(0, 120);
+  const body = String(message.body || "لديك إشعار جديد.").slice(0, 240);
+  const options = {
+    body,
+    icon: "/pwa-icon.svg",
+    badge: "/pwa-icon-192.svg",
+    data: { url: safeNotificationTarget(message.url) },
+    tag: message.id ? "nafaes-" + String(message.id).slice(0, 40) : (message.category ? "nafaes-" + String(message.category).slice(0, 24) : "nafaes-update"),
+    renotify: false
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = safeNotificationTarget(event.notification.data && event.notification.data.url);
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin === self.location.origin) {
+        const navigated = await client.navigate(targetUrl).catch(() => null);
+        return (navigated || client).focus();
+      }
+    }
+    return self.clients.openWindow(targetUrl);
   })());
 });

@@ -13,7 +13,8 @@
     "test:staging": "node scripts/smoke-manager-website.mjs"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^0.10.4"
+    "@neondatabase/serverless": "^0.10.4",
+    "@portable/web-push": "^0.1.0"
   },
   "devDependencies": {
     "pg": "^8.13.1",

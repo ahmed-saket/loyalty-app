@@ -1,8 +1,8 @@
-// Test-only stand-in for @neondatabase/serverless, backed by a real local PostgreSQL.
+// Test-only stand-in for @neondatabase/serverless, backed by the CI PostgreSQL service.
 import pg from "pg";
 
-export const Pool = pg.Pool;
 const pools = new Map();
+export const Pool = pg.Pool;
 
 export function neon(connectionString) {
   if (!pools.has(connectionString)) pools.set(connectionString, new pg.Pool({ connectionString, max: 20 }));

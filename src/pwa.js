@@ -27,12 +27,14 @@ function bodyMarkup(audience) {
   const navigationLabel = isCustomer
     ? "التنقل بين بطاقة العميل والتسجيل"
     : "التنقل بين أقسام التطبيق";
+  const engagementScript = isCustomer ? '<script src="/engagement.js"></script>' : "";
 
   return `
 <nav class="pwa-dock" aria-label="${navigationLabel}">
 ${navigation}
 </nav>
 <button id="pwa-install-button" class="pwa-install-button" type="button">تثبيت التطبيق</button>
+${engagementScript}
 <style data-pwa-styles>
   body { padding-bottom: 112px !important; }
   .pwa-dock {

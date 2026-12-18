@@ -648,7 +648,7 @@ export default {
       const phone = normalizePhone(body.phone);
       const email = String(body.email || "").trim().toLowerCase() || null;
       const dobRaw = String(body.date_of_birth || "").trim() || null;
-      const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
+      const acceptedTerms = body.accept_terms === true;
 
       if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
         return jsonResponse({ error: "الاسم الكامل ورقم الهاتف الصحيح مطلوبان." }, 400);

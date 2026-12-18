@@ -69,18 +69,40 @@ function normalizePermission(value, fallback, allowed) {
   const normalized = String(value || fallback).toLowerCase();
   return allowed.has(normalized) ? normalized : fallback;
 }
-export async function attachCustomerDevice(sql, customerId, candidateDeviceId, permissionState = {}) {
-  let deviceId = DEVICE_ID_RE.test(String(candidateDeviceId || "")) ? String(candidateDeviceId) : createDeviceId();
-  const existing = await sql("SELECT customer_id FROM customer_devices WHERE device_id=$1", [deviceId]);
-  if (existing.length && Number(existing[0].customer_id) !== Number(customerId)) deviceId = createDeviceId();
-  const notificationPermission = normalizePermission(permissionState.notification_permission, "unknown", NOTIFICATION_PERMISSIONS);
-  const geolocationPermission = normalizePermission(permissionState.geolocation_permission, "unknown", GEOLOCATION_PERMISSIONS);
+export async function attachCustomerDevice(sql, customerId, candidateDeviceId, permissionState = {}, options = {}) {
+  const id = Number(customerId);
+  const allowCreate = options.allowCreate === true;
+  const candidateIsValid = DEVICE_ID_RE.test(String(candidateDeviceId || ""));
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  if (!candidateIsValid && !allowCreate) return null;
+
+  let deviceId = candidateIsValid ? String(candidateDeviceId) : createDeviceId();
+  const [existing] = await sql(
+    "SELECT customer_id FROM customer_devices WHERE device_id=$1",
+    [deviceId]
+  );
+  if (existing && Number(existing.customer_id) !== id) {
+    // A phone-only login cannot prove ownership of a different customer's device.
+    return null;
+  }
+  if (!existing && !allowCreate) {
+    // Do not enroll a new push device from the legacy phone-only login endpoint.
+    return null;
+  }
+
+  const notificationPermission = normalizePermission(
+    permissionState.notification_permission, "unknown", NOTIFICATION_PERMISSIONS
+  );
+  const geolocationPermission = normalizePermission(
+    permissionState.geolocation_permission, "unknown", GEOLOCATION_PERMISSIONS
+  );
   await sql(
     "INSERT INTO customer_devices (device_id,customer_id,notification_permission,geolocation_permission,last_seen_at,updated_at) " +
     "VALUES ($1,$2,$3,$4,NOW(),NOW()) ON CONFLICT (device_id) DO UPDATE SET " +
     "notification_permission=CASE WHEN EXCLUDED.notification_permission='unknown' THEN customer_devices.notification_permission ELSE EXCLUDED.notification_permission END," +
     "geolocation_permission=CASE WHEN EXCLUDED.geolocation_permission='unknown' THEN customer_devices.geolocation_permission ELSE EXCLUDED.geolocation_permission END," +
-    [deviceId, Number(customerId), notificationPermission, geolocationPermission]
+    "last_seen_at=NOW(),updated_at=NOW() WHERE customer_devices.customer_id=EXCLUDED.customer_id",
+    [deviceId, id, notificationPermission, geolocationPermission]
   );
   return deviceId;
 }

@@ -338,6 +338,7 @@ CREATE INDEX IF NOT EXISTS idx_customers_last_visit_at
 
 -- Migration 006: notification delivery claims and operational indexes.
 ALTER TABLE notification_outbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+ALTER TABLE notification_campaigns ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_notification_outbox_claimed ON notification_outbox(status,claimed_at) WHERE status='SENDING';
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_active_customer ON push_subscriptions(customer_id,id) WHERE status='ACTIVE';
 CREATE INDEX IF NOT EXISTS idx_customer_notification_events_category_created ON customer_notification_events(category,created_at DESC,id DESC);

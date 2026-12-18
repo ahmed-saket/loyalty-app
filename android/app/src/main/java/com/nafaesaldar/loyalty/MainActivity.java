@@ -172,8 +172,7 @@ public class MainActivity extends Activity {
             return true;
         }
 
-        if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                && APP_HOST.equalsIgnoreCase(host)) {
+        if ("https".equalsIgnoreCase(scheme) && APP_HOST.equalsIgnoreCase(host)) {
             return false;
         }
 

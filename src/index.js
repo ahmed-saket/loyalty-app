@@ -304,12 +304,13 @@ export default {
 
       if (pathname === "/api/engagement/unsubscribe") {
         await sql(
-          "UPDATE push_subscriptions SET status='REVOKED',revoked_at=NOW(),updated_at=NOW() " +
-          "WHERE device_id=$1 AND customer_id=$2",
-          [session.deviceId, session.customerId]
-        );
-        await sql(
-          "UPDATE customer_devices SET notification_permission='denied',updated_at=NOW() " +
+          "WITH revoked AS (" +
+          " UPDATE push_subscriptions SET status='REVOKED',revoked_at=NOW(),updated_at=NOW() " +
+          " WHERE device_id=$1 AND customer_id=$2 RETURNING id" +
+          "), cancelled AS (" +
+          " UPDATE notification_outbox o SET status='CANCELLED',claimed_at=NULL " +
+          " FROM revoked r WHERE o.subscription_id=r.id AND o.status IN ('PENDING','SENDING') RETURNING o.id" +
+          ") UPDATE customer_devices SET notification_permission='denied',updated_at=NOW() " +
           "WHERE device_id=$1 AND customer_id=$2",
           [session.deviceId, session.customerId]
         );

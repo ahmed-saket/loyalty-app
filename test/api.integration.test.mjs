@@ -97,7 +97,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("money operations never select a customer by partial name", async () => {
     await register_("Mohamed Example", "0910000002");
     const headers = await cashier();
-    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", {}]]) {
+    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", { transaction_id: 1 }]]) {
       const res = await call(`/api/staff/${path}`, {
         headers, body: { query: "moh", operation_id: randomUUID(), ...extra },
       });

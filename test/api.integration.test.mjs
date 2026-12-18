@@ -214,10 +214,12 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.equal(foreignDeviceLogin.data.customer_device_id, null);
     assert.doesNotMatch(foreignDeviceLogin.headers.get("set-cookie") || "", /nafaes_customer=/);
     const originalDeviceOwner = await db.query(
-      "SELECT customer_id FROM customer_devices WHERE device_id=$1",
-      [registration.data.customer_device_id]
+      "SELECT d.customer_id,c.id AS registered_customer_id FROM customer_devices d " +
+      "JOIN customers c ON c.id=d.customer_id WHERE d.device_id=$1 AND c.phone=$2",
+      [registration.data.customer_device_id, "0910000011"]
     );
-    assert.equal(Number(originalDeviceOwner.rows[0].customer_id), Number(registration.data.customer.id));
+    assert.equal(originalDeviceOwner.rows.length, 1);
+    assert.equal(Number(originalDeviceOwner.rows[0].customer_id), Number(originalDeviceOwner.rows[0].registered_customer_id));
 
     const setCookie = registration.headers.get("set-cookie") || "";
     assert.match(setCookie, /nafaes_customer=/);

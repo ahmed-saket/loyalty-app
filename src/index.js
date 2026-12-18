@@ -254,15 +254,41 @@ export default {
           return jsonResponse({ error: "بيانات اشتراك الإشعارات غير صالحة أو من مزود غير مدعوم." }, 400);
         }
         const expiration = subscription.expirationTime ? new Date(subscription.expirationTime) : null;
-        await sql(
-          "INSERT INTO push_subscriptions (customer_id,device_id,endpoint,p256dh,auth,expiration_time,status,updated_at) " +
-          "VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE',NOW()) " +
-          "ON CONFLICT (device_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,p256dh=EXCLUDED.p256dh," +
-          "auth=EXCLUDED.auth,expiration_time=EXCLUDED.expiration_time,status='ACTIVE',revoked_at=NULL,updated_at=NOW() " +
-          "WHERE push_subscriptions.customer_id=EXCLUDED.customer_id",
-          [session.customerId, session.deviceId, endpoint, p256dh, auth,
-            expiration && Number.isFinite(expiration.getTime()) ? expiration.toISOString() : null]
+        const expirationValue = expiration && Number.isFinite(expiration.getTime()) ? expiration.toISOString() : null;
+        const [existingEndpoint] = await sql(
+          "SELECT id FROM push_subscriptions WHERE endpoint=$1",
+          [endpoint]
         );
+        const [existingDevice] = await sql(
+          "SELECT id FROM push_subscriptions WHERE device_id=$1",
+          [session.deviceId]
+        );
+        if (existingEndpoint && existingDevice && Number(existingEndpoint.id) !== Number(existingDevice.id)) {
+          return jsonResponse({ error: "هذا الجهاز لديه اشتراك إشعارات آخر. ألغِ الاشتراك القديم من إعدادات المتصفح ثم أعد المحاولة." }, 409);
+        }
+        if (existingEndpoint) {
+          // A browser profile that changes customer accounts must transfer its endpoint
+          // and cancel pending messages for the previous owner before it can be reused.
+          await sql(
+            "UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL " +
+            "WHERE subscription_id=$1 AND status IN ('PENDING','SENDING')",
+            [existingEndpoint.id]
+          );
+          await sql(
+            "UPDATE push_subscriptions SET customer_id=$1,device_id=$2,p256dh=$3,auth=$4," +
+            "expiration_time=$5,status='ACTIVE',revoked_at=NULL,updated_at=NOW() WHERE id=$6",
+            [session.customerId,session.deviceId,p256dh,auth,expirationValue,existingEndpoint.id]
+          );
+        } else {
+          await sql(
+            "INSERT INTO push_subscriptions (customer_id,device_id,endpoint,p256dh,auth,expiration_time,status,updated_at) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE',NOW()) " +
+            "ON CONFLICT (device_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,p256dh=EXCLUDED.p256dh," +
+            "auth=EXCLUDED.auth,expiration_time=EXCLUDED.expiration_time,status='ACTIVE',revoked_at=NULL,updated_at=NOW() " +
+            "WHERE push_subscriptions.customer_id=EXCLUDED.customer_id",
+            [session.customerId, session.deviceId, endpoint, p256dh, auth, expirationValue]
+          );
+        }
         await sql(
           "UPDATE customer_devices SET notification_permission='granted',last_seen_at=NOW(),updated_at=NOW() " +
           "WHERE device_id=$1 AND customer_id=$2",

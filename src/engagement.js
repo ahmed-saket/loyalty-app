@@ -378,13 +378,40 @@ export function sanitizeEngagementSettings(input) {
     inactivity_enabled: Boolean(input.inactivity_enabled), visit_enabled: Boolean(input.visit_enabled),
   };
 }
-export function safeCampaignInput(input) {
+function campaignDateInTimeZone(value, timeZone) {
+  if (!value) return new Date();
+  const raw = String(value).trim();
+  if (/[zZ]$|[+-][0-9]{2}:[0-9]{2}$/.test(raw)) return new Date(raw);
+  const match = raw.match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?$/);
+  if (!match) return new Date(NaN);
+  const parts = match.slice(1).map((part) => Number(part || 0));
+  const [year, month, day, hour, minute, second = 0] = parts;
+  const target = Date.UTC(year, month - 1, day, hour, minute, second);
+  let instant = target;
+  const formatter = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hourCycle: "h23",
+  });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const values = Object.fromEntries(formatter.formatToParts(new Date(instant))
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, Number(part.value)]));
+    const represented = Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute, values.second);
+    const difference = target - represented;
+    if (!difference) break;
+    instant += difference;
+  }
+  return new Date(instant);
+}
+export function safeCampaignInput(input, timeZone = "Africa/Tripoli") {
   const title = String(input.title || "").trim(), body = String(input.body || "").trim();
   if (!title || title.length > 120 || !body || body.length > 2000) {
     return { error: "عنوان الإشعار ومحتواه مطلوبان، وبحد أقصى 120 و2000 حرف." };
   }
   return {
     title, body, click_url: safeClickUrl(input.click_url),
-    scheduled_at: input.scheduled_at ? new Date(input.scheduled_at) : new Date(),
+    scheduled_at: campaignDateInTimeZone(input.scheduled_at, timeZone),
   };
 }

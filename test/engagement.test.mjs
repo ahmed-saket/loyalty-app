@@ -90,6 +90,31 @@ test("campaign input rejects empty content and prevents external notification-cl
   assert.equal(valid.scheduled_at.toISOString(), "2026-12-18T10:30:00.000Z");
 });
 
+test("birthday scheduling supports DATE and TEXT date_of_birth columns", async () => {
+  const queries = [];
+  const sql = async (statement) => {
+    const query = String(statement);
+    queries.push(query);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{
+        birthday_enabled: true,
+        inactivity_enabled: false,
+        campaigns_enabled: false,
+      }];
+    }
+    if (query.includes("SELECT c.id FROM customers c")) return [];
+    if (query.includes("SELECT TO_CHAR(NOW() AT TIME ZONE")) return [{ year: "2026" }];
+    return [];
+  };
+
+  const result = await runScheduledEngagement(sql, {});
+  assert.deepEqual(result, { scheduled: 0, delivered: 0 });
+  const birthdayQuery = queries.find((query) => query.includes("SELECT c.id FROM customers c"));
+  assert.ok(birthdayQuery, "birthday selection query should execute");
+  assert.ok(birthdayQuery.includes("c.date_of_birth::text ~"));
+  assert.ok(birthdayQuery.includes("RIGHT(c.date_of_birth::text,5)"));
+});
+
 test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {
   const calls = [];
   const sql = async (statement) => {
@@ -122,7 +147,9 @@ test("scheduled handler is not gated on VAPID secrets", () => {
   const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   const start = source.indexOf("async scheduled(controller, env, ctx)");
   assert.notEqual(start, -1);
-  const scheduled = source.slice(start, source.indexOf("\n  },", start));
+  const end = source.indexOf("\n  },\n};", start);
+  assert.notEqual(end, -1, "scheduled handler closing boundary should be found");
+  const scheduled = source.slice(start, end);
   assert.match(scheduled, /if \(!env\.DATABASE_URL\)/);
   assert.doesNotMatch(scheduled, /!env\.VAPID_PUBLIC_KEY|!env\.VAPID_PRIVATE_KEY/);
 });

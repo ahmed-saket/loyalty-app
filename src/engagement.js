@@ -324,7 +324,7 @@ async function processCampaignBatch(sql) {
   );
   return ids.length;
 }
-async function deliverOutbox(sql, env) {
+async function deliverOutbox(sql, env, webPush = WebPush) {
   // Keep queued notifications pending until a real, monitored VAPID contact is configured.
   if (!isPushDeliveryReady(env)) return 0;
   const rows = await sql(
@@ -350,7 +350,7 @@ async function deliverOutbox(sql, env) {
     }
     let statusCode = 201, errorCategory = null, gone = false;
     try {
-      const result = await WebPush.send({
+      const result = await webPush.send({
         subscription: { endpoint: subscription.endpoint, expirationTime: null, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
         payload: JSON.stringify({ id: row.id, title: row.title, body: row.body, url: safeClickUrl(row.click_url), category: row.category }),
         vapid, ttl: 3600, urgency: row.category === "PROMOTION" ? "low" : "normal",
@@ -397,7 +397,7 @@ async function runEngagementStage(stage, operation) {
   }
 }
 
-export async function runScheduledEngagement(sql, env) {
+export async function runScheduledEngagement(sql, env, webPush = WebPush) {
   const [settings] = await runEngagementStage(
     "settings",
     () => sql("SELECT * FROM notification_settings WHERE id=1", [])
@@ -416,7 +416,7 @@ export async function runScheduledEngagement(sql, env) {
   if (settings.campaigns_enabled) {
     scheduled += await runEngagementStage("campaigns", () => processCampaignBatch(sql));
   }
-  const delivered = await runEngagementStage("delivery", () => deliverOutbox(sql, env));
+  const delivered = await runEngagementStage("delivery", () => deliverOutbox(sql, env, webPush));
   await runEngagementStage("subscription_expiry", () =>
     sql("UPDATE push_subscriptions SET status='EXPIRED',updated_at=NOW() WHERE status='ACTIVE' AND expiration_time IS NOT NULL AND expiration_time<NOW()", [])
   );

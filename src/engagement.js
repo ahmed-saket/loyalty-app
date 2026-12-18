@@ -16,8 +16,19 @@ export function isValidVapidSubject(value) {
   }
   if (/^mailto:/i.test(subject)) {
     const email = subject.slice(7).split(/[?#]/, 1)[0];
-    return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email) &&
-      !/\.(?:example|invalid|test)$/i.test(email);
+    const parts = email.split("@");
+    if (parts.length !== 2) return false;
+    const [local, domain] = parts;
+    const labels = domain.split(".");
+    const validLocal = local.length > 0 && local.length <= 64 &&
+      !local.startsWith(".") && !local.endsWith(".") && !local.includes("..") &&
+      /^[A-Z0-9.!#$%&'*+\/= ?^_`{|}~-]+$/i.test(local);
+    const validDomain = domain.length <= 253 && labels.length >= 2 &&
+      labels.every((label) => label.length <= 63 &&
+        /^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i.test(label)) &&
+      /^[A-Z]{2,63}$/i.test(labels[labels.length - 1]);
+    return validLocal && validDomain &&
+      !/\.(?:example|invalid|test)$/i.test(domain);
   }
   try {
     const url = new URL(subject);

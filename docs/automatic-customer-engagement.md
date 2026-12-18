@@ -6,7 +6,10 @@ This feature adds customer web-push notifications, registration-time permission 
 
 - The customer registration button starts the browser notification and geolocation permission requests. A denied, unsupported, or timed-out permission never prevents membership creation.
 - A signed HttpOnly customer-session cookie binds a device to the customer record. The browser does not send a customer ID to engagement APIs.
-- Push subscriptions are stored per device. A registered device can refresh or revoke its own subscription. Because the existing customer login is phone-only and OTP is intentionally absent, a fresh device cannot enroll itself against an existing customer record; it must be securely paired by a future staff-approved/device-pairing flow. This prevents a person who knows another customer's phone number from taking over that customer's push notifications.
+- Customer login requires a device ID already enrolled to that customer. Phone number alone never returns card data or transaction history.
+- A new device displays its random device ID in the customer page. A cashier must first identify the customer by their membership QR, visually verify the membership, and approve the device from the authenticated cashier screen. The new device can then log in with the customer's phone number. A device already assigned to another customer cannot be transferred by this flow.
+- Duplicate self-registration never returns or regenerates an existing customer's card or QR. The customer is directed to sign in from an enrolled device or request cashier-assisted pairing.
+- Push subscriptions are stored per device. A registered device can refresh or revoke its own subscription. Phone-only recovery cannot take over another customer's push notifications.
 - The service worker remains the existing /sw.js. Push payloads contain only a short message, category, and same-origin destination; no customer name, phone number, balance, or location is included.
 - The geofence check stores only the derived inside/outside state and timestamps. Raw latitude/longitude samples are evaluated in the Worker and are not written to PostgreSQL.
 - Location monitoring runs only while the customer PWA/page is visible and active, and pauses when hidden. Normal PWAs cannot guarantee continuous background GPS tracking; nearby alerts can therefore be delayed or unavailable while the app is closed, suspended, or the OS throttles it.
@@ -42,7 +45,7 @@ Generate one VAPID key pair locally and store the two values as Worker secrets. 
     npx wrangler secret put VAPID_PUBLIC_KEY
     npx wrangler secret put VAPID_PRIVATE_KEY
 
-Set VAPID_SUBJECT in wrangler.jsonc to a real monitored mailto: address or HTTPS contact URL before deployment. The checked-in value mailto:notifications@your-domain.example is a placeholder and must be replaced.
+Set VAPID_SUBJECT in the deployed Worker settings (and wrangler.jsonc for future deployments) to a real monitored mailto: address or HTTPS contact URL. Placeholder domains such as example.invalid and your-domain.example are rejected by the application. Campaigns may be queued while this value is invalid, but outbox delivery remains paused until both keys and a valid contact URI are present. The checked-in value mailto:notifications@your-domain.example is a placeholder and must be replaced.
 
 CUSTOMER_SESSION_SECRET must be a high-entropy value of at least 32 characters. The same secret must be configured in every environment serving the customer PWA. Never copy production secrets into tests or commit them.
 

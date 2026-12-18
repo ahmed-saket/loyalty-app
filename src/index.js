@@ -256,7 +256,7 @@ export default {
         const expiration = subscription.expirationTime ? new Date(subscription.expirationTime) : null;
         const expirationValue = expiration && Number.isFinite(expiration.getTime()) ? expiration.toISOString() : null;
         const [existingEndpoint] = await sql(
-          "SELECT id FROM push_subscriptions WHERE endpoint=$1",
+          "SELECT id,customer_id,device_id FROM push_subscriptions WHERE endpoint=$1",
           [endpoint]
         );
         const [existingDevice] = await sql(
@@ -267,13 +267,16 @@ export default {
           return jsonResponse({ error: "هذا الجهاز لديه اشتراك إشعارات آخر. ألغِ الاشتراك القديم من إعدادات المتصفح ثم أعد المحاولة." }, 409);
         }
         if (existingEndpoint) {
-          // A browser profile that changes customer accounts must transfer its endpoint
-          // and cancel pending messages for the previous owner before it can be reused.
-          await sql(
-            "UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL " +
-            "WHERE subscription_id=$1 AND status IN ('PENDING','SENDING')",
-            [existingEndpoint.id]
-          );
+          // Cancel only when this browser subscription changes customer/device owner.
+          // A normal sync on app resume must never discard that customer's pending messages.
+          if (Number(existingEndpoint.customer_id) !== session.customerId ||
+              existingEndpoint.device_id !== session.deviceId) {
+            await sql(
+              "UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL " +
+              "WHERE subscription_id=$1 AND status IN ('PENDING','SENDING')",
+              [existingEndpoint.id]
+            );
+          }
           await sql(
             "UPDATE push_subscriptions SET customer_id=$1,device_id=$2,p256dh=$3,auth=$4," +
             "expiration_time=$5,status='ACTIVE',revoked_at=NULL,updated_at=NOW() WHERE id=$6",

@@ -151,6 +151,24 @@ test("scheduled campaigns remain queued when the VAPID contact is a placeholder"
   assert.equal(calls.some((query) => query.includes("WITH picked AS")), false);
 });
 
+test("scheduled engagement errors identify the failing cron stage", async () => {
+  const sql = async (statement) => {
+    const query = String(statement);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{ birthday_enabled: false, inactivity_enabled: false, campaigns_enabled: true }];
+    }
+    if (query.includes("UPDATE notification_campaigns SET status='PROCESSING'")) {
+      throw new Error("simulated bigint parameter failure");
+    }
+    return [];
+  };
+  await assert.rejects(
+    () => runScheduledEngagement(sql, {}),
+    (error) => error.engagementStage === "campaigns" &&
+      error.message === "simulated bigint parameter failure"
+  );
+});
+
 test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {
   const calls = [];
   const sql = async (statement) => {

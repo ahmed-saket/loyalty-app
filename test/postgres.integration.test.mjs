@@ -9,6 +9,7 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
 } from "../src/loyalty.js";
+import { runScheduledEngagement } from "../src/engagement.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -369,6 +370,108 @@ test("Canonical schema.sql creates a clean PostgreSQL database schema", {
       [schema]
     );
     assert.equal(trigger.rows[0].count, 1);
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    client.release();
+    await pool.end();
+  }
+});
+
+
+test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned as strings", {
+  skip: !databaseUrl,
+}, async () => {
+  const pool = new Pool({ connectionString: databaseUrl });
+  const schema = "loyalty_engagement_" + randomUUID().replace(/-/g, "");
+  const client = await pool.connect();
+
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+    await client.query(`
+      CREATE TABLE notification_settings (
+        id INTEGER PRIMARY KEY,
+        birthday_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        inactivity_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        campaigns_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        business_time_zone TEXT NOT NULL DEFAULT 'Africa/Tripoli',
+        inactivity_days INTEGER NOT NULL DEFAULT 30
+      );
+      INSERT INTO notification_settings(id,campaigns_enabled) VALUES (1,TRUE);
+
+      CREATE TABLE customers (
+        id SERIAL PRIMARY KEY
+      );
+      CREATE TABLE push_subscriptions (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        expiration_time TIMESTAMPTZ
+      );
+      CREATE TABLE notification_campaigns (
+        id BIGSERIAL PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        click_url TEXT NOT NULL DEFAULT '/',
+        scheduled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        status TEXT NOT NULL DEFAULT 'SCHEDULED',
+        last_customer_id INTEGER NOT NULL DEFAULT 0,
+        recipient_count BIGINT NOT NULL DEFAULT 0,
+        started_at TIMESTAMPTZ,
+        completed_at TIMESTAMPTZ,
+        claimed_at TIMESTAMPTZ,
+        claim_token TEXT
+      );
+      CREATE TABLE notification_outbox (
+        id BIGSERIAL PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        category TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        click_url TEXT NOT NULL DEFAULT '/',
+        campaign_id BIGINT,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    const customer = await client.query("INSERT INTO customers DEFAULT VALUES RETURNING id");
+    const customerId = customer.rows[0].id;
+    await client.query("INSERT INTO push_subscriptions(customer_id) VALUES ($1)", [customerId]);
+    const campaign = await client.query(
+      "INSERT INTO notification_campaigns(title,body,scheduled_at) VALUES ($1,$2,NOW()-INTERVAL '1 minute') RETURNING id",
+      ["اختبار حملة", "رسالة اختبار"]
+    );
+    assert.equal(typeof campaign.rows[0].id, "string",
+      "node-postgres must expose BIGSERIAL identifiers as strings in this test");
+
+    const sql = async (statement, params = []) => (await client.query(statement, params)).rows;
+    const result = await runScheduledEngagement(sql, {});
+    assert.deepEqual(result, { scheduled: 1, delivered: 0 });
+
+    const completed = await client.query(
+      "SELECT status,recipient_count,last_customer_id FROM notification_campaigns WHERE id=$1::bigint",
+      [campaign.rows[0].id]
+    );
+    assert.deepEqual(completed.rows[0], {
+      status: "COMPLETED",
+      recipient_count: "1",
+      last_customer_id: customerId,
+    });
+
+    const outbox = await client.query(
+      "SELECT customer_id,subscription_id,category,title,body,campaign_id,status FROM notification_outbox"
+    );
+    assert.equal(outbox.rowCount, 1);
+    assert.equal(outbox.rows[0].customer_id, customerId);
+    assert.equal(outbox.rows[0].subscription_id, "1");
+    assert.equal(outbox.rows[0].campaign_id, campaign.rows[0].id);
+    assert.equal(outbox.rows[0].category, "PROMOTION");
+    assert.equal(outbox.rows[0].status, "PENDING",
+      "the outbox remains pending until valid VAPID configuration is supplied");
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
     client.release();

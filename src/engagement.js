@@ -88,16 +88,15 @@ export async function enqueueCustomerEvent(sql, {
 }) {
   if (!CATEGORIES.has(category) || !String(eventKey || "").trim()) return false;
   const inserted = await sql(
-    "INSERT INTO customer_notification_events (customer_id,category,event_key,metadata) " +
-    "VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT (event_key) DO NOTHING RETURNING id",
-    [Number(customerId), category, eventKey, JSON.stringify({ related_transaction_id: relatedTransactionId })]
-  );
-  if (!inserted.length) return false;
-  await sql(
-    "INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,campaign_id,related_transaction_id,idempotency_key) " +
-    "SELECT ps.customer_id,ps.id,$2,$3,$4,$5,$6,$7,$8 || ':' || ps.id FROM push_subscriptions ps " +
-    "WHERE ps.customer_id=$1 AND ps.status='ACTIVE' ON CONFLICT (idempotency_key) DO NOTHING",
-    [Number(customerId), category, String(title).slice(0, 120), String(body).slice(0, 2000), clickUrl, campaignId, relatedTransactionId, eventKey]
+    "WITH event AS (" +
+    " INSERT INTO customer_notification_events (customer_id,category,event_key,metadata) " +
+    " VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT (event_key) DO NOTHING RETURNING customer_id" +
+    ") INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,campaign_id,related_transaction_id,idempotency_key) " +
+    "SELECT ps.customer_id,ps.id,$2,$5,$6,$7,$8,$9,$3 || ':' || ps.id " +
+    "FROM event e JOIN push_subscriptions ps ON ps.customer_id=e.customer_id AND ps.status='ACTIVE' " +
+    "ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
+    [Number(customerId), category, eventKey, JSON.stringify({ related_transaction_id: relatedTransactionId }),
+      String(title).slice(0, 120), String(body).slice(0, 2000), clickUrl, campaignId, relatedTransactionId]
   );
   return true;
 }
@@ -238,7 +237,7 @@ async function processCampaignBatch(sql) {
   const [campaign] = await sql(
     "UPDATE notification_campaigns SET status='PROCESSING',started_at=COALESCE(started_at,NOW()) " +
     "WHERE id=(SELECT id FROM notification_campaigns WHERE status IN ('SCHEDULED','PROCESSING') " +
-    "AND scheduled_at<=NOW() ORDER BY scheduled_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *", []
+    "AND scheduled_at<=NOW() ORDER BY scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *", []
   );
   if (!campaign) return 0;
   const customers = await sql(
@@ -270,7 +269,7 @@ async function deliverOutbox(sql, env) {
   const rows = await sql(
     "WITH picked AS (SELECT id FROM notification_outbox WHERE (status='PENDING' AND next_attempt_at<=NOW()) " +
     "OR (status='SENDING' AND claimed_at<NOW()-INTERVAL '10 minutes') " +
-    "ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 25) " +
+    "ORDER BY next_attempt_at,id LIMIT 25 FOR UPDATE SKIP LOCKED) " +
     "UPDATE notification_outbox o SET status='SENDING',attempt_count=o.attempt_count+1,claimed_at=NOW() " +
     "FROM picked WHERE o.id=picked.id RETURNING o.id,o.customer_id,o.subscription_id,o.category,o.title,o.body,o.click_url,o.attempt_count", []
   );
@@ -298,6 +297,7 @@ async function deliverOutbox(sql, env) {
       gone = result?.kind === "gone";
     } catch (error) {
       statusCode = Number(error?.status || error?.statusCode || 0) || null;
+      gone = statusCode === 404 || statusCode === 410;
       errorCategory = statusCode === 429 ? "RATE_LIMIT" :
         statusCode >= 500 ? "PUSH_SERVICE_5XX" :
         statusCode >= 400 ? "PUSH_SERVICE_4XX" : "NETWORK_OR_ENCRYPTION";

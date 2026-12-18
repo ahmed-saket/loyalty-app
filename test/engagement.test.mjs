@@ -8,6 +8,7 @@ import {
   haversineMeters,
   sanitizeEngagementSettings,
   safeCampaignInput,
+  runScheduledEngagement,
 } from "../src/engagement.js";
 import { readFileSync } from "node:fs";
 
@@ -87,6 +88,93 @@ test("campaign input rejects empty content and prevents external notification-cl
   assert.equal(valid.click_url, "/");
   assert.equal(valid.title, "خصم خاص");
   assert.equal(valid.scheduled_at.toISOString(), "2026-12-18T10:30:00.000Z");
+});
+
+test("birthday scheduling supports DATE and TEXT date_of_birth columns", async () => {
+  const queries = [];
+  const sql = async (statement) => {
+    const query = String(statement);
+    queries.push(query);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{
+        birthday_enabled: true,
+        inactivity_enabled: false,
+        campaigns_enabled: false,
+      }];
+    }
+    if (query.includes("SELECT c.id FROM customers c")) return [];
+    if (query.includes("SELECT TO_CHAR(NOW() AT TIME ZONE")) return [{ year: "2026" }];
+    return [];
+  };
+
+  const result = await runScheduledEngagement(sql, {});
+  assert.deepEqual(result, { scheduled: 0, delivered: 0 });
+  const birthdayQuery = queries.find((query) => query.includes("SELECT c.id FROM customers c"));
+  assert.ok(birthdayQuery, "birthday selection query should execute");
+  assert.ok(birthdayQuery.includes("c.date_of_birth::text ~ $2"));
+  assert.ok(birthdayQuery.includes("RIGHT(c.date_of_birth::text,5)"));
+  assert.ok(queries.some((query) => query.includes("SELECT c.id FROM customers c")));
+});
+
+test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {
+  const calls = [];
+  const sql = async (statement) => {
+    const query = String(statement);
+    calls.push(query);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{
+        birthday_enabled: false,
+        inactivity_enabled: false,
+        campaigns_enabled: true,
+      }];
+    }
+    if (query.includes("UPDATE notification_campaigns SET status='PROCESSING'")) {
+      return [{ id: 88, last_customer_id: 0, title: "Test campaign", body: "Test", click_url: "/" }];
+    }
+    if (query.includes("SELECT c.id FROM customers c")) return [{ id: 7 }];
+    return [];
+  };
+
+  const result = await runScheduledEngagement(sql, {});
+  assert.deepEqual(result, { scheduled: 1, delivered: 0 });
+  assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='PROCESSING'")));
+  assert.ok(calls.some((query) => query.includes("INSERT INTO notification_outbox")));
+  assert.ok(calls.some((query) =>
+    query.includes("UPDATE notification_campaigns SET last_customer_id") &&
+    query.includes("THEN 'COMPLETED'")
+  ), "campaign should be completed when its final recipient batch is below 100");
+  assert.equal(calls.some((query) => query.includes("WITH picked AS")), false,
+    "delivery stays paused until both VAPID keys are configured");
+});
+
+test("Wrangler Preview configuration supplies isolated non-secret variables only", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  assert.ok(config.previews?.vars, "Wrangler Preview vars must be configured");
+  for (const key of [
+    "BRAND_NAME",
+    "CURRENCY",
+    "POINTS_PER_LYD",
+    "LYD_PER_POINT",
+    "SESSION_TTL_SECONDS",
+    "VAPID_SUBJECT",
+  ]) {
+    assert.ok(Object.hasOwn(config.previews.vars, key), `Preview must define ${key}`);
+  }
+  assert.equal(config.previews.vars.DATABASE_URL, undefined);
+  assert.equal(config.previews.vars.CUSTOMER_SESSION_SECRET, undefined);
+  assert.equal(config.previews.vars.VAPID_PUBLIC_KEY, undefined);
+  assert.equal(config.previews.vars.VAPID_PRIVATE_KEY, undefined);
+});
+
+test("scheduled handler is not gated on VAPID secrets", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async scheduled(controller, env, ctx)");
+  assert.notEqual(start, -1);
+  const end = source.indexOf("\n  },\n};", start);
+  assert.notEqual(end, -1, "scheduled handler closing boundary should be found");
+  const scheduled = source.slice(start, end);
+  assert.match(scheduled, /if \(!env\.DATABASE_URL\)/);
+  assert.doesNotMatch(scheduled, /!env\.VAPID_PUBLIC_KEY|!env\.VAPID_PRIVATE_KEY/);
 });
 
 test("registration engagement client requests permissions only through the registration action and monitors location in foreground", () => {

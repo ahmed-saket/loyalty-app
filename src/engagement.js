@@ -22,7 +22,7 @@ export function isValidVapidSubject(value) {
     const labels = domain.split(".");
     const validLocal = local.length > 0 && local.length <= 64 &&
       !local.startsWith(".") && !local.endsWith(".") && !local.includes("..") &&
-      /^[A-Z0-9.!#$%&'*+\\/=?^_`{|}~-]+$/i.test(local);
+      /^[A-Z0-9.!#$%&'*+?^_`{|}~-]+$/i.test(local);
     const validDomain = domain.length <= 253 && labels.length >= 2 &&
       labels.every((label) => label.length <= 63 &&
         /^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i.test(label)) &&

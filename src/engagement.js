@@ -11,19 +11,19 @@ const decoder = new TextDecoder();
 
 export function isValidVapidSubject(value) {
   const subject = String(value || "").trim();
-  if (!subject || /(your-domain\\.example|example\\.invalid|nafaes\\.example|replace[_ -]?with|placeholder)/i.test(subject)) {
+  if (!subject || /(your-domain\.example|example\.invalid|nafaes\.example|replace[_ -]?with|placeholder)/i.test(subject)) {
     return false;
   }
   if (/^mailto:/i.test(subject)) {
     const email = subject.slice(7).split(/[?#]/, 1)[0];
-    return /^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$/.test(email) &&
-      !/\\.(?:example|invalid|test)$/i.test(email);
+    return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email) &&
+      !/\.(?:example|invalid|test)$/i.test(email);
   }
   try {
     const url = new URL(subject);
     return url.protocol === "https:" && Boolean(url.hostname) &&
       !url.username && !url.password &&
-      !/\\.(?:example|invalid|test)$/i.test(url.hostname);
+      !/\.(?:example|invalid|test)$/i.test(url.hostname);
   } catch {
     return false;
   }

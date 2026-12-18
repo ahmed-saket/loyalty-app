@@ -9,6 +9,8 @@ import {
   sanitizeEngagementSettings,
   safeCampaignInput,
   runScheduledEngagement,
+  isValidVapidSubject,
+  isPushDeliveryReady,
 } from "../src/engagement.js";
 import { readFileSync } from "node:fs";
 
@@ -32,6 +34,18 @@ const validSettings = {
   inactivity_enabled: true,
   visit_enabled: true,
 };
+
+test("VAPID delivery requires keys and a real monitored contact URI", () => {
+  const keys = { VAPID_PUBLIC_KEY: "public-key", VAPID_PRIVATE_KEY: "private-key" };
+  assert.equal(isValidVapidSubject("mailto:notifications@your-domain.example"), false);
+  assert.equal(isValidVapidSubject("mailto:preview@example.invalid"), false);
+  assert.equal(isValidVapidSubject("https://example.invalid/contact"), false);
+  assert.equal(isValidVapidSubject("mailto:alerts@my-shop.com"), true);
+  assert.equal(isValidVapidSubject("https://my-shop.com/contact"), true);
+  assert.equal(isPushDeliveryReady(keys), false);
+  assert.equal(isPushDeliveryReady({ ...keys, VAPID_SUBJECT: "mailto:notifications@your-domain.example" }), false);
+  assert.equal(isPushDeliveryReady({ ...keys, VAPID_SUBJECT: "mailto:alerts@my-shop.com" }), true);
+});
 
 test("device identifiers are random URL-safe values accepted by the database constraint", () => {
   const first = createDeviceId();
@@ -114,6 +128,25 @@ test("birthday scheduling supports DATE and TEXT date_of_birth columns", async (
   assert.ok(birthdayQuery.includes("c.date_of_birth::text ~ $2"));
   assert.ok(birthdayQuery.includes("RIGHT(c.date_of_birth::text,5)"));
   assert.ok(queries.some((query) => query.includes("SELECT c.id FROM customers c")));
+});
+
+test("scheduled campaigns remain queued when the VAPID contact is a placeholder", async () => {
+  const calls = [];
+  const sql = async (statement) => {
+    const query = String(statement);
+    calls.push(query);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{ birthday_enabled: false, inactivity_enabled: false, campaigns_enabled: false }];
+    }
+    return [];
+  };
+  const result = await runScheduledEngagement(sql, {
+    VAPID_PUBLIC_KEY: "public-key",
+    VAPID_PRIVATE_KEY: "private-key",
+    VAPID_SUBJECT: "mailto:notifications@your-domain.example",
+  });
+  assert.deepEqual(result, { scheduled: 0, delivered: 0 });
+  assert.equal(calls.some((query) => query.includes("WITH picked AS")), false);
 });
 
 test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {

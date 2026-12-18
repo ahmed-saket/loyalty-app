@@ -38,7 +38,7 @@ import {
   applyRefundReversal,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
-import { attachCustomerDevice, createCustomerSessionToken, customerSessionCookie, getCustomerSession, enqueueLoyaltyNotification, recordCashierVisit, recordDeviceLocation, runScheduledEngagement } from "./engagement.js";
+import { attachCustomerDevice, createCustomerSessionToken, customerSessionCookie, getCustomerSession, enqueueLoyaltyNotification, recordCashierVisit, recordDeviceLocation, runScheduledEngagement, isPushDeliveryReady } from "./engagement.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -208,8 +208,8 @@ export default {
     // Customer engagement endpoints. Customer identity is taken only from the signed HttpOnly cookie.
     if (request.method === "GET" && pathname === "/api/engagement/config") {
       return jsonResponse({
-        push_supported: Boolean(env.VAPID_PUBLIC_KEY),
-        vapid_public_key: env.VAPID_PUBLIC_KEY || null,
+        push_supported: isPushDeliveryReady(env),
+        vapid_public_key: isPushDeliveryReady(env) ? env.VAPID_PUBLIC_KEY : null,
         location_monitoring: "foreground_only",
       });
     }
@@ -469,6 +469,12 @@ export default {
 
       if (action === "toggle") {
         const enabled = Boolean(body.pin_enabled);
+        if (!enabled) {
+          return jsonResponse({
+            error: "لا يمكن تعطيل حماية PIN. يجب أن تبقى جميع عمليات الكاشير محمية.",
+            pin_enabled: true,
+          }, 409);
+        }
         if (enabled && !currentConfig.pinConfigured) {
           return jsonResponse({ error: "لا يمكن تفعيل الحماية قبل تعيين رمز PIN أولاً." }, 400);
         }
@@ -667,28 +673,9 @@ export default {
             );
           }
           if (matches.rows.length === 1) {
-            let customer = matches.rows[0];
-            if (!customer.qr_token) {
-              const token = generateQrToken();
-              const updated = await query(
-                "UPDATE customers SET qr_token=$1, qr_status='ACTIVE', " +
-                "qr_created_at=COALESCE(qr_created_at,NOW()), qr_revoked_at=NULL " +
-                "WHERE id=$2 AND qr_token IS NULL RETURNING *",
-                [token, customer.id]
-              );
-              if (updated.rows.length) {
-                customer = updated.rows[0];
-                await query(
-                  "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
-                  "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
-                  [customer.id, token]
-                );
-              } else {
-                const reread = await query("SELECT * FROM customers WHERE id=$1 FOR UPDATE", [customer.id]);
-                customer = reread.rows[0];
-              }
-            }
-            return { customer, duplicate: true };
+            // Never disclose an existing customer's card or regenerate its QR merely
+            // because an unauthenticated visitor knows the phone number.
+            return { duplicate: true };
           }
 
           const qrToken = generateQrToken();
@@ -707,7 +694,7 @@ export default {
             if (!concurrent.rows.length) {
               throw Object.assign(new Error("تعذر تأكيد نتيجة التسجيل المتزامن. يرجى إعادة المحاولة."), { status: 503 });
             }
-            return { customer: concurrent.rows[0], duplicate: true };
+            return { duplicate: true };
           }
 
           const customer = inserted.rows[0];
@@ -718,6 +705,11 @@ export default {
           );
           return { customer, duplicate: false };
         });
+        if (result.duplicate) {
+          return jsonResponse({
+            error: "هذا الرقم مسجل مسبقاً. سجّل الدخول من جهاز مرتبط بالعضوية أو اطلب من الكاشير ربط جهازك بعد التحقق من بطاقة العضوية.",
+          }, 409);
+        }
         let deviceId = null;
         const sessionHeaders = {};
         if (env.CUSTOMER_SESSION_SECRET) {
@@ -754,13 +746,18 @@ export default {
       }
     }
 
-    // API: Phone-number-only login / QR recovery (no OTP)
+    // API: Customer login requires a device previously enrolled at registration
+    // or explicitly paired by an authenticated cashier. Phone number alone is not proof.
     if (request.method === "POST" && pathname === "/api/login") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
       const candidates = phoneCandidates(body.phone);
       if (!phone || candidates.length === 0) {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
+      }
+
+      if (!env.CUSTOMER_SESSION_SECRET || String(env.CUSTOMER_SESSION_SECRET).length < 32) {
+        return jsonResponse({ error: "خدمة تسجيل الدخول غير مهيأة حالياً. يرجى مراجعة المتجر." }, 503);
       }
 
       const ip = getClientIp(request);
@@ -773,15 +770,40 @@ export default {
       }
 
       const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id LIMIT 2`;
-      if (rows.length === 0) {
-        return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
+      // Keep the response identical for unknown members, ambiguous phone records, and
+      // unpaired devices so the endpoint cannot be used to enumerate customer accounts.
+      if (rows.length !== 1) {
+        return jsonResponse({
+          error: "تعذر التحقق من العضوية أو ربط هذا الجهاز. اطلب مساعدة الكاشير بعد إبراز بطاقة العضوية.",
+        }, 403);
       }
-      if (rows.length > 1) {
-        return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
+
+      let deviceId = null;
+      try {
+        deviceId = await attachCustomerDevice(sql, rows[0].id, body.device_id, {
+          notification_permission: body.notification_permission,
+          geolocation_permission: body.geolocation_permission,
+        });
+      } catch (sessionError) {
+        console.error(JSON.stringify({ event: "customer_device_validation_failed", message: sessionError.message }));
+        return jsonResponse({ error: "تعذر التحقق من هذا الجهاز حالياً. يرجى المحاولة لاحقاً." }, 503);
+      }
+      if (!deviceId) {
+        return jsonResponse({
+          error: "تعذر التحقق من العضوية أو ربط هذا الجهاز. اطلب مساعدة الكاشير بعد إبراز بطاقة العضوية.",
+        }, 403);
+      }
+
+      let token;
+      try {
+        token = await createCustomerSessionToken(rows[0].id, deviceId, env);
+      } catch (sessionError) {
+        console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
+        return jsonResponse({ error: "تعذر إنشاء جلسة آمنة لهذا الجهاز." }, 503);
       }
 
       await releaseLoginLookup(sql, ip);
-      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
+      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_DEVICE_LOGIN");
       const customerRow = { ...rows[0], ...ensured };
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at
@@ -790,30 +812,11 @@ export default {
         ORDER BY id DESC
         LIMIT 20
       `;
-
-      let deviceId = null;
-      const sessionHeaders = {};
-      if (env.CUSTOMER_SESSION_SECRET) {
-        try {
-          deviceId = await attachCustomerDevice(sql, customerRow.id, body.device_id, {
-            notification_permission: body.notification_permission,
-            geolocation_permission: body.geolocation_permission,
-          });
-          // A missing, unknown, or foreign device is an expected no-session outcome
-          // for phone-only login, not a session-signing error.
-          if (deviceId) {
-            const token = await createCustomerSessionToken(customerRow.id, deviceId, env);
-            sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
-          }
-        } catch (sessionError) {
-          console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
-        }
-      }
       return jsonResponse({
         customer: serializeCustomer(customerRow, { scope: "customer" }),
         transactions: txs,
         customer_device_id: deviceId,
-      }, 200, sessionHeaders);
+      }, 200, { "Set-Cookie": customerSessionCookie(token, isHttps) });
     }
 
     // API: Unified Cashier Customer Identification (QR Token or Manual Query)
@@ -854,6 +857,54 @@ export default {
         200,
         guard.sessionHeaders
       );
+    }
+
+    // API: Cashier-approved pairing for an existing customer's new device.
+    if (request.method === "POST" && pathname === "/api/staff/device/pair") {
+      const guard = await requireStaffAuth(request, sql, env, isHttps);
+      if (!guard.ok) return guard.response;
+
+      const body = await request.json().catch(() => ({}));
+      const deviceId = String(body.device_id || "").trim();
+      if (!/^[A-Za-z0-9_-]{20,100}$/.test(deviceId)) {
+        return jsonResponse({ error: "رمز ربط الجهاز غير صالح." }, 400, guard.sessionHeaders);
+      }
+      const found = await identifyCustomer(sql, {
+        qrToken: body.qr_token,
+        query: body.query,
+        phone: body.phone,
+        exact: true,
+      });
+      if (!found.ok) {
+        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
+      }
+
+      const [existing] = await sql(
+        "SELECT customer_id FROM customer_devices WHERE device_id=$1",
+        [deviceId]
+      );
+      if (existing && Number(existing.customer_id) !== Number(found.customer.id)) {
+        return jsonResponse({ error: "رمز الجهاز مرتبط بعضوية أخرى ولا يمكن نقله." }, 409, guard.sessionHeaders);
+      }
+      if (!existing) {
+        await sql(
+          "INSERT INTO customer_devices (device_id,customer_id,notification_permission,geolocation_permission) " +
+          "VALUES ($1,$2,'unknown','unknown') ON CONFLICT (device_id) DO NOTHING",
+          [deviceId, found.customer.id]
+        );
+      }
+      const [confirmed] = await sql(
+        "SELECT customer_id FROM customer_devices WHERE device_id=$1",
+        [deviceId]
+      );
+      if (!confirmed || Number(confirmed.customer_id) !== Number(found.customer.id)) {
+        return jsonResponse({ error: "تعذر ربط الجهاز بالعضوية؛ أعد المحاولة." }, 409, guard.sessionHeaders);
+      }
+      return jsonResponse({
+        ok: true,
+        message: "تم ربط الجهاز بالعضوية. يمكن للعميل تسجيل الدخول الآن من جهازه.",
+        customer: serializeCustomer(found.customer, { scope: "staff" }),
+      }, 200, guard.sessionHeaders);
     }
 
     // API: Staff Earn Points
@@ -1000,6 +1051,13 @@ export default {
       const rawTxId = body.transaction_id === undefined || body.transaction_id === null
         ? ""
         : String(body.transaction_id).trim();
+      if (!rawTxId) {
+        return jsonResponse(
+          { error: "يجب تحديد رقم العملية الأصلي من سجل العمليات قبل تنفيذ المرتجع." },
+          400,
+          guard.sessionHeaders
+        );
+      }
       let transactionId;
       if (rawTxId !== "") {
         const parsedTxId = /^\d+$/.test(rawTxId) ? Number(rawTxId) : NaN;
@@ -1091,7 +1149,7 @@ export default {
           cron: controller?.cron || null,
           scheduled: result.scheduled,
           delivered: result.delivered,
-          vapid_configured: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
+          vapid_configured: isPushDeliveryReady(env),
         }));
       } catch (error) {
         console.error(JSON.stringify({

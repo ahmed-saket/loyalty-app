@@ -97,7 +97,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("money operations never select a customer by partial name", async () => {
     await register_("Mohamed Example", "0910000002");
     const headers = await cashier();
-    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", {}]]) {
+    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", { transaction_id: 1 }]]) {
       const res = await call(`/api/staff/${path}`, {
         headers, body: { query: "moh", operation_id: randomUUID(), ...extra },
       });
@@ -142,38 +142,69 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.ok(count(results, 201) <= 12, `${count(results, 201)} registrations accepted`);
   });
 
-  test("phone enumeration is throttled but successful logins are not", async () => {
-    await register_("Real Person", "0910000004");
+  test("phone enumeration is throttled while valid enrolled-device logins work", async () => {
+    const registration = await register_("Real Person", "0910000004");
+    const device_id = registration.data.customer_device_id;
+    assert.match(device_id, /^[A-Za-z0-9_-]{20,100}$/);
     for (let i = 0; i < 30; i++) {
-      assert.equal((await call("/api/login", { body: { phone: "0910000004" }, ip: "10.1.1.1" })).status, 200);
+      assert.equal((await call("/api/login", {
+        body: { phone: "0910000004", device_id }, ip: "10.1.1.1",
+      })).status, 200);
     }
     const misses = [];
     for (let i = 0; i < 30; i++) {
       misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0") }, ip: "10.2.2.2" }));
     }
-    assert.ok(count(misses, 404) <= 20);
+    assert.ok(count(misses, 403) <= 20);
     assert.ok(count(misses, 429) >= 10);
   });
 
-  test("phone-only login skips customer session issuance when the browser device is not enrolled", async () => {
+  test("an unpaired device cannot retrieve customer data or receive a session", async () => {
     await register_("Unenrolled Device Person", "0910000020");
-    const errors = [];
-    const originalConsoleError = console.error;
-    console.error = (...args) => errors.push(args.map(String).join(" "));
-    let login;
-    try {
-      login = await call("/api/login", {
-        body: { phone: "0910000020", device_id: "u".repeat(32) },
-      });
-    } finally {
-      console.error = originalConsoleError;
-    }
-
-    assert.equal(login.status, 200);
-    assert.equal(login.data.customer.full_name, "Unenrolled Device Person");
-    assert.equal(login.data.customer_device_id, null);
+    const login = await call("/api/login", {
+      body: { phone: "0910000020", device_id: "u".repeat(32) },
+    });
+    assert.equal(login.status, 403);
+    assert.equal(login.data.customer, undefined);
+    assert.equal(login.data.transactions, undefined);
     assert.doesNotMatch(login.headers.get("set-cookie") || "", /nafaes_customer=/);
-    assert.equal(errors.some((message) => message.includes("customer_session_issue_failed")), false);
+  });
+
+  test("cashier pairing authorizes a new device without exposing data before approval", async () => {
+    const registration = await register_("Pairing Person", "0910000021");
+    const device_id = "p".repeat(32);
+    const rejected = await call("/api/login", {
+      body: { phone: "0910000021", device_id },
+    });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.data.customer, undefined);
+
+    const headers = await cashier();
+    const paired = await call("/api/staff/device/pair", {
+      headers,
+      body: { qr_token: registration.data.customer.qr_token, device_id },
+    });
+    assert.equal(paired.status, 200);
+    assert.equal(paired.data.ok, true);
+
+    const login = await call("/api/login", {
+      body: { phone: "0910000021", device_id },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.customer.full_name, "Pairing Person");
+    assert.match(login.headers.get("set-cookie") || "", /nafaes_customer=/);
+  });
+
+  test("duplicate self-registration never returns an existing customer's card or QR", async () => {
+    const registration = await register_("Original Person", "0910000022");
+    const duplicate = await call("/api/register", {
+      body: { full_name: "Impersonator", phone: "0910000022" },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.data.customer, undefined);
+    assert.equal(duplicate.data.customer_device_id, undefined);
+    const row = (await db.query("SELECT qr_token FROM customers WHERE phone='0910000022'")).rows[0];
+    assert.equal(row.qr_token, registration.data.customer.qr_token);
   });
 
   test("responses carry transport and framing protections", async () => {
@@ -183,6 +214,23 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
       assert.equal(headers.get("referrer-policy"), "no-referrer");
       assert.match(headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
     }
+  });
+
+  test("legacy PIN disable state cannot bypass staff authentication", async () => {
+    await call("/api/staff/session/status");
+    await db.query("UPDATE staff_security_config SET pin_enabled=FALSE WHERE id=1");
+    const status = await call("/api/staff/session/status");
+    assert.equal(status.data.pin_enabled, true);
+    assert.equal(status.data.authenticated, false);
+
+    const publicStaff = await call("/api/staff/identify", { body: { query: "x" } });
+    assert.equal(publicStaff.status, 401);
+
+    const disable = await call("/api/admin/pin", {
+      headers: { "X-Admin-Secret": "test-admin" },
+      body: { action: "toggle", pin_enabled: false },
+    });
+    assert.equal(disable.status, 409);
   });
 
   // Characterization tests: protections that must keep working.
@@ -231,8 +279,9 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
         geolocation_permission: "granted",
       },
     });
-    assert.equal(foreignDeviceLogin.status, 200);
-    assert.equal(foreignDeviceLogin.data.customer_device_id, null);
+    assert.equal(foreignDeviceLogin.status, 403);
+    assert.equal(foreignDeviceLogin.data.customer, undefined);
+    assert.equal(foreignDeviceLogin.data.transactions, undefined);
     assert.doesNotMatch(foreignDeviceLogin.headers.get("set-cookie") || "", /nafaes_customer=/);
     const originalDeviceOwner = await db.query(
       "SELECT d.customer_id,c.id AS registered_customer_id FROM customer_devices d " +
@@ -352,7 +401,10 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("database outage returns a generic error", async () => {
     const res = await worker.fetch(new Request("https://app.test/api/login", {
       method: "POST", body: JSON.stringify({ phone: "0910000000" }),
-    }), { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" });
+    }), {
+      DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none",
+      CUSTOMER_SESSION_SECRET: "outage-test-customer-session-secret-0123456789",
+    });
     assert.equal(res.status, 500);
     assert.doesNotMatch(await res.text(), /ECONNREFUSED|127\.0\.0\.1/);
   });

@@ -31,6 +31,15 @@ export function renderCustomerPage({ brandName, currency }) {
         <input id="phone-input" type="tel" placeholder="091xxxxxxx" />
         <button id="login-btn" class="full">${lucideIcon("qr")} عرض بطاقتي ورمز QR</button>
         <div id="auth-msg" class="msg"></div>
+        <div style="margin-top:14px;border-top:1px solid #eee;padding-top:12px">
+          <p class="muted">لحماية بياناتك، لا يكفي رقم الهاتف وحده لفتح البطاقة على جهاز جديد.</p>
+          <button type="button" id="show-device-code" class="ghost full">إظهار رمز ربط هذا الجهاز للكاشير</button>
+          <div id="device-code-panel" class="hidden" style="margin-top:8px">
+            <label>رمز ربط الجهاز — اعرضه للكاشير بعد إبراز بطاقة العضوية</label>
+            <input id="device-code" type="text" dir="ltr" readonly autocomplete="off" />
+            <button type="button" id="copy-device-code" class="secondary full" style="margin-top:6px">نسخ رمز الربط</button>
+          </div>
+        </div>
       </div>
 
       <div id="card-section" class="hidden">
@@ -154,6 +163,28 @@ export function renderCustomerPage({ brandName, currency }) {
         authMsg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
       }
     }
+
+    document.getElementById("show-device-code").addEventListener("click", function() {
+      const deviceId = window.NafaesEngagement && window.NafaesEngagement.getDeviceId
+        ? window.NafaesEngagement.getDeviceId()
+        : "";
+      if (!/^[A-Za-z0-9_-]{20,100}$/.test(deviceId)) {
+        document.getElementById("auth-msg").textContent = "تعذر إنشاء رمز ربط آمن لهذا الجهاز. حدّث الصفحة وحاول مجدداً.";
+        return;
+      }
+      document.getElementById("device-code").value = deviceId;
+      document.getElementById("device-code-panel").classList.remove("hidden");
+    });
+    document.getElementById("copy-device-code").addEventListener("click", async function() {
+      const code = document.getElementById("device-code").value;
+      try {
+        await navigator.clipboard.writeText(code);
+        document.getElementById("auth-msg").textContent = "تم نسخ رمز ربط الجهاز. اعرضه للكاشير بعد التحقق من بطاقة العضوية.";
+      } catch (_) {
+        document.getElementById("device-code").select();
+        document.getElementById("auth-msg").textContent = "حدّد رمز الربط وانسخه يدوياً.";
+      }
+    });
 
     document.getElementById("login-btn").addEventListener("click", doCustomerLogin);
     document.getElementById("phone-input").addEventListener("keydown", function(e) {

@@ -644,7 +644,9 @@ function renderEngagementStatus(data) {
   $("engagement-status").innerHTML = rows.map((x) => "<div>" + esc(x[0]) + "<b>" + esc(x[1]) + "</b></div>").join("");
   const warnings = [];
   if (!data.vapid_configured) {
-    warnings.push("مفاتيح VAPID غير مهيأة: سيعالج المجدول الحملات، لكن لن يرسل الإشعارات حتى إضافة المفتاحين.");
+    warnings.push(data.vapid_subject_valid === false
+      ? "عنوان VAPID_SUBJECT ما زال تجريبياً أو غير صالح. ضع عنوان بريد مراقَباً (mailto:) أو رابط HTTPS حقيقياً قبل إرسال الإشعارات."
+      : "مفاتيح VAPID أو عنوان الاتصال غير مهيأة: سيعالج المجدول الحملات، لكن لن يرسل الإشعارات حتى اكتمال الإعداد.");
   }
   if (!data.customer_session_configured) {
     warnings.push("CUSTOMER_SESSION_SECRET غير مهيأ: لا يمكن إنشاء جلسات العملاء أو تسجيل اشتراكات Push.");

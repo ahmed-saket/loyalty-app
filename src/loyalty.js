@@ -248,12 +248,13 @@ export async function applyRedeemTransaction(txRunner, {
 }
 
 export async function applyRefundReversal(txRunner, { customerId, transactionId, note }) {
-  let targetTxId = null;
-  if (transactionId !== undefined && transactionId !== null && String(transactionId).trim() !== "") {
-    targetTxId = Number(transactionId);
-    if (!Number.isSafeInteger(targetTxId) || targetTxId <= 0) {
-      throw Object.assign(new Error("رقم العملية غير صالح."), { status: 400 });
-    }
+  const rawTransactionId = String(transactionId ?? "").trim();
+  if (!/^\d+$/.test(rawTransactionId)) {
+    throw Object.assign(new Error("يجب تحديد رقم العملية الأصلي قبل تنفيذ المرتجع."), { status: 400 });
+  }
+  const targetTxId = Number(rawTransactionId);
+  if (!Number.isSafeInteger(targetTxId) || targetTxId <= 0) {
+    throw Object.assign(new Error("رقم العملية غير صالح."), { status: 400 });
   }
 
   return runTx(txRunner, async (query) => {
@@ -263,18 +264,11 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
     );
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
 
-    const txLookup = targetTxId
-      ? await query(
-          "SELECT id, customer_id, tx_type, amount_lyd, points_delta FROM transactions " +
-          "WHERE id = $1 AND customer_id = $2 FOR UPDATE",
-          [targetTxId, customerId]
-        )
-      : await query(
-          "SELECT id, customer_id, tx_type, amount_lyd, points_delta FROM transactions " +
-          "WHERE customer_id = $1 AND tx_type IN ('EARN', 'REDEEM') " +
-          "ORDER BY id DESC LIMIT 1 FOR UPDATE",
-          [customerId]
-        );
+    const txLookup = await query(
+      "SELECT id, customer_id, tx_type, amount_lyd, points_delta FROM transactions " +
+      "WHERE id = $1 AND customer_id = $2 FOR UPDATE",
+      [targetTxId, customerId]
+    );
 
     if (txLookup.rows.length === 0) {
       throw Object.assign(new Error("لم يتم العثور على عملية قابلة للعكس لهذا العميل."), { status: 404 });

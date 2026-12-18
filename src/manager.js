@@ -1,7 +1,7 @@
 import { sha256Hex } from "./auth.js";
 import { normalizePhone } from "./qr.js";
 import { renderManagerPage } from "./manager-page.js";
-import { sanitizeEngagementSettings, safeCampaignInput } from "./engagement.js";
+import { sanitizeEngagementSettings, safeCampaignInput, isPushDeliveryReady, isValidVapidSubject } from "./engagement.js";
 
 const COOKIE = "nafaes_mgr_sid";
 const TTL = 1800;
@@ -461,8 +461,9 @@ export async function handleManager(request, {
       settings: settings || {},
       subscriptions: subscriptions || { active: 0, total: 0 },
       deliveries: deliveries || { pending: 0, accepted: 0, failed: 0, cancelled: 0 },
-      vapid_configured: Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY),
-      customer_session_configured: Boolean(env.CUSTOMER_SESSION_SECRET),
+      vapid_configured: isPushDeliveryReady(env),
+      vapid_subject_valid: isValidVapidSubject(env.VAPID_SUBJECT),
+      customer_session_configured: Boolean(env.CUSTOMER_SESSION_SECRET && String(env.CUSTOMER_SESSION_SECRET).length >= 32),
       cron_interval_minutes: 5,
     });
   }

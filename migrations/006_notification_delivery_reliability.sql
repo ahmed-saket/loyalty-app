@@ -6,7 +6,8 @@ ALTER TABLE notification_outbox
   ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 
 ALTER TABLE notification_campaigns
-  ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS claim_token TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_notification_campaigns_claimed
   ON notification_campaigns(status,claimed_at,scheduled_at,id)

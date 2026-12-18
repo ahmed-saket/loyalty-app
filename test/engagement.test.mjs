@@ -185,8 +185,10 @@ test("scheduled campaigns are queued even when VAPID delivery keys are not confi
 test("Wrangler Preview configuration supplies isolated non-secret variables only", () => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
   assert.ok(config.previews?.vars, "Wrangler Preview vars must be configured");
-  assert.equal(config.vars.VAPID_SUBJECT, undefined,
+  assert.equal(config.vars.VAPID_SUBJECT, "",
     "production must not ship a guessed or malformed VAPID contact URI");
+  assert.equal(isValidVapidSubject(config.vars.VAPID_SUBJECT), false,
+    "the empty source-of-truth value must fail closed until an operator supplies a real contact URI");
   assert.equal(isValidVapidSubject(config.previews.vars.VAPID_SUBJECT), false,
     "Preview delivery must remain fail-closed without a monitored contact URI");
   for (const key of [

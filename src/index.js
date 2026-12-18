@@ -722,7 +722,7 @@ export default {
             deviceId = await attachCustomerDevice(sql, result.customer.id, body.device_id, {
               notification_permission: body.notification_permission,
               geolocation_permission: body.geolocation_permission,
-            });
+            }, { allowCreate: !result.duplicate });
             const token = await createCustomerSessionToken(result.customer.id, deviceId, env);
             sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
           } catch (sessionError) {

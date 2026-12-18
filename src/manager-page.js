@@ -639,7 +639,7 @@ function renderEngagementStatus(data) {
     ["مفتاح جلسة العميل",data.customer_session_configured ? "مهيأ" : "غير مهيأ"],
     ["تكرار المهمة المجدولة",String(data.cron_interval_minutes || 5) + " دقائق"]
   ];
-  $("engagement-status").innerHTML = rows.map((x) => metricCard(x[0],x[1])).join("");
+  $("engagement-status").innerHTML = rows.map((x) => "<div>" + esc(x[0]) + "<b>" + esc(x[1]) + "</b></div>").join("");
   if (!data.vapid_configured || !data.customer_session_configured) {
     $("engagement-status").insertAdjacentHTML("beforeend",
       "<p class='status-warning'>يلزم إعداد أسرار Worker حتى يعمل التسجيل الموقّع وإرسال الإشعارات.</p>");
@@ -706,8 +706,8 @@ async function saveEngagementSettings() {
   };
   try {
     await api("engagement/settings",{method:"POST",body:JSON.stringify(payload)});
-    $("e-settings-message").textContent = "تم حفظ إعدادات التفاعل بنجاح.";
     await loadEngagement();
+    $("e-settings-message").textContent = "تم حفظ إعدادات التفاعل بنجاح.";
   } catch (error) {
     $("e-settings-message").textContent = error.message || "تعذر حفظ الإعدادات.";
   } finally { button.disabled = false; }

@@ -138,7 +138,9 @@ export async function getSecurityConfig(sql, env) {
   }
 
   return {
-    pinEnabled: Boolean(config.pin_enabled),
+    // PIN enforcement is mandatory for all staff money operations. A legacy DB flag
+    // must never silently turn the cashier API into a public endpoint.
+    pinEnabled: true,
     pinConfigured: Boolean(config.pin_hash && config.pin_salt),
     pinHash: config.pin_hash,
     pinSalt: config.pin_salt,

@@ -147,6 +147,25 @@ test("scheduled campaigns are queued even when VAPID delivery keys are not confi
     "delivery stays paused until both VAPID keys are configured");
 });
 
+test("Wrangler Preview configuration supplies isolated non-secret variables only", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  assert.ok(config.previews?.vars, "Wrangler Preview vars must be configured");
+  for (const key of [
+    "BRAND_NAME",
+    "CURRENCY",
+    "POINTS_PER_LYD",
+    "LYD_PER_POINT",
+    "SESSION_TTL_SECONDS",
+    "VAPID_SUBJECT",
+  ]) {
+    assert.ok(Object.hasOwn(config.previews.vars, key), `Preview must define ${key}`);
+  }
+  assert.equal(config.previews.vars.DATABASE_URL, undefined);
+  assert.equal(config.previews.vars.CUSTOMER_SESSION_SECRET, undefined);
+  assert.equal(config.previews.vars.VAPID_PUBLIC_KEY, undefined);
+  assert.equal(config.previews.vars.VAPID_PRIVATE_KEY, undefined);
+});
+
 test("scheduled handler is not gated on VAPID secrets", () => {
   const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   const start = source.indexOf("async scheduled(controller, env, ctx)");

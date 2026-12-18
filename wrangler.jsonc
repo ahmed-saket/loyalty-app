@@ -27,7 +27,7 @@
     "POINTS_PER_LYD": "1",
     "LYD_PER_POINT": "0.1",
     "SESSION_TTL_SECONDS": "900",
-    "VAPID_SUBJECT": "mailto:notifications@your-domain.example"
+    "VAPID_SUBJECT": "mailto:notifications@https://nafaes-aldaar.ahmedsaket200.workers.dev/"
   },
   "previews": {
     "vars": {

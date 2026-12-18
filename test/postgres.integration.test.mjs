@@ -9,7 +9,7 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
 } from "../src/loyalty.js";
-import { runScheduledEngagement } from "../src/engagement.js";
+import { isValidVapidSubject, runScheduledEngagement } from "../src/engagement.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -405,8 +405,14 @@ test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned a
       CREATE TABLE push_subscriptions (
         id BIGSERIAL PRIMARY KEY,
         customer_id INTEGER NOT NULL,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'ACTIVE',
-        expiration_time TIMESTAMPTZ
+        expiration_time TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ,
+        last_delivery_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE TABLE notification_campaigns (
         id BIGSERIAL PRIMARY KEY,
@@ -432,15 +438,31 @@ test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned a
         click_url TEXT NOT NULL DEFAULT '/',
         campaign_id BIGINT,
         idempotency_key TEXT NOT NULL UNIQUE,
+        related_transaction_id INTEGER,
         status TEXT NOT NULL DEFAULT 'PENDING',
         attempt_count INTEGER NOT NULL DEFAULT 0,
-        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        claimed_at TIMESTAMPTZ,
+        last_error_category TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent_at TIMESTAMPTZ,
+        accepted_at TIMESTAMPTZ
+      );
+      CREATE TABLE notification_delivery_attempts (
+        id BIGSERIAL PRIMARY KEY,
+        outbox_id BIGINT NOT NULL,
+        subscription_id BIGINT NOT NULL,
+        attempt_number INTEGER NOT NULL,
+        push_response_status INTEGER,
+        error_category TEXT,
+        attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE(outbox_id,attempt_number)
       );
     `);
 
     const customer = await client.query("INSERT INTO customers DEFAULT VALUES RETURNING id");
     const customerId = customer.rows[0].id;
-    await client.query("INSERT INTO push_subscriptions(customer_id) VALUES ($1)", [customerId]);
+    await client.query("INSERT INTO push_subscriptions(customer_id,endpoint,p256dh,auth) VALUES ($1,$2,$3,$4)", [customerId,"https://push.example.test/subscription/1","test-p256dh","test-auth"]);
     const campaign = await client.query(
       "INSERT INTO notification_campaigns(title,body,scheduled_at) VALUES ($1,$2,NOW()-INTERVAL '1 minute') RETURNING id",
       ["اختبار حملة", "رسالة اختبار"]
@@ -472,6 +494,45 @@ test("scheduled campaign processing supports PostgreSQL BIGSERIAL IDs returned a
     assert.equal(outbox.rows[0].category, "PROMOTION");
     assert.equal(outbox.rows[0].status, "PENDING",
       "the outbox remains pending until valid VAPID configuration is supplied");
+
+    const vapidEnv = {
+      VAPID_PUBLIC_KEY: "test-public-key",
+      VAPID_PRIVATE_KEY: "test-private-key",
+      VAPID_SUBJECT: "mailto:alerts@my-shop.com",
+    };
+    assert.equal(isValidVapidSubject(vapidEnv.VAPID_SUBJECT), true);
+    const pushRequests = [];
+    const delivered = await runScheduledEngagement(sql, vapidEnv, {
+      send: async (request) => {
+        pushRequests.push(request);
+        return { kind: "accepted" };
+      },
+    });
+    assert.deepEqual(delivered, { scheduled: 0, delivered: 1 });
+    assert.equal(pushRequests.length, 1,
+      "one queued subscription should be sent through the injected Push transport");
+    assert.equal(pushRequests[0].subscription.endpoint, "https://push.example.test/subscription/1");
+    assert.equal(pushRequests[0].vapid.subject, "mailto:alerts@my-shop.com");
+
+    const accepted = await client.query(
+      "SELECT status,attempt_count FROM notification_outbox WHERE id=$1::bigint",
+      [outbox.rows[0].id]
+    );
+    assert.deepEqual(accepted.rows[0], { status: "ACCEPTED", attempt_count: 1 });
+    const attempts = await client.query(
+      "SELECT outbox_id,subscription_id,attempt_number,push_response_status,error_category FROM notification_delivery_attempts"
+    );
+    assert.equal(attempts.rowCount, 1);
+    assert.equal(attempts.rows[0].outbox_id, outbox.rows[0].id);
+    assert.equal(attempts.rows[0].subscription_id, "1");
+    assert.equal(attempts.rows[0].push_response_status, 201);
+    assert.equal(attempts.rows[0].error_category, null);
+    const lastDelivery = await client.query(
+      "SELECT last_delivery_at FROM push_subscriptions WHERE id=$1::bigint",
+      ["1"]
+    );
+    assert.ok(lastDelivery.rows[0].last_delivery_at,
+      "accepted delivery must update the subscription's last-delivery timestamp");
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
     client.release();

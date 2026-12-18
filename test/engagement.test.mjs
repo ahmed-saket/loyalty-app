@@ -11,6 +11,9 @@ import {
   runScheduledEngagement,
   isValidVapidSubject,
   isPushDeliveryReady,
+  enqueueLoyaltyNotification,
+  recordCashierVisit,
+  recordDeviceLocation,
 } from "../src/engagement.js";
 import { readFileSync } from "node:fs";
 
@@ -86,6 +89,79 @@ test("haversine distance is measured in metres and handles invalid coordinates",
   const distance = haversineMeters(0, 0, 0.01, 0);
   assert.ok(distance > 1100 && distance < 1120);
   assert.equal(haversineMeters(91, 0, 0, 0), Infinity);
+});
+
+test("loyalty transaction events enter the notification outbox when enabled", async () => {
+  const calls = [];
+  const sql = async (statement, params = []) => {
+    calls.push({ query: String(statement), params });
+    if (String(statement).includes("SELECT loyalty_enabled")) return [{ loyalty_enabled: true }];
+    return [];
+  };
+  await enqueueLoyaltyNotification(sql, {
+    id: "901",
+    customer_id: 42,
+    tx_type: "EARN",
+  });
+  const queued = calls.find((call) => call.query.includes("INSERT INTO customer_notification_events"));
+  assert.ok(queued, "loyalty activity should be idempotently recorded and queued");
+  assert.equal(queued.params[1], "LOYALTY");
+  assert.equal(queued.params[2], "loyalty:transaction:901");
+  assert.equal(queued.params[0], 42);
+});
+
+test("cashier visits refresh inactivity tracking and queue a visit reminder when enabled", async () => {
+  const calls = [];
+  const sql = async (statement, params = []) => {
+    calls.push({ query: String(statement), params });
+    if (String(statement).includes("SELECT visit_enabled")) {
+      return [{ visit_enabled: true, visit_cooldown_minutes: 1440, visit_dedupe_minutes: 30 }];
+    }
+    return [];
+  };
+  await recordCashierVisit(sql, 42, 901);
+  assert.ok(calls.some((call) => call.query.includes("UPDATE customers SET last_visit_at=NOW()")),
+    "a cashier visit must reset the customer's inactivity clock");
+  const queued = calls.find((call) => call.query.includes("INSERT INTO customer_notification_events"));
+  assert.ok(queued, "a visit event should enter the outbox");
+  assert.equal(queued.params[1], "VISIT");
+  assert.match(queued.params[2], /^visit:42:/);
+});
+
+test("nearby geofence entry queues one event using the registration-granted device location", async () => {
+  const calls = [];
+  const sql = async (statement, params = []) => {
+    const query = String(statement);
+    calls.push({ query, params });
+    if (query.includes("SELECT shop_latitude")) {
+      return [{
+        shop_latitude: 32.8872,
+        shop_longitude: 13.1913,
+        nearby_radius_m: 500,
+        location_accuracy_m: 150,
+        nearby_cooldown_minutes: 720,
+        nearby_enabled: true,
+      }];
+    }
+    if (query.includes("SELECT geofence_initialized")) {
+      return [{ geofence_initialized: false, geofence_inside: false, last_geofence_event_at: null }];
+    }
+    return [];
+  };
+  const result = await recordDeviceLocation(sql, {
+    customerId: 42,
+    deviceId: "device_identifier_1234567890",
+  }, {
+    latitude: 32.8872,
+    longitude: 13.1913,
+    accuracy: 10,
+  });
+  assert.deepEqual(result, { ok: true, nearby: true });
+  assert.ok(calls.some((call) => call.query.includes("UPDATE customer_devices SET geofence_initialized=TRUE")));
+  const queued = calls.find((call) => call.query.includes("INSERT INTO customer_notification_events"));
+  assert.ok(queued, "a newly entered geofence should create a deduplicated nearby event");
+  assert.equal(queued.params[1], "NEARBY");
+  assert.match(queued.params[2], /^nearby:42:/);
 });
 
 test("manager engagement settings validate coordinate pairs, timezone and supported inactivity windows", () => {

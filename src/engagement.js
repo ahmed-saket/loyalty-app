@@ -247,7 +247,11 @@ async function processCampaignBatch(sql) {
     "ORDER BY c.id LIMIT 100", [campaign.last_customer_id]
   );
   if (!customers.length) {
-    await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL WHERE id=$1", [campaign.id]);
+    await sql(
+      "UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL " +
+      "WHERE id=$1 AND status='PROCESSING' AND claimed_at=$2",
+      [campaign.id, campaign.claimed_at]
+    );
     return 0;
   }
   const ids = customers.map((row) => Number(row.id));
@@ -255,14 +259,18 @@ async function processCampaignBatch(sql) {
     "INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,campaign_id,idempotency_key) " +
     "SELECT ps.customer_id,ps.id,'PROMOTION',$2,$3,$4,$5," +
     "'campaign:' || $5 || ':customer:' || ps.customer_id || ':subscription:' || ps.id " +
-    "FROM push_subscriptions ps WHERE ps.customer_id=ANY($1::int[]) AND ps.status='ACTIVE' ON CONFLICT(idempotency_key) DO NOTHING",
-    [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id]
+    "FROM notification_campaigns c JOIN push_subscriptions ps ON ps.customer_id=ANY($1::int[]) AND ps.status='ACTIVE' " +
+    "WHERE c.id=$5 AND c.status='PROCESSING' AND c.claimed_at=$6 " +
+    "ON CONFLICT(idempotency_key) DO NOTHING",
+    [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id, campaign.claimed_at]
   );
   await sql(
-    "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3,claimed_at=NULL WHERE id=$1",
-    [campaign.id, Math.max(...ids), ids.length]
+    "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3," +
+    "status=CASE WHEN $3<100 THEN 'COMPLETED' ELSE 'PROCESSING' END," +
+    "completed_at=CASE WHEN $3<100 THEN NOW() ELSE completed_at END,claimed_at=NULL " +
+    "WHERE id=$1 AND status='PROCESSING' AND claimed_at=$4",
+    [campaign.id, Math.max(...ids), ids.length, campaign.claimed_at]
   );
-  if (customers.length < 100) await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL WHERE id=$1", [campaign.id]);
   return ids.length;
 }
 async function deliverOutbox(sql, env) {

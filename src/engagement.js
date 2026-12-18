@@ -387,7 +387,14 @@ function campaignDateInTimeZone(value, timeZone) {
   if (!match) return new Date(NaN);
   const parts = match.slice(1).map((part) => Number(part || 0));
   const [year, month, day, hour, minute, second = 0] = parts;
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 ||
+      hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+    return new Date(NaN);
+  }
   const target = Date.UTC(year, month - 1, day, hour, minute, second);
+  const calendar = new Date(target);
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 ||
+      calendar.getUTCDate() !== day) return new Date(NaN);
   let instant = target;
   const formatter = new Intl.DateTimeFormat("en", {
     timeZone,
@@ -403,6 +410,13 @@ function campaignDateInTimeZone(value, timeZone) {
     const difference = target - represented;
     if (!difference) break;
     instant += difference;
+  }
+  const finalParts = Object.fromEntries(formatter.formatToParts(new Date(instant))
+    .filter((part) => part.type !== "literal")
+    .map((part) => [part.type, Number(part.value)]));
+  if (finalParts.year !== year || finalParts.month !== month || finalParts.day !== day ||
+      finalParts.hour !== hour || finalParts.minute !== minute || finalParts.second !== second) {
+    return new Date(NaN);
   }
   return new Date(instant);
 }

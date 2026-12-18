@@ -249,7 +249,7 @@ export async function applyRedeemTransaction(txRunner, {
 
 export async function applyRefundReversal(txRunner, { customerId, transactionId, note }) {
   const rawTransactionId = String(transactionId ?? "").trim();
-  if (!/^\\d+$/.test(rawTransactionId)) {
+  if (!/^\d+$/.test(rawTransactionId)) {
     throw Object.assign(new Error("يجب تحديد رقم العملية الأصلي قبل تنفيذ المرتجع."), { status: 400 });
   }
   const targetTxId = Number(rawTransactionId);

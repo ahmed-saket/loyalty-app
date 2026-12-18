@@ -8,6 +8,7 @@ import {
   haversineMeters,
   sanitizeEngagementSettings,
   safeCampaignInput,
+  runScheduledEngagement,
 } from "../src/engagement.js";
 import { readFileSync } from "node:fs";
 
@@ -87,6 +88,42 @@ test("campaign input rejects empty content and prevents external notification-cl
   assert.equal(valid.click_url, "/");
   assert.equal(valid.title, "خصم خاص");
   assert.equal(valid.scheduled_at.toISOString(), "2026-12-18T10:30:00.000Z");
+});
+
+test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {
+  const calls = [];
+  const sql = async (statement) => {
+    const query = String(statement);
+    calls.push(query);
+    if (query.includes("SELECT * FROM notification_settings")) {
+      return [{
+        birthday_enabled: false,
+        inactivity_enabled: false,
+        campaigns_enabled: true,
+      }];
+    }
+    if (query.includes("UPDATE notification_campaigns SET status='PROCESSING'")) {
+      return [{ id: 88, last_customer_id: 0, title: "Test campaign", body: "Test", click_url: "/" }];
+    }
+    if (query.includes("SELECT c.id FROM customers c")) return [];
+    return [];
+  };
+
+  const result = await runScheduledEngagement(sql, {});
+  assert.deepEqual(result, { scheduled: 0, delivered: 0 });
+  assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='PROCESSING'")));
+  assert.ok(calls.some((query) => query.includes("UPDATE notification_campaigns SET status='COMPLETED'")));
+  assert.equal(calls.some((query) => query.includes("WITH picked AS")), false,
+    "delivery stays paused until both VAPID keys are configured");
+});
+
+test("scheduled handler is not gated on VAPID secrets", () => {
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = source.indexOf("async scheduled(controller, env, ctx)");
+  assert.notEqual(start, -1);
+  const scheduled = source.slice(start, source.indexOf("\n  },", start));
+  assert.match(scheduled, /if \(!env\.DATABASE_URL\)/);
+  assert.doesNotMatch(scheduled, /!env\.VAPID_PUBLIC_KEY|!env\.VAPID_PRIVATE_KEY/);
 });
 
 test("registration engagement client requests permissions only through the registration action and monitors location in foreground", () => {

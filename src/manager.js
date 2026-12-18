@@ -1,7 +1,6 @@
 import { sha256Hex } from "./auth.js";
 import { normalizePhone } from "./qr.js";
 import { renderManagerPage } from "./manager-page.js";
-import { sanitizeEngagementSettings, safeCampaignInput, isPushDeliveryReady, isValidVapidSubject } from "./engagement.js";
 
 const COOKIE = "nafaes_mgr_sid";
 const TTL = 1800;
@@ -444,99 +443,6 @@ export async function handleManager(request, {
     [hash]
   )).length;
   if (!valid) return json({ error: "يرجى تسجيل دخول المدير." }, 401);
-
-  if (path === "/api/manager/engagement/settings" && get) {
-    const [settings] = await sql("SELECT * FROM notification_settings WHERE id=1", []);
-    const [subscriptions] = await sql(
-      "SELECT COUNT(*) FILTER (WHERE status='ACTIVE')::int AS active,COUNT(*)::int AS total FROM push_subscriptions", []
-    );
-    const [deliveries] = await sql(
-      "SELECT COUNT(*) FILTER (WHERE status IN ('PENDING','SENDING'))::int AS pending," +
-      "COUNT(*) FILTER (WHERE status='ACCEPTED')::int AS accepted," +
-      "COUNT(*) FILTER (WHERE status='FAILED')::int AS failed," +
-      "COUNT(*) FILTER (WHERE status='CANCELLED')::int AS cancelled " +
-      "FROM notification_outbox WHERE created_at>=NOW()-INTERVAL '30 days'", []
-    );
-    return json({
-      settings: settings || {},
-      subscriptions: subscriptions || { active: 0, total: 0 },
-      deliveries: deliveries || { pending: 0, accepted: 0, failed: 0, cancelled: 0 },
-      vapid_configured: isPushDeliveryReady(env),
-      vapid_subject_valid: isValidVapidSubject(env.VAPID_SUBJECT),
-      customer_session_configured: Boolean(env.CUSTOMER_SESSION_SECRET && String(env.CUSTOMER_SESSION_SECRET).length >= 32),
-      cron_interval_minutes: 5,
-    });
-  }
-
-  if (path === "/api/manager/engagement/settings" && request.method === "POST") {
-    const body = await request.json().catch(() => ({}));
-    const settings = sanitizeEngagementSettings(body);
-    if (settings.error) return json({ error: settings.error }, 400);
-    const [saved] = await sql(
-      "UPDATE notification_settings SET business_time_zone=$1,shop_latitude=$2,shop_longitude=$3," +
-      "nearby_radius_m=$4,location_accuracy_m=$5,nearby_cooldown_minutes=$6,visit_cooldown_minutes=$7," +
-      "visit_dedupe_minutes=$8,inactivity_days=$9,birthday_enabled=$10,nearby_enabled=$11," +
-      "campaigns_enabled=$12,loyalty_enabled=$13,inactivity_enabled=$14,visit_enabled=$15,updated_at=NOW() " +
-      "WHERE id=1 RETURNING *",
-      [settings.business_time_zone,settings.shop_latitude,settings.shop_longitude,settings.nearby_radius_m,
-       settings.location_accuracy_m,settings.nearby_cooldown_minutes,settings.visit_cooldown_minutes,
-       settings.visit_dedupe_minutes,settings.inactivity_days,settings.birthday_enabled,settings.nearby_enabled,
-       settings.campaigns_enabled,settings.loyalty_enabled,settings.inactivity_enabled,settings.visit_enabled]
-    );
-    return json({ ok: true, settings: saved || settings });
-  }
-
-  if (path === "/api/manager/engagement/campaigns" && get) {
-    const campaigns = await sql(
-      "SELECT c.id,c.title,c.body,c.click_url,c.scheduled_at,c.status,c.last_customer_id,c.recipient_count," +
-      "c.created_at,c.started_at,c.completed_at,delivery.total,delivery.pending,delivery.accepted,delivery.failed " +
-      "FROM notification_campaigns c " +
-      "LEFT JOIN LATERAL (" +
-      "SELECT COUNT(*)::int AS total," +
-      "COUNT(*) FILTER (WHERE o.status IN ('PENDING','SENDING'))::int AS pending," +
-      "COUNT(*) FILTER (WHERE o.status='ACCEPTED')::int AS accepted," +
-      "COUNT(*) FILTER (WHERE o.status='FAILED')::int AS failed " +
-      "FROM notification_outbox o WHERE o.campaign_id=c.id" +
-      ") delivery ON TRUE ORDER BY c.id DESC LIMIT 50", []
-    );
-    return json({ campaigns });
-  }
-
-  if (path === "/api/manager/engagement/campaigns" && request.method === "POST") {
-    const body = await request.json().catch(() => ({}));
-    const [engagementSettings] = await sql("SELECT business_time_zone FROM notification_settings WHERE id=1", []);
-    const campaign = safeCampaignInput(body, engagementSettings?.business_time_zone || "Africa/Tripoli");
-    if (campaign.error) return json({ error: campaign.error }, 400);
-    if (!Number.isFinite(campaign.scheduled_at.getTime())) return json({ error: "موعد الحملة غير صالح." }, 400);
-    if (campaign.scheduled_at.getTime() > Date.now() + 366 * 86400000) {
-      return json({ error: "لا يمكن جدولة حملة بعد أكثر من عام." }, 400);
-    }
-    const [created] = await sql(
-      "INSERT INTO notification_campaigns(title,body,click_url,scheduled_at,status) " +
-      "VALUES ($1,$2,$3,$4,'SCHEDULED') RETURNING id,title,body,click_url,scheduled_at,status,created_at",
-      [campaign.title,campaign.body,campaign.click_url,campaign.scheduled_at.toISOString()]
-    );
-    return json({ ok: true, campaign: created }, 201);
-  }
-
-  const cancelCampaign = path.match(/^\/api\/manager\/engagement\/campaigns\/([1-9][0-9]{0,17})\/cancel$/);
-  if (cancelCampaign && request.method === "POST") {
-    const id = Number(cancelCampaign[1]);
-    if (!Number.isSafeInteger(id)) return json({ error: "رقم الحملة غير صالح." }, 400);
-    const [cancelled] = await sql(
-      "WITH cancelled AS (" +
-      " UPDATE notification_campaigns SET status='CANCELLED',cancelled_at=NOW(),claimed_at=NULL,claim_token=NULL " +
-      " WHERE id=$1 AND status IN ('SCHEDULED','PROCESSING') RETURNING id" +
-      "), pending AS (" +
-      " UPDATE notification_outbox o SET status='CANCELLED',claimed_at=NULL " +
-      " FROM cancelled c WHERE o.campaign_id=c.id AND o.status='PENDING' RETURNING o.id" +
-      ") SELECT c.id,(SELECT COUNT(*)::int FROM pending) AS cancelled_outbox_count FROM cancelled c",
-      [id]
-    );
-    if (!cancelled) return json({ error: "الحملة غير موجودة أو لا يمكن إلغاؤها بعد اكتمالها." }, 409);
-    return json({ ok: true, campaign_id: id, cancelled_outbox_count: cancelled.cancelled_outbox_count });
-  }
-
   if (!get) return json({ error: "Not found" }, 404);
   if (path === "/api/manager/session") return json({ authenticated: true });
 

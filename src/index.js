@@ -38,7 +38,6 @@ import {
   applyRefundReversal,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
-import { attachCustomerDevice, createCustomerSessionToken, customerSessionCookie, getCustomerSession, enqueueLoyaltyNotification, recordCashierVisit, recordDeviceLocation, runScheduledEngagement, isPushDeliveryReady } from "./engagement.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -67,7 +66,7 @@ function createPoolTxRunner(databaseUrl) {
 const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
-  "Permissions-Policy": "camera=(self), microphone=(), geolocation=(self)",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000",
   "X-Content-Type-Options": "nosniff",
@@ -204,125 +203,6 @@ export default {
     const lydPerPoint = Number(env.LYD_PER_POINT || "0.1");
 
     try {
-
-    // Customer engagement endpoints. Customer identity is taken only from the signed HttpOnly cookie.
-    if (request.method === "GET" && pathname === "/api/engagement/config") {
-      return jsonResponse({
-        push_supported: isPushDeliveryReady(env),
-        vapid_public_key: isPushDeliveryReady(env) ? env.VAPID_PUBLIC_KEY : null,
-        location_monitoring: "foreground_only",
-      });
-    }
-
-    if (request.method === "POST" && pathname.startsWith("/api/engagement/")) {
-      const origin = request.headers.get("Origin");
-      if (origin && origin !== url.origin) return jsonResponse({ error: "Cross-origin request rejected." }, 403);
-      if (!env.CUSTOMER_SESSION_SECRET || String(env.CUSTOMER_SESSION_SECRET).length < 32) {
-        return jsonResponse({ error: "خدمة إشعارات العملاء غير مهيأة حالياً." }, 503);
-      }
-      const session = await getCustomerSession(request, env);
-      if (!session) return jsonResponse({ error: "انتهت جلسة العميل. يرجى تسجيل الدخول مجدداً." }, 401);
-
-      const body = await request.json().catch(() => ({}));
-      if (pathname === "/api/engagement/permissions") {
-        const notificationAllowed = new Set(["granted", "denied", "default", "unsupported", "unknown"]);
-        const geolocationAllowed = new Set(["granted", "denied", "prompt", "unsupported", "unknown"]);
-        const notificationPermission = notificationAllowed.has(String(body.notification_permission)) ? String(body.notification_permission) : "unknown";
-        const geolocationPermission = geolocationAllowed.has(String(body.geolocation_permission)) ? String(body.geolocation_permission) : "unknown";
-        await sql(
-          "UPDATE customer_devices SET notification_permission=$1,geolocation_permission=$2,last_seen_at=NOW(),updated_at=NOW() " +
-          "WHERE device_id=$3 AND customer_id=$4",
-          [notificationPermission, geolocationPermission, session.deviceId, session.customerId]
-        );
-        return jsonResponse({ ok: true });
-      }
-
-      if (pathname === "/api/engagement/subscription") {
-        const subscription = body.subscription || {};
-        const endpoint = String(subscription.endpoint || "");
-        let parsedEndpoint;
-        try { parsedEndpoint = new URL(endpoint); } catch {}
-        const host = parsedEndpoint?.hostname?.toLowerCase() || "";
-        const approvedHost = host === "fcm.googleapis.com" ||
-          host === "updates.push.services.mozilla.com" ||
-          host === "push.services.mozilla.com" ||
-          host === "web.push.apple.com" ||
-          host.endsWith(".notify.windows.com");
-        const p256dh = String(subscription.keys?.p256dh || "");
-        const auth = String(subscription.keys?.auth || "");
-        if (!parsedEndpoint || parsedEndpoint.protocol !== "https:" || parsedEndpoint.port ||
-            parsedEndpoint.username || parsedEndpoint.password || !approvedHost ||
-            endpoint.length > 2048 || !/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) ||
-            !/^[A-Za-z0-9_-]{16,100}$/.test(auth)) {
-          return jsonResponse({ error: "بيانات اشتراك الإشعارات غير صالحة أو من مزود غير مدعوم." }, 400);
-        }
-        const expiration = subscription.expirationTime ? new Date(subscription.expirationTime) : null;
-        const expirationValue = expiration && Number.isFinite(expiration.getTime()) ? expiration.toISOString() : null;
-        const [existingEndpoint] = await sql(
-          "SELECT id,customer_id,device_id FROM push_subscriptions WHERE endpoint=$1",
-          [endpoint]
-        );
-        const [existingDevice] = await sql(
-          "SELECT id FROM push_subscriptions WHERE device_id=$1",
-          [session.deviceId]
-        );
-        if (existingEndpoint && existingDevice && Number(existingEndpoint.id) !== Number(existingDevice.id)) {
-          return jsonResponse({ error: "هذا الجهاز لديه اشتراك إشعارات آخر. ألغِ الاشتراك القديم من إعدادات المتصفح ثم أعد المحاولة." }, 409);
-        }
-        if (existingEndpoint) {
-          // Cancel only when this browser subscription changes customer/device owner.
-          // A normal sync on app resume must never discard that customer's pending messages.
-          if (Number(existingEndpoint.customer_id) !== session.customerId ||
-              existingEndpoint.device_id !== session.deviceId) {
-            await sql(
-              "UPDATE notification_outbox SET status='CANCELLED',claimed_at=NULL " +
-              "WHERE subscription_id=$1 AND status IN ('PENDING','SENDING')",
-              [existingEndpoint.id]
-            );
-          }
-          await sql(
-            "UPDATE push_subscriptions SET customer_id=$1,device_id=$2,p256dh=$3,auth=$4," +
-            "expiration_time=$5,status='ACTIVE',revoked_at=NULL,updated_at=NOW() WHERE id=$6",
-            [session.customerId,session.deviceId,p256dh,auth,expirationValue,existingEndpoint.id]
-          );
-        } else {
-          await sql(
-            "INSERT INTO push_subscriptions (customer_id,device_id,endpoint,p256dh,auth,expiration_time,status,updated_at) " +
-            "VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE',NOW()) " +
-            "ON CONFLICT (device_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,p256dh=EXCLUDED.p256dh," +
-            "auth=EXCLUDED.auth,expiration_time=EXCLUDED.expiration_time,status='ACTIVE',revoked_at=NULL,updated_at=NOW() " +
-            "WHERE push_subscriptions.customer_id=EXCLUDED.customer_id",
-            [session.customerId, session.deviceId, endpoint, p256dh, auth, expirationValue]
-          );
-        }
-        await sql(
-          "UPDATE customer_devices SET notification_permission='granted',last_seen_at=NOW(),updated_at=NOW() " +
-          "WHERE device_id=$1 AND customer_id=$2",
-          [session.deviceId, session.customerId]
-        );
-        return jsonResponse({ ok: true });
-      }
-
-      if (pathname === "/api/engagement/location") {
-        const result = await recordDeviceLocation(sql, session, body);
-        return jsonResponse(result, result.status || 200);
-      }
-
-      if (pathname === "/api/engagement/unsubscribe") {
-        await sql(
-          "WITH revoked AS (" +
-          " UPDATE push_subscriptions SET status='REVOKED',revoked_at=NOW(),updated_at=NOW() " +
-          " WHERE device_id=$1 AND customer_id=$2 RETURNING id" +
-          "), cancelled AS (" +
-          " UPDATE notification_outbox o SET status='CANCELLED',claimed_at=NULL " +
-          " FROM revoked r WHERE o.subscription_id=r.id AND o.status IN ('PENDING','SENDING') RETURNING o.id" +
-          ") UPDATE customer_devices SET notification_permission='denied',updated_at=NOW() " +
-          "WHERE device_id=$1 AND customer_id=$2",
-          [session.deviceId, session.customerId]
-        );
-        return jsonResponse({ ok: true });
-      }
-    }
 
     if (pathname === "/manager" || pathname.startsWith("/api/manager/")) {
       return await handleManager(request, {
@@ -469,12 +349,6 @@ export default {
 
       if (action === "toggle") {
         const enabled = Boolean(body.pin_enabled);
-        if (!enabled) {
-          return jsonResponse({
-            error: "لا يمكن تعطيل حماية PIN. يجب أن تبقى جميع عمليات الكاشير محمية.",
-            pin_enabled: true,
-          }, 409);
-        }
         if (enabled && !currentConfig.pinConfigured) {
           return jsonResponse({ error: "لا يمكن تفعيل الحماية قبل تعيين رمز PIN أولاً." }, 400);
         }
@@ -648,7 +522,7 @@ export default {
       const phone = normalizePhone(body.phone);
       const email = String(body.email || "").trim().toLowerCase() || null;
       const dobRaw = String(body.date_of_birth || "").trim() || null;
-      const acceptedTerms = body.accept_terms === true;
+      const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
 
       if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
         return jsonResponse({ error: "الاسم الكامل ورقم الهاتف الصحيح مطلوبان." }, 400);
@@ -673,9 +547,28 @@ export default {
             );
           }
           if (matches.rows.length === 1) {
-            // Never disclose an existing customer's card or regenerate its QR merely
-            // because an unauthenticated visitor knows the phone number.
-            return { duplicate: true };
+            let customer = matches.rows[0];
+            if (!customer.qr_token) {
+              const token = generateQrToken();
+              const updated = await query(
+                "UPDATE customers SET qr_token=$1, qr_status='ACTIVE', " +
+                "qr_created_at=COALESCE(qr_created_at,NOW()), qr_revoked_at=NULL " +
+                "WHERE id=$2 AND qr_token IS NULL RETURNING *",
+                [token, customer.id]
+              );
+              if (updated.rows.length) {
+                customer = updated.rows[0];
+                await query(
+                  "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
+                  "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
+                  [customer.id, token]
+                );
+              } else {
+                const reread = await query("SELECT * FROM customers WHERE id=$1 FOR UPDATE", [customer.id]);
+                customer = reread.rows[0];
+              }
+            }
+            return { customer, duplicate: true };
           }
 
           const qrToken = generateQrToken();
@@ -694,7 +587,7 @@ export default {
             if (!concurrent.rows.length) {
               throw Object.assign(new Error("تعذر تأكيد نتيجة التسجيل المتزامن. يرجى إعادة المحاولة."), { status: 503 });
             }
-            return { duplicate: true };
+            return { customer: concurrent.rows[0], duplicate: true };
           }
 
           const customer = inserted.rows[0];
@@ -705,37 +598,13 @@ export default {
           );
           return { customer, duplicate: false };
         });
-        if (result.duplicate) {
-          return jsonResponse({
-            error: "هذا الرقم مسجل مسبقاً. سجّل الدخول من جهاز مرتبط بالعضوية أو اطلب من الكاشير ربط جهازك بعد التحقق من بطاقة العضوية.",
-          }, 409);
-        }
-        let deviceId = null;
-        const sessionHeaders = {};
-        if (env.CUSTOMER_SESSION_SECRET) {
-          try {
-            deviceId = await attachCustomerDevice(sql, result.customer.id, body.device_id, {
-              notification_permission: body.notification_permission,
-              geolocation_permission: body.geolocation_permission,
-            }, { allowCreate: !result.duplicate });
-            // Phone-only recovery may not prove ownership of a device. Only issue a
-            // signed session when attachCustomerDevice confirms a customer-owned device.
-            if (deviceId) {
-              const token = await createCustomerSessionToken(result.customer.id, deviceId, env);
-              sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
-            }
-          } catch (sessionError) {
-            console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
-          }
-        }
         return jsonResponse({
           ...(result.duplicate ? {
             duplicate: true,
             message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقة العميل ورمز QR الخاص به."
           } : {}),
-          customer: serializeCustomer(result.customer, { scope: "customer" }),
-          customer_device_id: deviceId,
-        }, result.duplicate ? 200 : 201, sessionHeaders);
+          customer: serializeCustomer(result.customer, { scope: "customer" })
+        }, result.duplicate ? 200 : 201);
       } catch (err) {
         if (err.status) return jsonResponse({ error: err.message }, err.status);
         if (err.code === "23505" && err.constraint === "customers_phone_key") {
@@ -746,18 +615,13 @@ export default {
       }
     }
 
-    // API: Customer login requires a device previously enrolled at registration
-    // or explicitly paired by an authenticated cashier. Phone number alone is not proof.
+    // API: Phone-number-only login / QR recovery (no OTP)
     if (request.method === "POST" && pathname === "/api/login") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
       const candidates = phoneCandidates(body.phone);
       if (!phone || candidates.length === 0) {
         return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
-      }
-
-      if (!env.CUSTOMER_SESSION_SECRET || String(env.CUSTOMER_SESSION_SECRET).length < 32) {
-        return jsonResponse({ error: "خدمة تسجيل الدخول غير مهيأة حالياً. يرجى مراجعة المتجر." }, 503);
       }
 
       const ip = getClientIp(request);
@@ -770,40 +634,15 @@ export default {
       }
 
       const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id LIMIT 2`;
-      // Keep the response identical for unknown members, ambiguous phone records, and
-      // unpaired devices so the endpoint cannot be used to enumerate customer accounts.
-      if (rows.length !== 1) {
-        return jsonResponse({
-          error: "تعذر التحقق من العضوية أو ربط هذا الجهاز. اطلب مساعدة الكاشير بعد إبراز بطاقة العضوية.",
-        }, 403);
+      if (rows.length === 0) {
+        return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
       }
-
-      let deviceId = null;
-      try {
-        deviceId = await attachCustomerDevice(sql, rows[0].id, body.device_id, {
-          notification_permission: body.notification_permission,
-          geolocation_permission: body.geolocation_permission,
-        });
-      } catch (sessionError) {
-        console.error(JSON.stringify({ event: "customer_device_validation_failed", message: sessionError.message }));
-        return jsonResponse({ error: "تعذر التحقق من هذا الجهاز حالياً. يرجى المحاولة لاحقاً." }, 503);
-      }
-      if (!deviceId) {
-        return jsonResponse({
-          error: "تعذر التحقق من العضوية أو ربط هذا الجهاز. اطلب مساعدة الكاشير بعد إبراز بطاقة العضوية.",
-        }, 403);
-      }
-
-      let token;
-      try {
-        token = await createCustomerSessionToken(rows[0].id, deviceId, env);
-      } catch (sessionError) {
-        console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
-        return jsonResponse({ error: "تعذر إنشاء جلسة آمنة لهذا الجهاز." }, 503);
+      if (rows.length > 1) {
+        return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
       }
 
       await releaseLoginLookup(sql, ip);
-      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_DEVICE_LOGIN");
+      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
       const customerRow = { ...rows[0], ...ensured };
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, created_at
@@ -812,11 +651,11 @@ export default {
         ORDER BY id DESC
         LIMIT 20
       `;
+
       return jsonResponse({
         customer: serializeCustomer(customerRow, { scope: "customer" }),
         transactions: txs,
-        customer_device_id: deviceId,
-      }, 200, { "Set-Cookie": customerSessionCookie(token, isHttps) });
+      });
     }
 
     // API: Unified Cashier Customer Identification (QR Token or Manual Query)
@@ -838,9 +677,6 @@ export default {
         );
       }
 
-      try { await recordCashierVisit(sql, found.customer.id); }
-      catch (visitError) { console.error(JSON.stringify({ event: "cashier_visit_log_failed", message: visitError.message })); }
-
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, reference_tx_id, created_at
         FROM transactions
@@ -857,54 +693,6 @@ export default {
         200,
         guard.sessionHeaders
       );
-    }
-
-    // API: Cashier-approved pairing for an existing customer's new device.
-    if (request.method === "POST" && pathname === "/api/staff/device/pair") {
-      const guard = await requireStaffAuth(request, sql, env, isHttps);
-      if (!guard.ok) return guard.response;
-
-      const body = await request.json().catch(() => ({}));
-      const deviceId = String(body.device_id || "").trim();
-      if (!/^[A-Za-z0-9_-]{20,100}$/.test(deviceId)) {
-        return jsonResponse({ error: "رمز ربط الجهاز غير صالح." }, 400, guard.sessionHeaders);
-      }
-      const found = await identifyCustomer(sql, {
-        qrToken: body.qr_token,
-        query: body.query,
-        phone: body.phone,
-        exact: true,
-      });
-      if (!found.ok) {
-        return jsonResponse({ error: found.error }, found.status, guard.sessionHeaders);
-      }
-
-      const [existing] = await sql(
-        "SELECT customer_id FROM customer_devices WHERE device_id=$1",
-        [deviceId]
-      );
-      if (existing && Number(existing.customer_id) !== Number(found.customer.id)) {
-        return jsonResponse({ error: "رمز الجهاز مرتبط بعضوية أخرى ولا يمكن نقله." }, 409, guard.sessionHeaders);
-      }
-      if (!existing) {
-        await sql(
-          "INSERT INTO customer_devices (device_id,customer_id,notification_permission,geolocation_permission) " +
-          "VALUES ($1,$2,'unknown','unknown') ON CONFLICT (device_id) DO NOTHING",
-          [deviceId, found.customer.id]
-        );
-      }
-      const [confirmed] = await sql(
-        "SELECT customer_id FROM customer_devices WHERE device_id=$1",
-        [deviceId]
-      );
-      if (!confirmed || Number(confirmed.customer_id) !== Number(found.customer.id)) {
-        return jsonResponse({ error: "تعذر ربط الجهاز بالعضوية؛ أعد المحاولة." }, 409, guard.sessionHeaders);
-      }
-      return jsonResponse({
-        ok: true,
-        message: "تم ربط الجهاز بالعضوية. يمكن للعميل تسجيل الدخول الآن من جهازه.",
-        customer: serializeCustomer(found.customer, { scope: "staff" }),
-      }, 200, guard.sessionHeaders);
     }
 
     // API: Staff Earn Points
@@ -949,10 +737,6 @@ export default {
           note,
           operationId: body.operation_id,
         });
-        if (!result.duplicate) {
-          try { await enqueueLoyaltyNotification(sql, result.transaction); }
-          catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
-        }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -1015,10 +799,6 @@ export default {
           note,
           operationId: body.operation_id,
         });
-        if (!result.duplicate) {
-          try { await enqueueLoyaltyNotification(sql, result.transaction); }
-          catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
-        }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -1051,13 +831,6 @@ export default {
       const rawTxId = body.transaction_id === undefined || body.transaction_id === null
         ? ""
         : String(body.transaction_id).trim();
-      if (!rawTxId) {
-        return jsonResponse(
-          { error: "يجب تحديد رقم العملية الأصلي من سجل العمليات قبل تنفيذ المرتجع." },
-          400,
-          guard.sessionHeaders
-        );
-      }
       let transactionId;
       if (rawTxId !== "") {
         const parsedTxId = /^\d+$/.test(rawTxId) ? Number(rawTxId) : NaN;
@@ -1091,8 +864,6 @@ export default {
           transactionId,
           note: String(body.note || "").trim(),
         });
-        try { await enqueueLoyaltyNotification(sql, result.transaction); }
-        catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -1127,38 +898,5 @@ export default {
       );
       return jsonResponse({ error: "حدث خطأ غير متوقع في الخادم." }, 500);
     }
-  },
-  async scheduled(controller, env, ctx) {
-    if (!env.DATABASE_URL) {
-      console.error(JSON.stringify({
-        event: "scheduled_engagement_skipped",
-        reason: "DATABASE_URL_NOT_CONFIGURED",
-        cron: controller?.cron || null,
-      }));
-      return;
-    }
-
-    const sql = neon(env.DATABASE_URL);
-    ctx.waitUntil((async () => {
-      try {
-        // Campaigns and automatic events must still be queued when VAPID is absent.
-        // runScheduledEngagement keeps outbox delivery pending until both keys exist.
-        const result = await runScheduledEngagement(sql, env);
-        console.log(JSON.stringify({
-          event: "scheduled_engagement_completed",
-          cron: controller?.cron || null,
-          scheduled: result.scheduled,
-          delivered: result.delivered,
-          vapid_configured: isPushDeliveryReady(env),
-        }));
-      } catch (error) {
-        console.error(JSON.stringify({
-          event: "scheduled_engagement_failed",
-          cron: controller?.cron || null,
-          stage: error?.engagementStage || "unknown",
-          message: error?.message || String(error),
-        }));
-      }
-    })());
   },
 };

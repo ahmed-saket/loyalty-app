@@ -106,11 +106,6 @@ export function renderStaffPage({ brandName, currency }) {
         </div>
         <div id="sc-tx-list" class="muted" style="margin-top:8px"></div>
         <button type="button" id="staff-wa-btn" class="secondary full no-print" style="margin-top:10px">${lucideIcon("gift")} مشاركة الرصيد عبر واتساب</button>
-        <div class="no-print" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
-          <label for="s-device-id">ربط جهاز جديد (بعد التحقق من بطاقة العميل)</label>
-          <input id="s-device-id" type="text" dir="ltr" autocomplete="off" placeholder="رمز الربط الذي يعرضه جهاز العميل" />
-          <button type="button" id="btn-pair-device" class="ghost full" style="margin-top:8px">اعتماد ربط الجهاز</button>
-        </div>
       </div>
 
       <label>بحث يدوي (هاتف / رقم عضوية ND-... / اسم / رمز QR)</label>
@@ -134,7 +129,7 @@ export function renderStaffPage({ brandName, currency }) {
       <label>ملاحظة العملية (اختياري)</label>
       <input id="s-note" type="text" placeholder="مثال: فاتورة #104" />
 
-      <label>رقم العملية الأصلية للمرتجع (مطلوب — اختر رقمها من سجل العمليات)</label>
+      <label>رقم عملية محدد للعكس (اختياري — اتركه فارغاً لعكس آخر عملية)</label>
       <input id="s-refund-tx-id" type="number" step="1" min="1" placeholder="مثال: 42" />
 
       <div class="row3">
@@ -187,6 +182,7 @@ export function renderStaffPage({ brandName, currency }) {
       </div>
       <div class="row2">
         <button type="button" id="admin-enable-pin" class="secondary">تفعيل الحماية</button>
+        <button type="button" id="admin-disable-pin" class="ghost">إيقاف الحماية</button>
       </div>
       <div id="admin-msg" class="banner neutral">في انتظار إجراء المدير.</div>
     </div>
@@ -625,6 +621,7 @@ export function renderStaffPage({ brandName, currency }) {
     });
     document.getElementById("admin-reset-pin").addEventListener("click", () => callAdminApi({ action: "reset" }));
     document.getElementById("admin-enable-pin").addEventListener("click", () => callAdminApi({ action: "toggle", pin_enabled: true }));
+    document.getElementById("admin-disable-pin").addEventListener("click", () => callAdminApi({ action: "toggle", pin_enabled: false }));
 
     function targetIdentityPayload() {
       if (activeCustomer && activeCustomer.qr_token) {
@@ -633,36 +630,6 @@ export function renderStaffPage({ brandName, currency }) {
       const q = document.getElementById("s-search").value.trim();
       return q.startsWith("nfq_") ? { qr_token: q } : { query: q };
     }
-
-    document.getElementById("btn-pair-device").addEventListener("click", async function() {
-      if (!activeCustomer) {
-        setBanner(out, "يرجى تحديد العميل والتحقق من بطاقة العضوية أولاً.", "err");
-        return;
-      }
-      const deviceId = document.getElementById("s-device-id").value.trim();
-      if (!/^[A-Za-z0-9_-]{20,100}$/.test(deviceId)) {
-        setBanner(out, "رمز ربط الجهاز غير صالح. اطلب من العميل إظهار الرمز من جهازه.", "err");
-        return;
-      }
-      if (!window.confirm("تحقق من بطاقة العميل قبل اعتماد ربط هذا الجهاز. هل تريد المتابعة؟")) return;
-      try {
-        const res = await fetch("/api/staff/device/pair", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...targetIdentityPayload(), device_id: deviceId })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
-        if (!res.ok) {
-          setBanner(out, data.error || "تعذر ربط الجهاز.", "err");
-          return;
-        }
-        document.getElementById("s-device-id").value = "";
-        setBanner(out, data.message || "تم ربط الجهاز بالعضوية.", "ok");
-      } catch (_) {
-        setBanner(out, "تعذر الاتصال بالخادم أثناء ربط الجهاز.", "err");
-      }
-    });
 
     const pendingOperationMemory = Object.create(null);
 
@@ -795,11 +762,11 @@ export function renderStaffPage({ brandName, currency }) {
     document.getElementById("btn-refund").addEventListener("click", async function() {
       if (txInFlight) return;
       const txIdRaw = document.getElementById("s-refund-tx-id").value.trim();
-      if (!/^\d+$/.test(txIdRaw)) {
-        setBanner(out, "يجب اختيار رقم العملية الأصلية من قائمة آخر العمليات.", "err");
+      if (txIdRaw && !/^\\d+$/.test(txIdRaw)) {
+        setBanner(out, "رقم العملية غير صالح.", "err");
         return;
       }
-      const confirmLabel = "عكس العملية #" + txIdRaw;
+      const confirmLabel = txIdRaw ? ("عكس العملية #" + txIdRaw) : "عكس آخر عملية للعميل";
       if (!window.confirm("هل أنت متأكد من تنفيذ " + confirmLabel + "؟")) {
         return;
       }

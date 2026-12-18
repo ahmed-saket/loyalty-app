@@ -28,11 +28,3 @@ test("dashboard cards can shrink and wrap long values on narrow screens", () => 
   assert.match(html, /overflow-wrap:anywhere;word-break:break-word/);
   assert.match(html, /minmax\(min\(100%,160px\),1fr\)/);
 });
-
-test("campaign table distinguishes campaign preparation from actual push delivery", () => {
-  assert.match(html, /COMPLETED: "اكتمل تجهيز الإرسال"/);
-  assert.match(html, /PROCESSING: "جارٍ تجهيز المستلمين"/);
-  assert.match(html, /إجمالي الإشعارات/);
-  assert.match(html, /بانتظار أو قيد الإرسال/);
-  assert.match(html, /tableCell\(num\(x\.total\)\),tableCell\(num\(x\.pending\)\)/);
-});

@@ -43,38 +43,6 @@ test("manager dashboard uses the shared shop logo asset", async () => {
   assert.ok(managerScript.includes("api(\"session\").then(start).catch"));
 });
 
-test("campaign API separates all notification records from messages still awaiting or in delivery", async () => {
-  const calls = [];
-  const sql = async (query, params = []) => {
-    calls.push({ query, params });
-    if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
-    if (query.includes("FROM notification_campaigns c")) {
-      return [{
-        id: 7, title: "Test campaign", status: "COMPLETED",
-        total: 5, pending: 1, accepted: 3, failed: 1,
-      }];
-    }
-    throw new Error("Unexpected SQL: " + query);
-  };
-  const res = await handleManager(
-    new Request("https://x/api/manager/engagement/campaigns", {
-      headers: { Cookie: "nafaes_mgr_sid=" + "d".repeat(64) },
-    }),
-    { ...deps, sql }
-  );
-  assert.equal(res.status, 200);
-  const data = await res.json();
-  assert.equal(data.campaigns[0].total, 5);
-  assert.equal(data.campaigns[0].pending, 1);
-  assert.equal(data.campaigns[0].accepted, 3);
-  assert.equal(data.campaigns[0].failed, 1);
-  const campaignQuery = calls.find((call) => call.query.includes("FROM notification_campaigns c"));
-  assert.match(campaignQuery.query, /COUNT\(\*\)::int AS total/);
-  assert.match(campaignQuery.query, /status IN \('PENDING','SENDING'\)/);
-  assert.match(campaignQuery.query, /status='ACCEPTED'/);
-  assert.match(campaignQuery.query, /status='FAILED'/);
-});
-
 test("manager customer pagination returns the true total even when the requested page is empty", async () => {
   const calls = [];
   const sql = async (query, params = []) => {

@@ -43,11 +43,10 @@ export function renderRegistrationPage({ brandName, currency }) {
         <input id="r-dob" type="date" />
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500;margin-top:12px">
-          <input id="r-terms" type="checkbox" style="width:auto;margin-top:3px" />
+          <input id="r-terms" type="checkbox" checked style="width:auto;margin-top:3px" />
           <span>أوافق على سياسة الخصوصية وشروط وأحكام برنامج الولاء لمتجر ${safeBrand}.</span>
         </label>
 
-        <p class="section-note" style="margin-top:12px">عند الضغط على إتمام التسجيل سيطلب المتصفح إذن الإشعارات والموقع. نستخدم الموقع للتحقق من القرب أثناء فتح التطبيق فقط؛ رفض أي إذن لا يمنع إتمام العضوية.</p>
         <button type="button" id="r-submit" class="full">${lucideIcon("userPlus")} إتمام التسجيل وإصدار رمز QR</button>
         <div id="r-msg" class="msg"></div>
 
@@ -85,30 +84,17 @@ export function renderRegistrationPage({ brandName, currency }) {
       msg.style.color = "#991b1b";
       msg.textContent = "";
       const submittedPhone = document.getElementById("r-phone").value.trim();
-      const submittedName = document.getElementById("r-name").value.trim();
-      if (!submittedName || submittedName.length < 2 || !submittedPhone || !document.getElementById("r-terms").checked) {
-        msg.textContent = "يرجى إدخال الاسم ورقم الهاتف والموافقة على الشروط أولاً.";
-        return;
-      }
-      // Both browser prompts are started synchronously from this registration click.
-      const permissionPromise = window.NafaesEngagement
-        ? window.NafaesEngagement.requestRegistrationPermissions()
-        : Promise.resolve({ notification_permission: "unsupported", geolocation_permission: "unsupported", position: null });
-      const deviceId = window.NafaesEngagement ? window.NafaesEngagement.getDeviceId() : "";
 
       try {
         const res = await fetch("/api/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            full_name: submittedName,
+            full_name: document.getElementById("r-name").value.trim(),
             phone: submittedPhone,
             email: document.getElementById("r-email").value.trim(),
             date_of_birth: document.getElementById("r-dob").value.trim(),
-            accept_terms: document.getElementById("r-terms").checked,
-            device_id: deviceId,
-            notification_permission: "default",
-            geolocation_permission: "unknown"
+            accept_terms: document.getElementById("r-terms").checked
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -116,9 +102,6 @@ export function renderRegistrationPage({ brandName, currency }) {
 
         const c = data.customer;
         const phoneToStore = c.phone || submittedPhone;
-        if (window.NafaesEngagement) {
-          window.NafaesEngagement.finishRegistration(permissionPromise, data.customer_device_id).catch(() => {});
-        }
         if (phoneToStore) localStorage.setItem("nafaes_phone", phoneToStore);
         lastMemberNo = c.membership_number || "";
         lastQrSvg = buildQrSvg(c.qr_token || "", 184);

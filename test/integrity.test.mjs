@@ -106,15 +106,6 @@ test("EARN refund that would create a negative points balance is rejected before
   assert.equal(calls.some((sql) => sql.includes("INSERT INTO transactions")), false);
 });
 
-test("REFUND requires an exact original transaction ID and never selects the latest automatically", async () => {
-  let called = false;
-  await assert.rejects(
-    () => applyRefundReversal(async (fn) => { called = true; return fn(async () => ({ rows: [] })); }, { customerId: 1 }),
-    (err) => err.status === 400 && /تحديد رقم العملية/.test(err.message)
-  );
-  assert.equal(called, false);
-});
-
 test("REFUND of REDEEM restores points without changing lifetime purchase spending", async () => {
   let customer = { id: 3, points: 40, total_spent_lyd: "120.00", tier: "برونزي" };
   let refundInsertParams = null;
@@ -190,9 +181,6 @@ test("registration page has no OTP inputs, controls, messages, or routes", () =>
   assert.doesNotMatch(html, /otp|SMS_OTP/i);
   assert.doesNotMatch(html, /verify.*phone|phone.*verify/i);
   assert.match(html, /api\/register/);
-  const termsInput = html.match(/<input\b[^>]*>/gi)?.find((tag) => /\bid=["']r-terms["']/i.test(tag));
-  assert.ok(termsInput, "registration terms checkbox must be rendered");
-  assert.doesNotMatch(termsInput, /(?:^|\s)checked(?:\s|=|\/?>)/i, "terms must never be pre-checked");
 });
 
 

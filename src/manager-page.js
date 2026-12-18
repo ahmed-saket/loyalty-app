@@ -641,9 +641,22 @@ function renderEngagementStatus(data) {
     ["تكرار المهمة المجدولة",String(data.cron_interval_minutes || 5) + " دقائق"]
   ];
   $("engagement-status").innerHTML = rows.map((x) => "<div>" + esc(x[0]) + "<b>" + esc(x[1]) + "</b></div>").join("");
-  if (!data.vapid_configured || !data.customer_session_configured) {
+  const warnings = [];
+  if (!data.vapid_configured) {
+    warnings.push("مفاتيح VAPID غير مهيأة: سيعالج المجدول الحملات، لكن لن يرسل الإشعارات حتى إضافة المفتاحين.");
+  }
+  if (!data.customer_session_configured) {
+    warnings.push("CUSTOMER_SESSION_SECRET غير مهيأ: لا يمكن إنشاء جلسات العملاء أو تسجيل اشتراكات Push.");
+  }
+  if (Number(subs.active || 0) === 0) {
+    warnings.push("لا توجد اشتراكات Push نشطة: لن تستقبل أي حملة عملاء حتى يسجل جهاز عميل اشتراكاً نشطاً.");
+  }
+  if (settings.campaigns_enabled === false) {
+    warnings.push("الحملات الترويجية متوقفة من إعدادات التفاعل.");
+  }
+  if (warnings.length) {
     $("engagement-status").insertAdjacentHTML("beforeend",
-      "<p class='status-warning'>يلزم إعداد أسرار Worker حتى يعمل التسجيل الموقّع وإرسال الإشعارات.</p>");
+      warnings.map((message) => "<p class='status-warning'>" + esc(message) + "</p>").join(""));
   }
 }
 function renderCampaigns(campaigns) {

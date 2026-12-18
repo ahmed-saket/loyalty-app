@@ -630,6 +630,7 @@ async function downloadReport(type, button) {
   }
 }
 function renderEngagementStatus(data) {
+  const settings = data.settings || {};
   const subs = data.subscriptions || {}, d = data.deliveries || {};
   const rows = [
     ["اشتراكات نشطة",num(subs.active || 0)],

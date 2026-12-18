@@ -85,7 +85,7 @@ self.addEventListener("push", (event) => {
     icon: "/pwa-icon.svg",
     badge: "/pwa-icon-192.svg",
     data: { url: safeNotificationTarget(message.url) },
-    tag: message.category ? "nafaes-" + String(message.category).slice(0, 24) : "nafaes-update",
+    tag: message.id ? "nafaes-" + String(message.id).slice(0, 40) : (message.category ? "nafaes-" + String(message.category).slice(0, 24) : "nafaes-update"),
     renotify: false
   };
   event.waitUntil(self.registration.showNotification(title, options));

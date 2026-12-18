@@ -5,6 +5,7 @@
   const GEO_PERMISSION_KEY = "nafaes_geo_permission";
   let activeWatchId = null;
   let monitoring = false;
+  let lastLocationSentAt = 0;
 
   function getDeviceId() {
     let value = "";
@@ -72,7 +73,18 @@
   }
 
   async function syncPushSubscription() {
-    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    if (!("Notification" in window)) return;
+    if (Notification.permission !== "granted") {
+      if (Notification.permission === "denied") {
+        try {
+          await postJson("/api/engagement/permissions", {
+            notification_permission: "denied",
+            geolocation_permission: safeGeoPermission()
+          });
+        } catch {}
+      }
+      return;
+    }
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     const configResponse = await fetch("/api/engagement/config", { credentials: "same-origin", cache: "no-store" });
     if (!configResponse.ok) return;
@@ -100,6 +112,9 @@
 
   async function sendLocation(position) {
     if (!position || !position.coords) return;
+    const now = Date.now();
+    if (now - lastLocationSentAt < 90000) return;
+    lastLocationSentAt = now;
     try {
       await postJson("/api/engagement/location", {
         latitude: position.coords.latitude,
@@ -108,6 +123,7 @@
       });
     } catch {
       // Location is best-effort and must never block customer-facing activity.
+      lastLocationSentAt = Math.max(0, Date.now() - 60000);
     }
   }
 
@@ -128,6 +144,10 @@
         (error) => {
           if (error && error.code === 1) {
             try { localStorage.setItem(GEO_PERMISSION_KEY, "denied"); } catch {}
+            postJson("/api/engagement/permissions", {
+              notification_permission: ("Notification" in window ? Notification.permission : "unsupported"),
+              geolocation_permission: "denied"
+            }).catch(() => {});
             stopLocationMonitoring();
           }
         },

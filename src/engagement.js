@@ -213,7 +213,7 @@ async function scheduleInactivity(sql, settings) {
     "SELECT c.id,c.last_visit_at FROM customers c WHERE c.last_visit_at IS NOT NULL " +
     "AND c.last_visit_at <= NOW()-make_interval(days=>$1::int) " +
     "AND NOT EXISTS (SELECT 1 FROM customer_notification_events e WHERE e.event_key=" +
-    "'inactive:' || c.id || ':' || TO_CHAR(c.last_visit_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) " +
+    "'inactive:' || c.id || ':' || TO_CHAR(c.last_visit_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) " +
     "ORDER BY c.last_visit_at,c.id LIMIT 250", [days]
   );
   for (const row of rows) {
@@ -235,9 +235,10 @@ async function scheduleInactivity(sql, settings) {
 }
 async function processCampaignBatch(sql) {
   const [campaign] = await sql(
-    "UPDATE notification_campaigns SET status='PROCESSING',started_at=COALESCE(started_at,NOW()) " +
-    "WHERE id=(SELECT id FROM notification_campaigns WHERE status IN ('SCHEDULED','PROCESSING') " +
-    "AND scheduled_at<=NOW() ORDER BY scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *", []
+    "UPDATE notification_campaigns SET status='PROCESSING',started_at=COALESCE(started_at,NOW()),claimed_at=NOW() " +
+    "WHERE id=(SELECT id FROM notification_campaigns WHERE scheduled_at<=NOW() " +
+    "AND (status='SCHEDULED' OR (status='PROCESSING' AND (claimed_at IS NULL OR claimed_at<NOW()-INTERVAL '10 minutes'))) " +
+    "ORDER BY scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *", []
   );
   if (!campaign) return 0;
   const customers = await sql(
@@ -246,7 +247,7 @@ async function processCampaignBatch(sql) {
     "ORDER BY c.id LIMIT 100", [campaign.last_customer_id]
   );
   if (!customers.length) {
-    await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW() WHERE id=$1", [campaign.id]);
+    await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL WHERE id=$1", [campaign.id]);
     return 0;
   }
   const ids = customers.map((row) => Number(row.id));
@@ -258,10 +259,10 @@ async function processCampaignBatch(sql) {
     [ids, campaign.title, campaign.body, safeClickUrl(campaign.click_url), campaign.id]
   );
   await sql(
-    "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3 WHERE id=$1",
+    "UPDATE notification_campaigns SET last_customer_id=$2,recipient_count=recipient_count+$3,claimed_at=NULL WHERE id=$1",
     [campaign.id, Math.max(...ids), ids.length]
   );
-  if (customers.length < 100) await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW() WHERE id=$1", [campaign.id]);
+  if (customers.length < 100) await sql("UPDATE notification_campaigns SET status='COMPLETED',completed_at=NOW(),claimed_at=NULL WHERE id=$1", [campaign.id]);
   return ids.length;
 }
 async function deliverOutbox(sql, env) {

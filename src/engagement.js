@@ -218,17 +218,17 @@ async function scheduleInactivity(sql, settings) {
   );
   for (const row of rows) {
     const visitAt = new Date(row.last_visit_at).toISOString();
+    const eventKey = "inactive:" + row.id + ":" + visitAt;
     await sql(
-      "INSERT INTO customer_notification_events (customer_id,category,event_key,metadata) " +
-      "VALUES ($1,'INACTIVITY',$2,$3::jsonb) ON CONFLICT(event_key) DO NOTHING",
-      [row.id, "inactive:" + row.id + ":" + visitAt, JSON.stringify({ visit_at: row.last_visit_at, threshold_days: days })]
-    );
-    await sql(
-      "INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,idempotency_key) " +
-      "SELECT ps.customer_id,ps.id,'INACTIVITY','اشتقنا لزيارتك','مر وقت على آخر زيارة لك. يسعدنا أن نراك مجدداً في نفائس الدار.','/'," +
-      "'inactive:' || $1 || ':' || $2 || ':' || ps.id FROM push_subscriptions ps " +
-      "WHERE ps.customer_id=$1 AND ps.status='ACTIVE' ON CONFLICT(idempotency_key) DO NOTHING",
-      [row.id, visitAt]
+      "WITH event AS (" +
+      " INSERT INTO customer_notification_events (customer_id,category,event_key,metadata) " +
+      " VALUES ($1,'INACTIVITY',$2,$3::jsonb) ON CONFLICT(event_key) DO NOTHING RETURNING customer_id" +
+      ") INSERT INTO notification_outbox (customer_id,subscription_id,category,title,body,click_url,idempotency_key) " +
+      "SELECT ps.customer_id,ps.id,'INACTIVITY','اشتقنا لزيارتك'," +
+      "'مر وقت على آخر زيارة لك. يسعدنا أن نراك مجدداً في نفائس الدار.','/'," +
+      "$2 || ':' || ps.id FROM event e JOIN push_subscriptions ps " +
+      "ON ps.customer_id=e.customer_id AND ps.status='ACTIVE' ON CONFLICT(idempotency_key) DO NOTHING",
+      [row.id, eventKey, JSON.stringify({ visit_at: row.last_visit_at, threshold_days: days })]
     );
   }
   return rows.length;

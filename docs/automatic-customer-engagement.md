@@ -60,7 +60,7 @@ The manager panel displays active subscriptions and pending/accepted/failed outb
 
 ## Validation
 
-The automated tests cover session signatures and expiry, device identifiers, geofence distance calculations, settings validation, safe campaign destinations, registration permission behavior, service-worker push handlers, and authenticated manager/customer engagement APIs. PostgreSQL integration tests run when TEST_DATABASE_URL is provided.
+The automated tests cover session signatures and expiry, device identifiers, geofence distance calculations, settings validation, safe campaign destinations, registration permission behavior, service-worker push handlers, and authenticated manager/customer engagement APIs. PostgreSQL integration tests run when TEST_DATABASE_URL is provided. Use Node.js 24 or later for local tests with the selected Web Push package; Cloudflare Workers use the Workers runtime.
 
 Before production rollout, run the full CI suite and perform a controlled staging test using test customers and test subscriptions. Verify database migrations, Worker secrets, scheduled trigger execution, browser permission behavior, campaign cancellation, retry handling, and subscription expiry. Do not use real customer subscriptions or send production campaigns as part of development testing.
 

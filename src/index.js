@@ -38,6 +38,7 @@ import {
   applyRefundReversal,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
+import { attachCustomerDevice, createCustomerSessionToken, customerSessionCookie, getCustomerSession, enqueueLoyaltyNotification, recordCashierVisit, recordDeviceLocation, runScheduledEngagement } from "./engagement.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -66,7 +67,7 @@ function createPoolTxRunner(databaseUrl) {
 const SECURITY_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
-  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=(self)",
   "Referrer-Policy": "no-referrer",
   "Strict-Transport-Security": "max-age=31536000",
   "X-Content-Type-Options": "nosniff",
@@ -203,6 +204,91 @@ export default {
     const lydPerPoint = Number(env.LYD_PER_POINT || "0.1");
 
     try {
+
+    // Customer engagement endpoints. Customer identity is taken only from the signed HttpOnly cookie.
+    if (request.method === "GET" && pathname === "/api/engagement/config") {
+      return jsonResponse({
+        push_supported: Boolean(env.VAPID_PUBLIC_KEY),
+        vapid_public_key: env.VAPID_PUBLIC_KEY || null,
+        location_monitoring: "foreground_only",
+      });
+    }
+
+    if (request.method === "POST" && pathname.startsWith("/api/engagement/")) {
+      const origin = request.headers.get("Origin");
+      if (origin && origin !== url.origin) return jsonResponse({ error: "Cross-origin request rejected." }, 403);
+      const session = await getCustomerSession(request, env);
+      if (!session) return jsonResponse({ error: "انتهت جلسة العميل. يرجى تسجيل الدخول مجدداً." }, 401);
+
+      const body = await request.json().catch(() => ({}));
+      if (pathname === "/api/engagement/permissions") {
+        const allowed = new Set(["granted", "denied", "default", "prompt", "unsupported", "unknown"]);
+        const notificationPermission = allowed.has(String(body.notification_permission)) ? String(body.notification_permission) : "unknown";
+        const geolocationPermission = allowed.has(String(body.geolocation_permission)) ? String(body.geolocation_permission) : "unknown";
+        await sql(
+          "UPDATE customer_devices SET notification_permission=$1,geolocation_permission=$2,last_seen_at=NOW(),updated_at=NOW() " +
+          "WHERE device_id=$3 AND customer_id=$4",
+          [notificationPermission, geolocationPermission, session.deviceId, session.customerId]
+        );
+        return jsonResponse({ ok: true });
+      }
+
+      if (pathname === "/api/engagement/subscription") {
+        const subscription = body.subscription || {};
+        const endpoint = String(subscription.endpoint || "");
+        let parsedEndpoint;
+        try { parsedEndpoint = new URL(endpoint); } catch {}
+        const host = parsedEndpoint?.hostname?.toLowerCase() || "";
+        const approvedHost = host === "fcm.googleapis.com" ||
+          host === "updates.push.services.mozilla.com" ||
+          host === "push.services.mozilla.com" ||
+          host === "web.push.apple.com" ||
+          host.endsWith(".notify.windows.com");
+        const p256dh = String(subscription.keys?.p256dh || "");
+        const auth = String(subscription.keys?.auth || "");
+        if (!parsedEndpoint || parsedEndpoint.protocol !== "https:" || parsedEndpoint.port ||
+            parsedEndpoint.username || parsedEndpoint.password || !approvedHost ||
+            endpoint.length > 2048 || !/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) ||
+            !/^[A-Za-z0-9_-]{16,100}$/.test(auth)) {
+          return jsonResponse({ error: "بيانات اشتراك الإشعارات غير صالحة أو من مزود غير مدعوم." }, 400);
+        }
+        const expiration = subscription.expirationTime ? new Date(subscription.expirationTime) : null;
+        await sql(
+          "INSERT INTO push_subscriptions (customer_id,device_id,endpoint,p256dh,auth,expiration_time,status,updated_at) " +
+          "VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE',NOW()) " +
+          "ON CONFLICT (device_id) DO UPDATE SET endpoint=EXCLUDED.endpoint,p256dh=EXCLUDED.p256dh," +
+          "auth=EXCLUDED.auth,expiration_time=EXCLUDED.expiration_time,status='ACTIVE',revoked_at=NULL,updated_at=NOW() " +
+          "WHERE push_subscriptions.customer_id=EXCLUDED.customer_id",
+          [session.customerId, session.deviceId, endpoint, p256dh, auth,
+            expiration && Number.isFinite(expiration.getTime()) ? expiration.toISOString() : null]
+        );
+        await sql(
+          "UPDATE customer_devices SET notification_permission='granted',last_seen_at=NOW(),updated_at=NOW() " +
+          "WHERE device_id=$1 AND customer_id=$2",
+          [session.deviceId, session.customerId]
+        );
+        return jsonResponse({ ok: true });
+      }
+
+      if (pathname === "/api/engagement/location") {
+        const result = await recordDeviceLocation(sql, session, body);
+        return jsonResponse(result, result.status || 200);
+      }
+
+      if (pathname === "/api/engagement/unsubscribe") {
+        await sql(
+          "UPDATE push_subscriptions SET status='REVOKED',revoked_at=NOW(),updated_at=NOW() " +
+          "WHERE device_id=$1 AND customer_id=$2",
+          [session.deviceId, session.customerId]
+        );
+        await sql(
+          "UPDATE customer_devices SET notification_permission='denied',updated_at=NOW() " +
+          "WHERE device_id=$1 AND customer_id=$2",
+          [session.deviceId, session.customerId]
+        );
+        return jsonResponse({ ok: true });
+      }
+    }
 
     if (pathname === "/manager" || pathname.startsWith("/api/manager/")) {
       return await handleManager(request, {
@@ -598,13 +684,28 @@ export default {
           );
           return { customer, duplicate: false };
         });
+        let deviceId = null;
+        const sessionHeaders = {};
+        if (env.CUSTOMER_SESSION_SECRET) {
+          try {
+            deviceId = await attachCustomerDevice(sql, result.customer.id, body.device_id, {
+              notification_permission: body.notification_permission,
+              geolocation_permission: body.geolocation_permission,
+            });
+            const token = await createCustomerSessionToken(result.customer.id, deviceId, env);
+            sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+          } catch (sessionError) {
+            console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
+          }
+        }
         return jsonResponse({
           ...(result.duplicate ? {
             duplicate: true,
             message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقة العميل ورمز QR الخاص به."
           } : {}),
-          customer: serializeCustomer(result.customer, { scope: "customer" })
-        }, result.duplicate ? 200 : 201);
+          customer: serializeCustomer(result.customer, { scope: "customer" }),
+          customer_device_id: deviceId,
+        }, result.duplicate ? 200 : 201, sessionHeaders);
       } catch (err) {
         if (err.status) return jsonResponse({ error: err.message }, err.status);
         if (err.code === "23505" && err.constraint === "customers_phone_key") {
@@ -652,10 +753,25 @@ export default {
         LIMIT 20
       `;
 
+      let deviceId = null;
+      const sessionHeaders = {};
+      if (env.CUSTOMER_SESSION_SECRET) {
+        try {
+          deviceId = await attachCustomerDevice(sql, customerRow.id, body.device_id, {
+            notification_permission: body.notification_permission,
+            geolocation_permission: body.geolocation_permission,
+          });
+          const token = await createCustomerSessionToken(customerRow.id, deviceId, env);
+          sessionHeaders["Set-Cookie"] = customerSessionCookie(token, isHttps);
+        } catch (sessionError) {
+          console.error(JSON.stringify({ event: "customer_session_issue_failed", message: sessionError.message }));
+        }
+      }
       return jsonResponse({
         customer: serializeCustomer(customerRow, { scope: "customer" }),
         transactions: txs,
-      });
+        customer_device_id: deviceId,
+      }, 200, sessionHeaders);
     }
 
     // API: Unified Cashier Customer Identification (QR Token or Manual Query)
@@ -676,6 +792,9 @@ export default {
           guard.sessionHeaders
         );
       }
+
+      try { await recordCashierVisit(sql, found.customer.id); }
+      catch (visitError) { console.error(JSON.stringify({ event: "cashier_visit_log_failed", message: visitError.message })); }
 
       const txs = await sql`
         SELECT id, tx_type, amount_lyd, points_delta, note, reference_tx_id, created_at
@@ -737,6 +856,10 @@ export default {
           note,
           operationId: body.operation_id,
         });
+        if (!result.duplicate) {
+          try { await enqueueLoyaltyNotification(sql, result.transaction); }
+          catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
+        }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -799,6 +922,10 @@ export default {
           note,
           operationId: body.operation_id,
         });
+        if (!result.duplicate) {
+          try { await enqueueLoyaltyNotification(sql, result.transaction); }
+          catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
+        }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -864,6 +991,8 @@ export default {
           transactionId,
           note: String(body.note || "").trim(),
         });
+        try { await enqueueLoyaltyNotification(sql, result.transaction); }
+        catch (notificationError) { console.error(JSON.stringify({ event: "loyalty_notification_enqueue_failed", message: notificationError.message })); }
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -898,5 +1027,14 @@ export default {
       );
       return jsonResponse({ error: "حدث خطأ غير متوقع في الخادم." }, 500);
     }
+  },
+  async scheduled(controller, env, ctx) {
+    if (!env.DATABASE_URL || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+    const sql = neon(env.DATABASE_URL);
+    ctx.waitUntil(
+      runScheduledEngagement(sql, env).catch((error) => {
+        console.error(JSON.stringify({ event: "scheduled_engagement_failed", message: error?.message || String(error) }));
+      })
+    );
   },
 };

@@ -520,7 +520,7 @@ export async function handleManager(request, {
     if (!Number.isSafeInteger(id)) return json({ error: "رقم الحملة غير صالح." }, 400);
     const [cancelled] = await sql(
       "WITH cancelled AS (" +
-      " UPDATE notification_campaigns SET status='CANCELLED',cancelled_at=NOW(),claimed_at=NULL " +
+      " UPDATE notification_campaigns SET status='CANCELLED',cancelled_at=NOW(),claimed_at=NULL,claim_token=NULL " +
       " WHERE id=$1 AND status IN ('SCHEDULED','PROCESSING') RETURNING id" +
       "), pending AS (" +
       " UPDATE notification_outbox o SET status='CANCELLED',claimed_at=NULL " +

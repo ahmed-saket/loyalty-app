@@ -100,7 +100,7 @@ test("registration engagement client requests permissions only through the regis
   assert.match(script, /clearWatch/);
   assert.match(script, /finishRegistration/);
   const resumeBlock = script.slice(script.indexOf("async function resume()"), script.indexOf("window.NafaesEngagement"));
-  assert.doesNotMatch(resumeBlock, /Notification\\.requestPermission\\(\\)/);
+  assert.equal(resumeBlock.includes("Notification.requestPermission("), false);
 });
 
 test("registration explains that permission denial does not block membership creation", () => {

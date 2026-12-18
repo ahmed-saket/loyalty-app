@@ -651,8 +651,8 @@ function renderCampaigns(campaigns) {
       ? "<button class='secondary' type='button' data-campaign-cancel='" + Number(x.id) + "'>إلغاء</button>" : "—";
     return "<tr>" + [
       tableCell(x.id),tableCell(x.title),tableCell(day(x.scheduled_at)),tableCell(x.status),
-      tableCell(num(x.queued)),tableCell(num(x.accepted)),tableCell(num(x.failed)),tableCell(cancel)
-    ].join("") + "</tr>";
+      tableCell(num(x.queued)),tableCell(num(x.accepted)),tableCell(num(x.failed))
+    ].join("") + "<td>" + cancel + "</td></tr>";
   });
   $("e-campaign-table").innerHTML = table(
     ["رقم","الحملة","موعد الإرسال","الحالة","في الطابور","قبلتها خدمة Push","فشل","إجراء"],

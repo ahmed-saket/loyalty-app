@@ -199,9 +199,27 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
     const permissions = await call("/api/engagement/permissions", {
       headers: { Cookie: customerCookie },
-      body: { notification_permission: "denied", geolocation_permission: "denied" },
+      body: { notification_permission: "granted", geolocation_permission: "granted" },
     });
     assert.equal(permissions.status, 200);
+
+    const login = await call("/api/login", {
+      body: {
+        phone: "0910000011",
+        device_id: registration.data.customer_device_id,
+        notification_permission: "unknown",
+        geolocation_permission: "unknown",
+      },
+    });
+    assert.equal(login.status, 200);
+    const persistedPermissions = await db.query(
+      "SELECT notification_permission,geolocation_permission FROM customer_devices WHERE device_id=$1",
+      [registration.data.customer_device_id]
+    );
+    assert.deepEqual(persistedPermissions.rows[0], {
+      notification_permission: "granted",
+      geolocation_permission: "granted",
+    });
 
     const rejectedEndpoint = await call("/api/engagement/subscription", {
       headers: { Cookie: customerCookie },

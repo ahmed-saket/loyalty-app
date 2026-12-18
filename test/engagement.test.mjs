@@ -40,6 +40,8 @@ test("VAPID delivery requires keys and a real monitored contact URI", () => {
   assert.equal(isValidVapidSubject("mailto:notifications@your-domain.example"), false);
   assert.equal(isValidVapidSubject("mailto:preview@example.invalid"), false);
   assert.equal(isValidVapidSubject("https://example.invalid/contact"), false);
+  assert.equal(isValidVapidSubject("mailto:notifications@https://nafaes-aldaar.ahmedsaket200.workers.dev/"), false,
+    "the malformed production subject must never enable push delivery");
   assert.equal(isValidVapidSubject("mailto:alerts@my-shop.com"), true);
   assert.equal(isValidVapidSubject("https://my-shop.com/contact"), true);
   assert.equal(isPushDeliveryReady(keys), false);
@@ -183,6 +185,10 @@ test("scheduled campaigns are queued even when VAPID delivery keys are not confi
 test("Wrangler Preview configuration supplies isolated non-secret variables only", () => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
   assert.ok(config.previews?.vars, "Wrangler Preview vars must be configured");
+  assert.equal(config.vars.VAPID_SUBJECT, undefined,
+    "production must not ship a guessed or malformed VAPID contact URI");
+  assert.equal(isValidVapidSubject(config.previews.vars.VAPID_SUBJECT), false,
+    "Preview delivery must remain fail-closed without a monitored contact URI");
   for (const key of [
     "BRAND_NAME",
     "CURRENCY",

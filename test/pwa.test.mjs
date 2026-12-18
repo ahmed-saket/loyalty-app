@@ -19,6 +19,8 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     withPwaShell(pages.customerRegistration, { audience: "customer" })
   ];
   for (const renderedPage of customerPages) {
+    assert.ok(renderedPage.includes('<script src="/engagement.js"></script>'),
+      "customer registration and card pages must load the engagement controller before interaction");
     assert.equal(renderedPage.split('href="/"').length - 1, 1);
     assert.equal(renderedPage.split('href="/register"').length - 1, 1);
     assert.equal(renderedPage.includes('href="/internal/card"'), false);
@@ -37,6 +39,8 @@ test("customer pages use customer-only navigation; internal pages retain all fou
   ];
   for (const [pageName,page] of internalPages) {
     const renderedPage = withPwaShell(page);
+    assert.equal(renderedPage.includes("/engagement.js"), false,
+      pageName + " must not load the customer permission controller");
     for (const route of ["/internal/card", "/internal/register", "/staff", "/manager"]) {
       assert.equal(renderedPage.split('href="' + route + '"').length - 1, 1,
         pageName + " must retain internal navigation to " + route);

@@ -662,17 +662,24 @@ function renderEngagementStatus(data) {
       warnings.map((message) => "<p class='status-warning'>" + esc(message) + "</p>").join(""));
   }
 }
+const CAMPAIGN_STATUS_LABELS = {
+  SCHEDULED: "مجدولة",
+  PROCESSING: "جارٍ تجهيز المستلمين",
+  COMPLETED: "اكتمل تجهيز الإرسال",
+  CANCELLED: "ملغاة",
+};
 function renderCampaigns(campaigns) {
   const rows = (campaigns || []).map((x) => {
     const cancel = ["SCHEDULED","PROCESSING"].includes(x.status)
       ? "<button class='secondary' type='button' data-campaign-cancel='" + Number(x.id) + "'>إلغاء</button>" : "—";
+    const status = CAMPAIGN_STATUS_LABELS[x.status] || x.status || "—";
     return "<tr>" + [
-      tableCell(x.id),tableCell(x.title),tableCell(day(x.scheduled_at)),tableCell(x.status),
-      tableCell(num(x.queued)),tableCell(num(x.accepted)),tableCell(num(x.failed))
+      tableCell(x.id),tableCell(x.title),tableCell(day(x.scheduled_at)),tableCell(status),
+      tableCell(num(x.total)),tableCell(num(x.pending)),tableCell(num(x.accepted)),tableCell(num(x.failed))
     ].join("") + "<td>" + cancel + "</td></tr>";
   });
   $("e-campaign-table").innerHTML = table(
-    ["رقم","الحملة","موعد الإرسال","الحالة","في الطابور","قبلتها خدمة Push","فشل","إجراء"],
+    ["رقم","الحملة","موعد الإرسال","حالة تجهيز الحملة","إجمالي الإشعارات","بانتظار أو قيد الإرسال","قبلتها خدمة Push","فشل","إجراء"],
     rows,"لا توجد حملات بعد."
   );
 }

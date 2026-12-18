@@ -55,7 +55,14 @@ export function neon(connectionString) {
   return async (first, ...rest) => {
     const tagged = Array.isArray(first) && first.raw;
     const text = tagged ? first.reduce((acc, part, i) => acc + "$" + i + part) : first;
-    return (await pool.query(text, tagged ? rest : rest[0])).rows;
+    const values = tagged ? rest : rest[0];
+    const client = await pool.connect();
+    try {
+      await pool.setTestSearchPath(client);
+      return (await client.query(text, values)).rows;
+    } finally {
+      client.release();
+    }
   };
 }
 

@@ -43,7 +43,7 @@ export function renderRegistrationPage({ brandName, currency }) {
         <input id="r-dob" type="date" />
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500;margin-top:12px">
-          <input id="r-terms" type="checkbox" checked style="width:auto;margin-top:3px" />
+          <input id="r-terms" type="checkbox" style="width:auto;margin-top:3px" />
           <span>أوافق على سياسة الخصوصية وشروط وأحكام برنامج الولاء لمتجر ${safeBrand}.</span>
         </label>
 

@@ -135,10 +135,28 @@
     monitoring = false;
   }
 
-  function startLocationMonitoring() {
+  async function startLocationMonitoring() {
     if (monitoring || document.hidden || !navigator.geolocation || safeGeoPermission() !== "granted") return;
     monitoring = true;
     try {
+      if (navigator.permissions && typeof navigator.permissions.query === "function") {
+        const permission = await navigator.permissions.query({ name: "geolocation" });
+        if (permission.state !== "granted" || document.hidden) {
+          monitoring = false;
+          if (permission.state === "denied") {
+            try { localStorage.setItem(GEO_PERMISSION_KEY, "denied"); } catch {}
+            postJson("/api/engagement/permissions", {
+              notification_permission: ("Notification" in window ? Notification.permission : "unsupported"),
+              geolocation_permission: "denied"
+            }).catch(() => {});
+          }
+          return;
+        }
+      }
+      if (document.hidden) {
+        monitoring = false;
+        return;
+      }
       activeWatchId = navigator.geolocation.watchPosition(
         sendLocation,
         (error) => {

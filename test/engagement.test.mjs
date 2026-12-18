@@ -111,8 +111,9 @@ test("birthday scheduling supports DATE and TEXT date_of_birth columns", async (
   assert.deepEqual(result, { scheduled: 0, delivered: 0 });
   const birthdayQuery = queries.find((query) => query.includes("SELECT c.id FROM customers c"));
   assert.ok(birthdayQuery, "birthday selection query should execute");
-  assert.ok(birthdayQuery.includes("c.date_of_birth::text ~"));
+  assert.ok(birthdayQuery.includes("c.date_of_birth::text ~ $2"));
   assert.ok(birthdayQuery.includes("RIGHT(c.date_of_birth::text,5)"));
+  assert.ok(queries.some((query) => query.includes("SELECT c.id FROM customers c")));
 });
 
 test("scheduled campaigns are queued even when VAPID delivery keys are not configured", async () => {

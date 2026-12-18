@@ -519,17 +519,17 @@ export async function handleManager(request, {
     const id = Number(cancelCampaign[1]);
     if (!Number.isSafeInteger(id)) return json({ error: "رقم الحملة غير صالح." }, 400);
     const [cancelled] = await sql(
-      "UPDATE notification_campaigns SET status='CANCELLED',cancelled_at=NOW() " +
-      "WHERE id=$1 AND status IN ('SCHEDULED','PROCESSING') RETURNING id",
+      "WITH cancelled AS (" +
+      " UPDATE notification_campaigns SET status='CANCELLED',cancelled_at=NOW(),claimed_at=NULL " +
+      " WHERE id=$1 AND status IN ('SCHEDULED','PROCESSING') RETURNING id" +
+      "), pending AS (" +
+      " UPDATE notification_outbox o SET status='CANCELLED',claimed_at=NULL " +
+      " FROM cancelled c WHERE o.campaign_id=c.id AND o.status='PENDING' RETURNING o.id" +
+      ") SELECT c.id,(SELECT COUNT(*)::int FROM pending) AS cancelled_outbox_count FROM cancelled c",
       [id]
     );
     if (!cancelled) return json({ error: "الحملة غير موجودة أو لا يمكن إلغاؤها بعد اكتمالها." }, 409);
-    await sql(
-      "UPDATE notification_outbox SET status='CANCELLED' " +
-      "WHERE campaign_id=$1 AND status='PENDING'",
-      [id]
-    );
-    return json({ ok: true, campaign_id: id });
+    return json({ ok: true, campaign_id: id, cancelled_outbox_count: cancelled.cancelled_outbox_count });
   }
 
   if (!get) return json({ error: "Not found" }, 404);

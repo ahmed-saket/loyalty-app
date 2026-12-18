@@ -84,17 +84,30 @@ export function renderRegistrationPage({ brandName, currency }) {
       msg.style.color = "#991b1b";
       msg.textContent = "";
       const submittedPhone = document.getElementById("r-phone").value.trim();
+      const submittedName = document.getElementById("r-name").value.trim();
+      if (!submittedName || submittedName.length < 2 || !submittedPhone || !document.getElementById("r-terms").checked) {
+        msg.textContent = "يرجى إدخال الاسم ورقم الهاتف والموافقة على الشروط أولاً.";
+        return;
+      }
+      // Both browser prompts are started synchronously from this registration click.
+      const permissionPromise = window.NafaesEngagement
+        ? window.NafaesEngagement.requestRegistrationPermissions()
+        : Promise.resolve({ notification_permission: "unsupported", geolocation_permission: "unsupported", position: null });
+      const deviceId = window.NafaesEngagement ? window.NafaesEngagement.getDeviceId() : "";
 
       try {
         const res = await fetch("/api/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            full_name: document.getElementById("r-name").value.trim(),
+            full_name: submittedName,
             phone: submittedPhone,
             email: document.getElementById("r-email").value.trim(),
             date_of_birth: document.getElementById("r-dob").value.trim(),
-            accept_terms: document.getElementById("r-terms").checked
+            accept_terms: document.getElementById("r-terms").checked,
+            device_id: deviceId,
+            notification_permission: "default",
+            geolocation_permission: "unknown"
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -102,6 +115,9 @@ export function renderRegistrationPage({ brandName, currency }) {
 
         const c = data.customer;
         const phoneToStore = c.phone || submittedPhone;
+        if (window.NafaesEngagement) {
+          window.NafaesEngagement.finishRegistration(permissionPromise, data.customer_device_id).catch(() => {});
+        }
         if (phoneToStore) localStorage.setItem("nafaes_phone", phoneToStore);
         lastMemberNo = c.membership_number || "";
         lastQrSvg = buildQrSvg(c.qr_token || "", 184);

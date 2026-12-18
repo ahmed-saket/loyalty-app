@@ -82,10 +82,11 @@ test("campaign input rejects empty content and prevents external notification-cl
     title: "خصم خاص",
     body: "زورونا اليوم",
     click_url: "https://evil.example/path",
-  });
+    scheduled_at: "2026-12-18T12:30",
+  }, "Africa/Tripoli");
   assert.equal(valid.click_url, "/");
   assert.equal(valid.title, "خصم خاص");
-  assert.ok(valid.scheduled_at instanceof Date);
+  assert.equal(valid.scheduled_at.toISOString(), "2026-12-18T10:30:00.000Z");
 });
 
 test("registration engagement client requests permissions only through the registration action and monitors location in foreground", () => {

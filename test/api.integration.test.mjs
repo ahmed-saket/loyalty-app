@@ -401,7 +401,10 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("database outage returns a generic error", async () => {
     const res = await worker.fetch(new Request("https://app.test/api/login", {
       method: "POST", body: JSON.stringify({ phone: "0910000000" }),
-    }), { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" });
+    }), {
+      DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none",
+      CUSTOMER_SESSION_SECRET: "outage-test-customer-session-secret-0123456789",
+    });
     assert.equal(res.status, 500);
     assert.doesNotMatch(await res.text(), /ECONNREFUSED|127\.0\.0\.1/);
   });

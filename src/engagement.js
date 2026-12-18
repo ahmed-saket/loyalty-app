@@ -3,7 +3,8 @@ import * as WebPush from "@portable/web-push";
 const CUSTOMER_COOKIE = "nafaes_customer";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{20,100}$/;
-const PERMISSIONS = new Set(["granted", "denied", "default", "prompt", "unsupported", "unknown"]);
+const NOTIFICATION_PERMISSIONS = new Set(["granted", "denied", "default", "unsupported", "unknown"]);
+const GEOLOCATION_PERMISSIONS = new Set(["granted", "denied", "prompt", "unsupported", "unknown"]);
 const CATEGORIES = new Set(["BIRTHDAY", "NEARBY", "PROMOTION", "LOYALTY", "INACTIVITY", "VISIT"]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -64,16 +65,16 @@ export function clearCustomerSessionCookie(secure = true) {
 export async function getCustomerSession(request, env) {
   return verifyCustomerSessionToken(readCookie(request, CUSTOMER_COOKIE), env);
 }
-function normalizePermission(value, fallback) {
+function normalizePermission(value, fallback, allowed) {
   const normalized = String(value || fallback).toLowerCase();
-  return PERMISSIONS.has(normalized) ? normalized : fallback;
+  return allowed.has(normalized) ? normalized : fallback;
 }
 export async function attachCustomerDevice(sql, customerId, candidateDeviceId, permissionState = {}) {
   let deviceId = DEVICE_ID_RE.test(String(candidateDeviceId || "")) ? String(candidateDeviceId) : createDeviceId();
   const existing = await sql("SELECT customer_id FROM customer_devices WHERE device_id=$1", [deviceId]);
   if (existing.length && Number(existing[0].customer_id) !== Number(customerId)) deviceId = createDeviceId();
-  const notificationPermission = normalizePermission(permissionState.notification_permission, "unknown");
-  const geolocationPermission = normalizePermission(permissionState.geolocation_permission, "unknown");
+  const notificationPermission = normalizePermission(permissionState.notification_permission, "unknown", NOTIFICATION_PERMISSIONS);
+  const geolocationPermission = normalizePermission(permissionState.geolocation_permission, "unknown", GEOLOCATION_PERMISSIONS);
   await sql(
     "INSERT INTO customer_devices (device_id,customer_id,notification_permission,geolocation_permission,last_seen_at,updated_at) " +
     "VALUES ($1,$2,$3,$4,NOW(),NOW()) ON CONFLICT (device_id) DO UPDATE SET " +

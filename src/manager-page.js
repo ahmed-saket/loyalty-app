@@ -610,7 +610,12 @@ $("out").onclick = async () => { $("out").disabled = true; try { await api("logo
 document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
 $("preset").onchange = () => { applyPreset($("preset").value); updatePeriodLabel(); loadOverview().catch(() => {}); };
 $("from").onchange = $("to").onchange = () => { $("preset").value = "custom"; $("tx-from").value = $("from").value; $("tx-to").value = $("to").value; updatePeriodLabel(); loadOverview().catch(() => {}); };
-$("print").onclick = $("print2").onclick = () => window.print();
+function printManagerPage() {
+  if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
+      window.AndroidApp.printCurrentPage("تقرير نفائس الدار")) return;
+  window.print();
+}
+$("print").onclick = $("print2").onclick = printManagerPage;
 $("customer-apply").onclick = () => { customerPage = 1; loadCustomers().catch(() => {}); };
 $("search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { customerPage = 1; loadCustomers().catch(() => {}); }, 300); };
 $("tier").onchange = $("sort").onchange = () => { customerPage = 1; loadCustomers().catch(() => {}); };

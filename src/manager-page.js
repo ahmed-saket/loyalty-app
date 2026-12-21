@@ -608,6 +608,48 @@ async function downloadReport(type, format, button) {
     if ($("app").hidden) return;
 
     const fileName = "nafaes-" + type + "-" + datePartsInShop() + "." + format;
+    if (window.AndroidDownloads && typeof window.AndroidDownloads.beginReportTransfer === "function") {
+      const maxNativeReportBytes = 100 * 1024 * 1024;
+      if (!Number.isFinite(blob.size) || blob.size <= 0 || blob.size > maxNativeReportBytes) {
+        throw new Error("حجم التقرير يتجاوز الحد المدعوم داخل التطبيق (100 ميجابايت). قلّل نطاق التقرير ثم حاول مجدداً.");
+      }
+
+      const bridge = window.AndroidDownloads;
+      const transferId = bridge.beginReportTransfer(fileName, blob.type, blob.size);
+      if (!transferId) {
+        throw new Error("تعذر بدء حفظ التقرير داخل التطبيق. أغلق أي عملية تصدير أخرى وتحقق من مساحة التخزين.");
+      }
+
+      let completed = false;
+      try {
+        const chunkSize = 48 * 1024;
+        for (let offset = 0; offset < blob.size; offset += chunkSize) {
+          const bytes = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 8192) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(index, Math.min(index + 8192, bytes.length)));
+          }
+          const base64Chunk = window.btoa(binary);
+          if (!bridge.appendReportTransferChunk(transferId, base64Chunk)) {
+            throw new Error("توقف نقل التقرير إلى التطبيق قبل اكتماله. حاول تنزيل التقرير مرة أخرى.");
+          }
+        }
+
+        if (!bridge.finishReportTransfer(transferId)) {
+          throw new Error("تعذر حفظ التقرير في مجلد التنزيلات. تحقق من مساحة التخزين ثم أعد المحاولة.");
+        }
+        completed = true;
+      } finally {
+        if (!completed && typeof bridge.cancelReportTransfer === "function") {
+          bridge.cancelReportTransfer(transferId);
+        }
+      }
+
+      status.textContent = "تم حفظ ملف " + labels[format] + " في مجلد التنزيلات.";
+      return;
+    }
+
+    // Compatibility with APKs installed before chunked native transfers were added.
     if (window.AndroidDownloads && typeof window.AndroidDownloads.saveBase64File === "function") {
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -616,7 +658,7 @@ async function downloadReport(type, format, button) {
         reader.readAsDataURL(blob);
       });
       const accepted = window.AndroidDownloads.saveBase64File(dataUrl, fileName, blob.type);
-      if (!accepted) throw new Error("تعذر حفظ التقرير داخل التطبيق. قد يكون حجم الملف أكبر من الحد المسموح.");
+      if (!accepted) throw new Error("تعذر حفظ التقرير داخل إصدار التطبيق الحالي. حدّث التطبيق ثم أعد المحاولة.");
       status.textContent = "تم إرسال ملف " + labels[format] + " إلى مجلد التنزيلات في التطبيق.";
       return;
     }

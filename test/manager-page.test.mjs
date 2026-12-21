@@ -31,8 +31,8 @@ test("dashboard cards can shrink and wrap long values on narrow screens", () => 
 
 test("manager reports use chunked Android transfers and retain compatibility fallbacks", () => {
   assert.ok(html.includes("AndroidDownloads.beginReportTransfer"));
-  assert.ok(html.includes("AndroidDownloads.appendReportTransferChunk"));
-  assert.ok(html.includes("AndroidDownloads.finishReportTransfer"));
+  assert.ok(html.includes("bridge.appendReportTransferChunk(transferId, base64Chunk)"));
+  assert.ok(html.includes("bridge.finishReportTransfer(transferId)"));
   assert.ok(html.includes("const chunkSize = 48 * 1024"));
   assert.ok(html.includes("blob.slice(offset, offset + chunkSize).arrayBuffer()"));
   assert.ok(html.includes("AndroidDownloads.saveBase64File"));

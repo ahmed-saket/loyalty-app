@@ -38,6 +38,7 @@ import {
   applyRefundReversal,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
+import { handleAppUpdate } from "./app-update.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -190,6 +191,10 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     const isHttps = url.protocol === "https:";
+
+    // App-update checks and APK downloads are public and do not need a database connection.
+    const appUpdateResponse = await handleAppUpdate(request);
+    if (appUpdateResponse) return appUpdateResponse;
 
     if (!env.DATABASE_URL) {
       return jsonResponse({ error: "DATABASE_URL is not configured." }, 500);

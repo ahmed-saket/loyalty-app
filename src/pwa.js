@@ -32,7 +32,23 @@ function bodyMarkup(audience) {
 <nav class="pwa-dock" aria-label="${navigationLabel}">
 ${navigation}
 </nav>
-<button id="pwa-install-button" class="pwa-install-button" type="button">تثبيت التطبيق</button>
+<button id="pwa-install-button" class="pwa-install-button" type="button" hidden>تثبيت التطبيق</button>
+<section id="native-update-banner" class="app-update-banner" role="status" aria-live="polite" hidden>
+  <div class="app-update-copy">
+    <strong>يتوفر تحديث جديد للتطبيق</strong>
+    <span id="native-update-version"></span>
+    <small id="native-update-notes"></small>
+    <small id="native-update-status"></small>
+  </div>
+  <button id="native-update-button" type="button">تحديث الآن</button>
+</section>
+<section id="pwa-update-banner" class="app-update-banner" role="status" aria-live="polite" hidden>
+  <div class="app-update-copy">
+    <strong>يتوفر تحديث للتطبيق</strong>
+    <small>اضغط لتطبيق التحديث وإعادة فتح الصفحة.</small>
+  </div>
+  <button id="pwa-update-button" type="button">تحديث الآن</button>
+</section>
 <style data-pwa-styles>
   body { padding-bottom: 112px !important; }
   .pwa-dock {
@@ -60,6 +76,23 @@ ${navigation}
     box-shadow: 0 6px 18px rgba(37, 26, 18, .2); cursor: pointer;
   }
   .pwa-install-button:focus-visible, .pwa-dock a:focus-visible { outline: 3px solid #d8b875; outline-offset: 3px; }
+  .app-update-banner {
+    position: fixed; z-index: 1003; inset-inline: 12px; top: calc(12px + env(safe-area-inset-top));
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    max-width: 680px; margin-inline: auto; padding: 12px 14px;
+    border: 1px solid rgba(147,107,60,.3); border-radius: 16px;
+    background: #fffdf9; color: #251a12; box-shadow: 0 10px 30px rgba(37,26,18,.22);
+  }
+  .app-update-banner[hidden] { display: none !important; }
+  .app-update-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .app-update-copy strong { font-size: 13px; }
+  .app-update-copy span, .app-update-copy small { font-size: 11px; line-height: 1.45; }
+  .app-update-banner button { flex: 0 0 auto; min-height: 42px; padding: 8px 12px; white-space: nowrap; }
+  .app-update-banner button:disabled { opacity: .65; }
+  @media (max-width: 420px) {
+    .app-update-banner { align-items: stretch; flex-direction: column; gap: 8px; }
+    .app-update-banner button { width: 100%; }
+  }
   @media (min-width: 900px) { .pwa-dock { bottom: 16px; } .pwa-install-button { bottom: 90px; } }
   @media (max-width: 380px) {
     .pwa-dock { width: calc(100% - 12px); gap: 2px; padding: 6px; }
@@ -71,6 +104,17 @@ ${navigation}
 <script data-pwa-runtime>
 (() => {
   const installButton = document.getElementById("pwa-install-button");
+  const nativeUpdateBanner = document.getElementById("native-update-banner");
+  const nativeUpdateVersion = document.getElementById("native-update-version");
+  const nativeUpdateNotes = document.getElementById("native-update-notes");
+  const nativeUpdateStatus = document.getElementById("native-update-status");
+  const nativeUpdateButton = document.getElementById("native-update-button");
+  const pwaUpdateBanner = document.getElementById("pwa-update-banner");
+  const pwaUpdateButton = document.getElementById("pwa-update-button");
+  const nativeBridge = window.AndroidApp;
+  const isNativeApp = !!(nativeBridge &&
+    typeof nativeBridge.getInstalledVersionCode === "function" &&
+    typeof nativeBridge.downloadAndInstall === "function");
   const path = window.location.pathname;
   const currentPath = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
   document.querySelectorAll("[data-pwa-route]").forEach((link) => {
@@ -80,18 +124,81 @@ ${navigation}
 
   if ("serviceWorker" in navigator &&
       (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    window.addEventListener("load", async () => {
+      try {
+        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        if (!isNativeApp) {
+          let reloadAfterActivation = false;
+          const showUpdate = () => {
+            if (registration.waiting && navigator.serviceWorker.controller) {
+              pwaUpdateBanner.hidden = false;
+            }
+          };
+          const watchInstallingWorker = () => {
+            const worker = registration.installing;
+            if (!worker) return;
+            worker.addEventListener("statechange", () => {
+              if (worker.state === "installed") showUpdate();
+            });
+          };
+          registration.addEventListener("updatefound", watchInstallingWorker);
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (!reloadAfterActivation) return;
+            reloadAfterActivation = false;
+            window.location.reload();
+          });
+          pwaUpdateButton.addEventListener("click", () => {
+            if (!registration.waiting) return;
+            reloadAfterActivation = true;
+            pwaUpdateButton.disabled = true;
+            pwaUpdateButton.textContent = "جارٍ تطبيق التحديث...";
+            registration.waiting.postMessage({ type: "SKIP_WAITING" });
+          });
+          showUpdate();
+          registration.update().catch(() => {});
+        }
+      } catch (_) {}
     }, { once: true });
+  }
+
+  async function checkNativeAppUpdate() {
+    if (!isNativeApp) return;
+    try {
+      const installedVersionCode = Number(nativeBridge.getInstalledVersionCode());
+      const response = await fetch("/api/app-update", { cache: "no-store" });
+      if (!response.ok) return;
+      const update = await response.json();
+      if (!update.available || Number(update.version_code) <= installedVersionCode ||
+          !/^[a-f0-9]{64}$/i.test(String(update.sha256 || ""))) return;
+
+      nativeUpdateVersion.textContent = "الإصدار " + String(update.version_name || "");
+      nativeUpdateNotes.textContent = String(update.release_notes || "").slice(0, 500);
+      nativeUpdateBanner.hidden = false;
+      nativeUpdateButton.addEventListener("click", () => {
+        nativeUpdateButton.disabled = true;
+        const accepted = nativeBridge.downloadAndInstall(
+          String(update.sha256).toLowerCase(),
+          String(update.version_name || "")
+        );
+        if (accepted) {
+          nativeUpdateButton.textContent = "جارٍ التنزيل...";
+          nativeUpdateStatus.textContent = "سيظهر إشعار عند اكتمال التنزيل، ثم نافذة Android لتأكيد التثبيت.";
+        } else {
+          nativeUpdateButton.disabled = false;
+          nativeUpdateStatus.textContent = "تعذر بدء التحديث. أعد المحاولة عند توفر اتصال بالإنترنت.";
+        }
+      }, { once: true });
+    } catch (_) {}
   }
 
   let installPrompt = null;
   const isInstalled = () =>
     window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  if (isInstalled()) installButton.hidden = true;
+  installButton.hidden = isNativeApp || isInstalled();
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
+    if (isNativeApp || isInstalled()) return;
     installPrompt = event;
     installButton.hidden = false;
   });
@@ -125,6 +232,8 @@ ${navigation}
     installButton.hidden = true;
     installPrompt = null;
   });
+
+  checkNativeAppUpdate();
 })();
 </script>
 `;

@@ -39,3 +39,8 @@ test("mobile manager tabs scroll horizontally and report buttons fit narrow scre
   assert.ok(html.includes(".tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto"));
   assert.ok(html.includes(".report-actions{grid-template-columns:repeat(2,minmax(0,1fr))"));
 });
+
+test("manager print actions use Android PrintManager in the native app and browser print elsewhere", () => {
+  assert.ok(html.includes('window.AndroidApp.printCurrentPage("تقرير نفائس الدار")'));
+  assert.ok(html.includes("window.print()"));
+});

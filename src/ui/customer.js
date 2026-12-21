@@ -156,7 +156,12 @@ export function renderCustomerPage({ brandName, currency }) {
         downloadQrSvg(currentQrSvg, "qr-" + (currentCustomer.membership_number || "member") + ".svg");
       }
     });
-    document.getElementById("c-print-qr").addEventListener("click", () => window.print());
+    function printCustomerCard() {
+      if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
+          window.AndroidApp.printCurrentPage("بطاقة العميل")) return;
+      window.print();
+    }
+    document.getElementById("c-print-qr").addEventListener("click", printCustomerCard);
     document.getElementById("logout-btn").addEventListener("click", function() {
       localStorage.removeItem("nafaes_phone");
       currentCustomer = null;

@@ -121,7 +121,12 @@ export function renderRegistrationPage({ brandName, currency }) {
     document.getElementById("s-dl-qr").addEventListener("click", () => {
       if (lastQrSvg) downloadQrSvg(lastQrSvg, "qr-" + (lastMemberNo || "member") + ".svg");
     });
-    document.getElementById("s-print-qr").addEventListener("click", () => window.print());
+    function printRegistrationCard() {
+      if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
+          window.AndroidApp.printCurrentPage("بطاقة عضوية جديدة")) return;
+      window.print();
+    }
+    document.getElementById("s-print-qr").addEventListener("click", printRegistrationCard);
   </script>
 </body>
 </html>`;

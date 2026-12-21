@@ -1,44 +1,77 @@
-# Nafais Al Dar Android APK
+# Nafais Al Dar Android App
 
-This Android app is a native WebView shell for the existing HTTPS website. It does not copy application data into the APK or create a second backend. Customer records, staff authentication, manager functions, and transactions continue to use the existing website and its APIs.
+The Android app is a native WebView shell for the existing HTTPS website. Customer records, staff authentication, manager functions, and transactions remain on the Worker and PostgreSQL backend.
 
 ## App details
 
 - Display name: نفائس الدار
-- Android application ID: com.nafaesaldar.loyalty (debug test build: com.nafaesaldar.loyalty.debug)
-- Minimum Android version: Android 6.0 (API 23)
-- Target Android version: Android 16 (API 36)
-- Launch route: /internal/card (the all-in-one interface with customer cards, registration, cashier, and manager navigation)
-- Website origin: https://nafaes-aldaar.ahmedsaket200.workers.dev
+- Application ID: `com.nafaesaldar.loyalty`
+- Minimum Android: Android 6.0 (API 23)
+- Target Android: Android 16 (API 36)
+- Website origin: `https://nafaes-aldaar.ahmedsaket200.workers.dev`
+- Launcher icon: generated from `static/logo.jpg`, the shop's original logo.
 
-The wrapper keeps navigation on the Nafais Al Dar origin inside the app. Other HTTP/HTTPS links open in the device browser. The Android back button follows the website's page history. File selection supports web upload controls, and downloadable files use Android's Download Manager.
+## Printing
 
-## Build locally
+Customer-card, registration-card and manager print buttons call Android's native `PrintManager` bridge inside the APK. In ordinary browsers they continue to use the browser print dialog. Android displays the system print screen, where the user can choose a printer or save as PDF.
 
-Requirements: JDK 17, Android SDK Platform 36, Android Build Tools 36.0.0, and Gradle 9.6.0.
+## Web/PWA updates
 
-From the repository root:
+Website changes are delivered by the Cloudflare Worker. They do not require downloading a new APK. Installed PWAs receive a visible `تحديث الآن` prompt when a new service worker is waiting; pressing it activates the updated shell and reloads the page.
 
-    sdkmanager "platforms;android-36" "build-tools;36.0.0"
-    gradle --no-daemon -p android assembleDebug
+## One-tap Android APK updates
 
-The installable debug APK is written to:
+The native app checks `GET /api/app-update` when it opens. When a newer signed release exists, a banner appears inside the app with an **تحديث الآن** button. The button downloads the APK through the shop's Worker endpoint, checks its SHA-256 digest, then opens the Android package installer. Android always asks the user to confirm installation; the app cannot silently replace itself. On Android 8 and later, Android may ask once for permission to install updates from this app.
 
-android/app/build/outputs/apk/debug/app-debug.apk
+The Worker reads the latest public GitHub Release and only serves the fixed `nafaes-aldaar-release.apk` asset after validating the paired `app-update.json` manifest. The APK's SHA-256 value is checked again on the device before the installer is opened.
 
-## Build with GitHub Actions
+### Required signing setup (one time)
 
-The Build Android APK workflow runs for pull requests and pushes that modify the Android wrapper, this document, or the workflow itself. It can also be started manually from the repository's Actions tab.
+Android only accepts an in-place update when the new APK is signed with the same private release key as the installed release. Keep this keystore safe and back it up offline; loss of the key prevents future in-place updates.
 
-Download the nafaes-aldaar-android-debug-apk artifact from the successful workflow run. The debug APK is signed with the Android debug certificate and can be installed for testing after allowing installation from the browser or file manager used to open it.
+1. Generate a release keystore on a trusted computer (do not commit it or send it in chat):
 
-## Release signing
+   ```bash
+   keytool -genkeypair -v -keystore nafaes-release.jks -storetype JKS \
+     -alias nafaes-release -keyalg RSA -keysize 4096 -validity 10000
+   ```
 
-The debug APK is suitable for internal testing. Before publishing through Google Play or distributing an update to an existing signed Android app, configure a private release keystore and a separate release-signing workflow. Never commit a keystore, passwords, or signing keys to this repository. The applicationId should be treated as permanent once an app is published.
+2. In GitHub, open **Settings → Secrets and variables → Actions** and create these repository secrets:
+
+   - `ANDROID_KEYSTORE_BASE64`: the keystore file encoded as one Base64 line.
+   - `ANDROID_KEYSTORE_PASSWORD`: the keystore password.
+   - `ANDROID_KEY_ALIAS`: the alias (for the command above, `nafaes-release`).
+   - `ANDROID_KEY_PASSWORD`: the private-key password.
+
+   Linux/macOS Base64 encoding: `base64 -w 0 nafaes-release.jks` (on macOS, use `base64 nafaes-release.jks | tr -d '\\n'`). On PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("nafaes-release.jks"))`.
+
+3. Keep the keystore and passwords in a secure password manager and offline backup. Never add them to Git, issue comments, Worker variables, or build logs.
+
+### First installation and subsequent updates
+
+The existing debug APK was created by GitHub Actions with an ephemeral debug certificate. It cannot be updated in place by a separately signed release APK. **Before the first signed release, uninstall that debug APK and install the first signed release once.** This clears local WebView cookies and preferences, so staff/manager may need to sign in again and customers may need to enter their phone number again; customer and transaction records remain on the server.
+
+After the first signed release is installed, all later signed releases use the same keystore and can be downloaded from the in-app update banner without visiting GitHub or downloading a file manually.
+
+To publish a release, push a version tag such as `v1.1.0`, or run **Actions → Release Nafais Al Dar Android App → Run workflow** and enter a version such as `1.1.0`. The workflow signs the APK, generates the update manifest, and publishes both as release assets. It will fail safely when any signing secret is missing.
+
+## Build for internal testing
+
+The separate **Build Android APK** workflow creates a debug APK for testing. It is not the release/update channel and must not be used to update an already installed signed release.
+
+Local build requirements: JDK 17, Android SDK Platform 36, Android Build Tools 36.0.0, and Gradle 9.6.0.
+
+```bash
+sdkmanager "platforms;android-36" "build-tools;36.0.0"
+gradle --no-daemon -p android assembleDebug
+```
+
+The debug APK is written to:
+
+`android/app/build/outputs/apk/debug/app-debug.apk`
 
 ## Operational notes
 
-- An internet connection is required because the app loads the live website over HTTPS.
-- Website and backend changes remain server-side; they do not require a new APK unless the native wrapper itself changes.
-- The Android WebView container does not add Firebase Cloud Messaging. Native push delivery would need a separate Android/FCM implementation and appropriate server integration.
-- The APK does not change Cloudflare or Neon configuration or migrate any database data.
+- An internet connection is required because the app loads the live website and checks for releases over HTTPS.
+- APK updates do not change or migrate Neon database data.
+- The APK wrapper uses Android native printing and a verified in-app updater; website-only releases continue to arrive through the Worker.

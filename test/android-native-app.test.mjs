@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 const manifest = readFileSync(new URL("../android/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
 const activity = readFileSync(new URL("../android/app/src/main/java/com/nafaesaldar/loyalty/MainActivity.java", import.meta.url), "utf8");
 const gradle = readFileSync(new URL("../android/app/build.gradle", import.meta.url), "utf8");
+const releaseWorkflow = readFileSync(new URL("../.github/workflows/release-android.yml", import.meta.url), "utf8");
 const legacyIconPath = new URL("../android/app/src/main/res/mipmap-anydpi/ic_launcher.xml", import.meta.url);
 const adaptiveIconPath = new URL("../android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", import.meta.url);
 const foregroundPath = new URL("../android/app/src/main/res/drawable/ic_launcher_foreground.xml", import.meta.url);
@@ -32,6 +33,10 @@ test("Android launcher uses a full-size legacy icon and a branded adaptive icon"
 
 test("native manager downloads stream CSV, XLSX and PDF in bounded chunks without a print bridge", () => {
   assert.ok(activity.includes("class NativeDownloadBridge"));
+  assert.ok(activity.includes("public boolean ensureReportStoragePermission()"));
+  assert.ok(activity.includes("notifyReportStoragePermissionResult(granted)"));
+  assert.ok(activity.includes("reportStoragePermissionRequestPending"));
+  assert.equal(activity.includes("pendingLegacyReportFile"), false);
   assert.ok(activity.includes("public String beginReportTransfer"));
   assert.ok(activity.includes("public boolean appendReportTransferChunk"));
   assert.ok(activity.includes("public boolean finishReportTransfer"));
@@ -42,6 +47,7 @@ test("native manager downloads stream CSV, XLSX and PDF in bounded chunks withou
   assert.ok(activity.includes("Base64.decode(base64Chunk, Base64.NO_WRAP)"));
   assert.ok(activity.includes("writeReportWithMediaStore"));
   assert.ok(activity.includes("copyReportStream"));
+  assert.match(activity, /if \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q[\s\S]*?sourceFile\.delete\(\);[\s\S]*?return false;/);
   assert.equal(activity.includes("saveBase64File"), false);
   assert.doesNotMatch(activity, /PrintManager|PrintDocumentAdapter|printCurrentWebPage/);
 });
@@ -60,4 +66,26 @@ test("Android releases share a stable signing configuration and selectable versi
   assert.ok(gradle.includes("signingConfig signingConfigs.release"));
   assert.ok(gradle.includes("buildConfig true"));
   assert.ok(gradle.includes("ANDROID_KEYSTORE_FILE"));
+});
+
+test("production Android release fails closed and verifies stable package and signing identity", () => {
+  for (const secret of [
+    "ANDROID_KEYSTORE_BASE64",
+    "ANDROID_KEYSTORE_PASSWORD",
+    "ANDROID_KEY_ALIAS",
+    "ANDROID_KEY_PASSWORD"
+  ]) assert.ok(releaseWorkflow.includes("secrets." + secret));
+  assert.ok(releaseWorkflow.includes("git fetch --no-tags origin main"));
+  assert.ok(releaseWorkflow.includes("CURRENT_MAIN_SHA"));
+  assert.ok(releaseWorkflow.includes("LATEST_VERSION_CODE"));
+  assert.ok(releaseWorkflow.includes("LATEST_SIGNING_CERT_SHA256"));
+  assert.ok(releaseWorkflow.includes("Configured release key differs from the signer of the latest published APK"));
+  assert.ok(releaseWorkflow.includes("keytool -exportcert"));
+  assert.ok(releaseWorkflow.includes("CN=Android Debug"));
+  assert.ok(releaseWorkflow.includes('verify --print-certs'));
+  assert.ok(releaseWorkflow.includes('aapt" dump badging'));
+  assert.ok(releaseWorkflow.includes("com.nafaesaldar.loyalty"));
+  assert.ok(releaseWorkflow.includes("release/app-update.json"));
+  assert.ok(releaseWorkflow.includes("sha256sum --check"));
+  assert.ok(releaseWorkflow.includes("nafaes-release-cert.der"));
 });

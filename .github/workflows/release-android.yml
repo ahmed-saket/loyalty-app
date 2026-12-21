@@ -59,8 +59,16 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          git fetch --no-tags origin main
+          MAIN_SHA="$(git rev-parse FETCH_HEAD)"
+          if [ "$GITHUB_SHA" != "$MAIN_SHA" ]; then
+            echo "::error::Refusing to publish an APK from a commit that is not the current main branch head."
+            exit 1
+          fi
+
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           elif [[ "${GITHUB_REF_NAME}" == android-release-v* ]]; then
@@ -72,17 +80,66 @@ jobs:
             echo "::error::Version name must look like 1.2.3."
             exit 1
           fi
+          RELEASE_TAG="v$VERSION_NAME"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release tag $RELEASE_TAG already exists. Choose a new version instead of replacing an existing release."
+            exit 1
+          fi
+
+          LATEST_VERSION_CODE=1
+          LATEST_SIGNING_CERT_SHA256=""
+          LATEST_RELEASE_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          if [ -n "$LATEST_RELEASE_TAG" ]; then
+            LATEST_RELEASE_DIR="$RUNNER_TEMP/latest-release"
+            mkdir -p "$LATEST_RELEASE_DIR"
+            gh release download "$LATEST_RELEASE_TAG" --pattern app-update.json --dir "$LATEST_RELEASE_DIR"
+            gh release download "$LATEST_RELEASE_TAG" --pattern nafaes-aldaar-release.apk --dir "$LATEST_RELEASE_DIR"
+            LATEST_MANIFEST="$LATEST_RELEASE_DIR/app-update.json"
+            PREVIOUS_APK="$LATEST_RELEASE_DIR/nafaes-aldaar-release.apk"
+            if [ ! -s "$LATEST_MANIFEST" ] || [ ! -s "$PREVIOUS_APK" ]; then
+              echo "::error::The latest release is missing its update manifest or APK. Reconcile it before publishing another APK."
+              exit 1
+            fi
+            LATEST_VERSION_CODE="$(jq -er '.version_code | select(type == "number" and . >= 1)' "$LATEST_MANIFEST")"
+            APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            "$APKSIGNER" verify "$PREVIOUS_APK"
+            LATEST_SIGNING_CERT_SHA256="$("$APKSIGNER" verify --print-certs "$PREVIOUS_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { gsub(":", "", $2); print tolower($2); exit }')"
+            if [ -z "$LATEST_SIGNING_CERT_SHA256" ]; then
+              echo "::error::Could not determine the signer certificate from the latest published APK."
+              exit 1
+            fi
+          fi
+
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
             echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD in GitHub Actions secrets before publishing an update."
             exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/nafaes-release.jks"
+          CERTIFICATE_PATH="$RUNNER_TEMP/nafaes-release-cert.der"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
+          keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" -file "$CERTIFICATE_PATH" >/dev/null 2>&1
+          test -s "$CERTIFICATE_PATH"
+          if keytool -printcert -file "$CERTIFICATE_PATH" | grep -qi 'CN=Android Debug'; then
+            echo "::error::A debug signing certificate cannot be used for a production release."
+            exit 1
+          fi
+          CONFIGURED_CERT_SHA256="$(sha256sum "$CERTIFICATE_PATH" | awk '{print $1}')"
+          if [ -n "$LATEST_SIGNING_CERT_SHA256" ] && [ "$CONFIGURED_CERT_SHA256" != "$LATEST_SIGNING_CERT_SHA256" ]; then
+            echo "::error::Configured release key differs from the signer of the latest published APK. Restore the original permanent keystore."
+            exit 1
+          fi
+
           VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          if [ "$VERSION_CODE" -le "$LATEST_VERSION_CODE" ]; then
+            VERSION_CODE=$((LATEST_VERSION_CODE + 1))
+          fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          echo "certificate_path=$CERTIFICATE_PATH" >> "$GITHUB_OUTPUT"
+          echo "signing_cert_sha256=$CONFIGURED_CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release APK
         env:
@@ -95,37 +152,84 @@ jobs:
             -PappVersionCode="${{ steps.release.outputs.version_code }}" \
             -PappVersionName="${{ steps.release.outputs.version_name }}"
 
-      - name: Verify signature and create update manifest
+      - name: Verify package, version, permanent signer and checksum
         id: package
+        env:
+          ANDROID_CERTIFICATE_FILE: ${{ steps.release.outputs.certificate_path }}
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          EXPECTED_BADGING="package: name='com.nafaesaldar.loyalty' versionCode='${{ steps.release.outputs.version_code }}' versionName='${{ steps.release.outputs.version_name }}'"
+          if ! grep -Fq "$EXPECTED_BADGING" <<< "$BADGING"; then
+            echo "::error::APK application ID, versionCode or versionName does not match the release metadata."
+            exit 1
+          fi
+
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --verbose "$APK"
+          EXPECTED_CERT_SHA256="$(sha256sum "$ANDROID_CERTIFICATE_FILE" | awk '{print $1}')"
+          ACTUAL_CERT_SHA256="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { gsub(":", "", $2); print tolower($2); exit }')"
+          if [ -z "$ACTUAL_CERT_SHA256" ] || [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK signer certificate does not match the configured permanent release keystore."
+            exit 1
+          fi
+
           mkdir -p release
           cp "$APK" release/nafaes-aldaar-release.apk
-          cat > release/app-update.json <<EOF
-          {
-            "version_code": ${{ steps.release.outputs.version_code }},
-            "version_name": "${{ steps.release.outputs.version_name }}",
-            "sha256": "$SHA256",
-            "release_notes": "تحديث نفائس الدار: تحسينات في الطباعة، التحديث داخل التطبيق، وتجربة الاستخدام."
-          }
-          EOF
+          SHA256="$(sha256sum release/nafaes-aldaar-release.apk | awk '{print $1}')"
+          jq -n \
+            --argjson version_code "${{ steps.release.outputs.version_code }}" \
+            --arg version_name "${{ steps.release.outputs.version_name }}" \
+            --arg sha256 "$SHA256" \
+            --arg release_notes "تحديث نفائس الدار: إصلاحات وتحسينات للتصدير والتحديث داخل التطبيق." \
+            '{version_code: $version_code, version_name: $version_name, sha256: $sha256, release_notes: $release_notes}' \
+            > release/app-update.json
+
+          jq -e \
+            --argjson version_code "${{ steps.release.outputs.version_code }}" \
+            --arg version_name "${{ steps.release.outputs.version_name }}" \
+            --arg sha256 "$SHA256" \
+            '.version_code == $version_code and .version_name == $version_name and .sha256 == $sha256' \
+            release/app-update.json >/dev/null
+          echo "$SHA256  release/nafaes-aldaar-release.apk" | sha256sum --check --status
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm main has not advanced before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          CURRENT_MAIN_SHA="$(git rev-parse FETCH_HEAD)"
+          if [ "$CURRENT_MAIN_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::main advanced during this release build. Re-run the release from the new main head."
+            exit 1
+          fi
 
       - name: Publish signed in-app update
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.release.outputs.version_name }}
           name: Nafais Al Dar v${{ steps.release.outputs.version_name }}
-          target_commitish: main
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             release/nafaes-aldaar-release.apk
             release/app-update.json
 
+      - name: Verify published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ steps.release.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          ASSETS="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          grep -Fxq "nafaes-aldaar-release.apk" <<< "$ASSETS"
+          grep -Fxq "app-update.json" <<< "$ASSETS"
+
       - name: Remove signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/nafaes-release.jks"
+        run: rm -f "$RUNNER_TEMP/nafaes-release.jks" "$RUNNER_TEMP/nafaes-release-cert.der"

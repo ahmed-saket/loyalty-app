@@ -559,6 +559,35 @@ function sectionTable(title, headers, records, keys, numericKeys = []) {
   }).join("") + "</tr>");
   return "<h3>" + esc(title) + "</h3><div class='wrap'><table>" + table(headers, rows, "لا توجد اختلافات") + "</table></div>";
 }
+let pendingNativeReportPermission = null;
+
+function ensureNativeReportStoragePermission() {
+  const bridge = window.AndroidDownloads;
+  if (!bridge || typeof bridge.ensureReportStoragePermission !== "function") {
+    return Promise.resolve(true);
+  }
+  if (pendingNativeReportPermission) return pendingNativeReportPermission;
+
+  let resolvePermission;
+  const permissionPromise = new Promise((resolve) => { resolvePermission = resolve; });
+  pendingNativeReportPermission = permissionPromise;
+  const complete = (granted) => {
+    if (window.__nafaesReportStoragePermissionResult === complete) {
+      delete window.__nafaesReportStoragePermissionResult;
+    }
+    pendingNativeReportPermission = null;
+    resolvePermission(granted === true);
+  };
+  window.__nafaesReportStoragePermissionResult = complete;
+
+  try {
+    if (bridge.ensureReportStoragePermission() === true) complete(true);
+  } catch {
+    complete(false);
+  }
+  return permissionPromise;
+}
+
 async function downloadReport(type, format, button) {
   const status = $("export-status");
   if (button?.disabled) return;
@@ -566,6 +595,24 @@ async function downloadReport(type, format, button) {
   const labels = { csv: "CSV", xlsx: "Excel", pdf: "PDF" };
   status.textContent = "جارٍ إعداد تقرير " + (labels[format] || format) + "…";
   try {
+    const nativeBridge = window.AndroidDownloads;
+    const hasChunkedNativeBridge = nativeBridge &&
+      typeof nativeBridge.ensureReportStoragePermission === "function" &&
+      typeof nativeBridge.beginReportTransfer === "function" &&
+      typeof nativeBridge.appendReportTransferChunk === "function" &&
+      typeof nativeBridge.finishReportTransfer === "function";
+    const hasLegacyNativeBridge = nativeBridge &&
+      typeof nativeBridge.saveBase64File === "function";
+    const isNativeApp = Boolean(window.AndroidApp) ||
+      (navigator.userAgent || "").includes("NafaisAlDarNative/");
+
+    if (isNativeApp && !hasChunkedNativeBridge && !hasLegacyNativeBridge) {
+      throw new Error("إصدار التطبيق الحالي لا يدعم حفظ التقارير بشكل آمن. حدّث التطبيق ثم أعد المحاولة.");
+    }
+    if (hasChunkedNativeBridge && !(await ensureNativeReportStoragePermission())) {
+      throw new Error("لم يتم منح إذن حفظ التقرير. اسمح بالوصول إلى مساحة التخزين ثم أعد المحاولة.");
+    }
+
     let params = new URLSearchParams(dateRange());
     if (type === "transactions") params = new URLSearchParams(ledgerFilters());
     if (type === "customers") {

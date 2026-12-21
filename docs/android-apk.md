@@ -15,6 +15,10 @@ The Android app is a native WebView shell for the existing HTTPS website. Custom
 
 Manager CSV, Excel (XLSX), and PDF exports are saved directly to the Android Downloads collection. The WebView transfers each report in bounded 48 KB pieces instead of passing an entire Base64 file through one JavaScript bridge call. Android streams the pieces to a temporary file, verifies that the received byte count matches the original report, then publishes the complete file to Downloads. The current native transfer limit is 100 MB.
 
+On Android 10 and newer, the app publishes reports with the MediaStore Downloads collection and does not request broad storage permission. On Android 6–9, the website first asks the native bridge to request storage permission; the export starts only after the user grants it. A denied permission produces an error and the user can retry. The native bridge reports success only after the file has actually been written and published.
+
+The website checks that a native APK exposes the complete permission-aware chunked bridge before using it. It retains the older `saveBase64File` compatibility path when that method exists. When an installed native APK exposes neither supported path, the manager page shows an update-required message instead of treating a browser Blob download as a successful native save. This is deliberate: the website can update independently, but it cannot add Java bridge methods to an already installed APK. Install a compatible APK to enable the native transfer path.
+
 In ordinary browsers, exports continue to use the browser's download behavior.
 
 ## Web/PWA updates
@@ -26,6 +30,8 @@ Website changes are delivered by the Cloudflare Worker. They do not require down
 The native app checks `GET /api/app-update` when it opens. When a newer signed release exists, a banner appears inside the app with an **تحديث الآن** button. The button downloads the APK through the shop's Worker endpoint, checks its SHA-256 digest, then opens the Android package installer. Android always asks the user to confirm installation; the app cannot silently replace itself. On Android 8 and later, Android may ask once for permission to install updates from this app.
 
 The Worker reads the latest public GitHub Release and only serves the fixed `nafaes-aldaar-release.apk` asset after validating the paired `app-update.json` manifest. The APK's SHA-256 value is checked again on the device before the installer is opened.
+
+The release workflow also requires its source commit to be the current `main` head at both build and publish time, rejects an already-used release tag, and requires a versionCode greater than the latest published manifest. It rejects Android Debug certificates, verifies the built APK's application ID, versionCode, and versionName, and checks its signer against the configured keystore. From the second signed release onward, it also verifies that the signer certificate matches the actual APK in the previous published release, so replacing the configured keystore cannot silently break in-place upgrades. The first permanent signed release establishes that signer identity. The checksum is calculated from the final release APK copy and validated against the generated manifest. A failed check stops publication.
 
 ### Required signing setup (one time)
 

@@ -79,8 +79,8 @@ test("production Android release fails closed and verifies stable package and si
   assert.ok(releaseWorkflow.includes("CURRENT_MAIN_SHA"));
   assert.ok(releaseWorkflow.includes("LATEST_VERSION_CODE"));
   assert.ok(releaseWorkflow.includes("keytool -exportcert"));
-  assert.ok(releaseWorkflow.includes("apksigner" verify --print-certs"));
-  assert.ok(releaseWorkflow.includes("aapt" dump badging"));
+  assert.ok(releaseWorkflow.includes('verify --print-certs'));
+  assert.ok(releaseWorkflow.includes('aapt" dump badging'));
   assert.ok(releaseWorkflow.includes("com.nafaesaldar.loyalty"));
   assert.ok(releaseWorkflow.includes("release/app-update.json"));
   assert.ok(releaseWorkflow.includes("sha256sum --check"));

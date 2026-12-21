@@ -69,6 +69,13 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('id="native-update-banner"'));
     assert.ok(enhanced.includes('class="app-contact-footer"'), "every app screen must include the contact footer");
     assert.ok(enhanced.includes('href="tel:0918574829"'), "the contact number must be tap-to-call");
+    const footerStart = enhanced.indexOf(".app-contact-footer {");
+    const footerEnd = enhanced.indexOf("}", footerStart);
+    const footerCss = enhanced.slice(footerStart, footerEnd + 1);
+    assert.match(footerCss, /position:\\s*fixed/, "the contact footer must stay visible in the opening viewport");
+    assert.match(footerCss, /bottom:\\s*calc\\(84px/, "the contact footer must sit above the navigation dock");
+    assert.ok(enhanced.includes("body { padding-bottom: 172px !important; }"),
+      "page content must reserve space below the fixed contact footer and navigation");
     assert.ok(enhanced.includes("0918574829"), "the contact number must be visible");
     assert.equal(enhanced.includes('id="pwa-update-banner"'), false);
     assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));

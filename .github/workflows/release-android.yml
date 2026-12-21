@@ -121,6 +121,10 @@ jobs:
           keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
             -alias "$ANDROID_KEY_ALIAS" -file "$CERTIFICATE_PATH" >/dev/null 2>&1
           test -s "$CERTIFICATE_PATH"
+          if keytool -printcert -file "$CERTIFICATE_PATH" | grep -qi 'CN=Android Debug'; then
+            echo "::error::A debug signing certificate cannot be used for a production release."
+            exit 1
+          fi
           CONFIGURED_CERT_SHA256="$(sha256sum "$CERTIFICATE_PATH" | awk '{print $1}')"
           if [ -n "$LATEST_SIGNING_CERT_SHA256" ] && [ "$CONFIGURED_CERT_SHA256" != "$LATEST_SIGNING_CERT_SHA256" ]; then
             echo "::error::Configured release key differs from the signer of the latest published APK. Restore the original permanent keystore."

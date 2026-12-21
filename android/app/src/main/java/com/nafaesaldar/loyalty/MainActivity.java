@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private static final int MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
     private WebView webView;
+    private volatile String currentPageUrl;
     private ValueCallback<Uri[]> uploadMessage;
     private PermissionRequest pendingCameraPermissionRequest;
     private byte[] pendingLegacyReportBytes;
@@ -148,8 +149,15 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                currentPageUrl = url;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                currentPageUrl = url;
                 // The website already runs as an installed app inside this APK.
                 view.evaluateJavascript(
                         "(function(){var b=document.getElementById('pwa-install-button');if(b)b.hidden=true;})();",
@@ -236,9 +244,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean isTrustedManagerPage() {
-        if (webView == null || !isTrustedAppUrl(webView.getUrl())) return false;
-        Uri current = Uri.parse(webView.getUrl());
-        return "/manager".equals(current.getPath());
+        String current = currentPageUrl;
+        return isTrustedAppUrl(current) && "/manager".equals(Uri.parse(current).getPath());
     }
 
     private final class NativeDownloadBridge {
@@ -500,6 +507,7 @@ public class MainActivity extends Activity {
         }
         pendingLegacyReportBytes = null;
         pendingLegacyReportName = null;
+        currentPageUrl = null;
         if (uploadMessage != null) {
             uploadMessage.onReceiveValue(null);
             uploadMessage = null;

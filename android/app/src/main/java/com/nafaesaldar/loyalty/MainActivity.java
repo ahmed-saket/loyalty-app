@@ -70,9 +70,7 @@ public class MainActivity extends Activity {
     private String activeReportTransferMimeType;
     private long activeReportExpectedBytes;
     private long activeReportWrittenBytes;
-    private File pendingLegacyReportFile;
-    private String pendingLegacyReportName;
-    private String pendingLegacyReportMimeType;
+    private boolean reportStoragePermissionRequestPending;
     private long appUpdateDownloadId = -1L;
     private String appUpdateExpectedSha256;
     private Uri pendingUpdateInstallUri;
@@ -292,6 +290,40 @@ public class MainActivity extends Activity {
     }
 
     private final class NativeDownloadBridge {
+        @JavascriptInterface
+        public boolean ensureReportStoragePermission() {
+            if (!isTrustedManagerPage()) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+
+            runOnUiThread(() -> {
+                if (!isTrustedManagerPage()) {
+                    notifyReportStoragePermissionResult(false);
+                    return;
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                        checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                    notifyReportStoragePermissionResult(true);
+                    return;
+                }
+                if (reportStoragePermissionRequestPending) return;
+
+                reportStoragePermissionRequestPending = true;
+                try {
+                    requestPermissions(
+                            new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                            LEGACY_STORAGE_PERMISSION_REQUEST
+                    );
+                } catch (Exception exception) {
+                    reportStoragePermissionRequestPending = false;
+                    notifyReportStoragePermissionResult(false);
+                }
+            });
+            return false;
+        }
+
         @JavascriptInterface
         public String beginReportTransfer(String fileName, String mimeType, long expectedBytes) {
             if (!isTrustedManagerPage() || expectedBytes <= 0 || expectedBytes > MAX_REPORT_BYTES) {
@@ -607,23 +639,28 @@ public class MainActivity extends Activity {
         if (deleteFile && transferFile != null) transferFile.delete();
     }
 
+    private void notifyReportStoragePermissionResult(boolean granted) {
+        if (webView == null || !isTrustedManagerPage()) return;
+        String result = granted ? "true" : "false";
+        webView.evaluateJavascript(
+                "(function(){var callback=window.__nafaesReportStoragePermissionResult;" +
+                        "if(typeof callback==='function')callback(" + result + ");})();",
+                null
+        );
+    }
+
     private boolean saveReportFileToDownloads(File sourceFile, String fileName, String mimeType) {
         if (sourceFile == null || !sourceFile.isFile() || !sourceFile.canRead()) return false;
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                 checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            synchronized (reportTransferLock) {
-                if (pendingLegacyReportFile != null) pendingLegacyReportFile.delete();
-                pendingLegacyReportFile = sourceFile;
-                pendingLegacyReportName = fileName;
-                pendingLegacyReportMimeType = mimeType;
-            }
-            runOnUiThread(() -> requestPermissions(
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    LEGACY_STORAGE_PERMISSION_REQUEST
-            ));
-            return true;
+            sourceFile.delete();
+            runOnUiThread(() -> Toast.makeText(
+                    this,
+                    "يلزم السماح بالوصول إلى مساحة التخزين لحفظ التقرير.",
+                    Toast.LENGTH_LONG
+            ).show());
+            return false;
         }
 
         boolean saved = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -815,29 +852,11 @@ public class MainActivity extends Activity {
         }
 
         if (requestCode == LEGACY_STORAGE_PERMISSION_REQUEST) {
-            File reportFile;
-            String fileName;
-            String mimeType;
-            synchronized (reportTransferLock) {
-                reportFile = pendingLegacyReportFile;
-                fileName = pendingLegacyReportName;
-                mimeType = pendingLegacyReportMimeType;
-                pendingLegacyReportFile = null;
-                pendingLegacyReportName = null;
-                pendingLegacyReportMimeType = null;
-            }
+            reportStoragePermissionRequestPending = false;
             boolean granted = grantResults.length > 0
-                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted && reportFile != null && fileName != null && mimeType != null) {
-                boolean saved = writeLegacyReportFile(reportFile, fileName, mimeType);
-                reportFile.delete();
-                String message = saved ? "تم حفظ التقرير في مجلد التنزيلات."
-                        : "تعذر حفظ التقرير في مجلد التنزيلات.";
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-            } else {
-                if (reportFile != null) reportFile.delete();
-                Toast.makeText(this, "لم يتم منح إذن حفظ التقرير.", Toast.LENGTH_LONG).show();
-            }
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+            notifyReportStoragePermissionResult(granted);
         }
     }
 
@@ -878,12 +897,6 @@ public class MainActivity extends Activity {
         }
         synchronized (reportTransferLock) {
             clearActiveReportTransferLocked(true);
-            if (pendingLegacyReportFile != null) {
-                pendingLegacyReportFile.delete();
-                pendingLegacyReportFile = null;
-            }
-            pendingLegacyReportName = null;
-            pendingLegacyReportMimeType = null;
         }
         currentPageUrl = null;
         if (updateReceiverRegistered) {

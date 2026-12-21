@@ -42,13 +42,7 @@ ${navigation}
   </div>
   <button id="native-update-button" type="button">تحديث الآن</button>
 </section>
-<section id="pwa-update-banner" class="app-update-banner" role="status" aria-live="polite" hidden>
-  <div class="app-update-copy">
-    <strong>يتوفر تحديث للتطبيق</strong>
-    <small>اضغط لتطبيق التحديث وإعادة فتح الصفحة.</small>
-  </div>
-  <button id="pwa-update-button" type="button">تحديث الآن</button>
-</section>
+
 <style data-pwa-styles>
   body { padding-bottom: 112px !important; }
   .pwa-dock {
@@ -110,8 +104,6 @@ ${navigation}
   const nativeUpdateNotes = document.getElementById("native-update-notes");
   const nativeUpdateStatus = document.getElementById("native-update-status");
   const nativeUpdateButton = document.getElementById("native-update-button");
-  const pwaUpdateBanner = document.getElementById("pwa-update-banner");
-  const pwaUpdateButton = document.getElementById("pwa-update-button");
   const nativeBridge = window.AndroidApp;
   const isNativeApp = (navigator.userAgent || "").includes("NafaisAlDarNative/") || !!(nativeBridge &&
     typeof nativeBridge.getInstalledVersionCode === "function" &&
@@ -128,36 +120,8 @@ ${navigation}
     window.addEventListener("load", async () => {
       try {
         const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-        if (!isNativeApp) {
-          let reloadAfterActivation = false;
-          const showUpdate = () => {
-            if (registration.waiting && navigator.serviceWorker.controller) {
-              pwaUpdateBanner.hidden = false;
-            }
-          };
-          const watchInstallingWorker = () => {
-            const worker = registration.installing;
-            if (!worker) return;
-            worker.addEventListener("statechange", () => {
-              if (worker.state === "installed") showUpdate();
-            });
-          };
-          registration.addEventListener("updatefound", watchInstallingWorker);
-          navigator.serviceWorker.addEventListener("controllerchange", () => {
-            if (!reloadAfterActivation) return;
-            reloadAfterActivation = false;
-            window.location.reload();
-          });
-          pwaUpdateButton.addEventListener("click", () => {
-            if (!registration.waiting) return;
-            reloadAfterActivation = true;
-            pwaUpdateButton.disabled = true;
-            pwaUpdateButton.textContent = "جارٍ تطبيق التحديث...";
-            registration.waiting.postMessage({ type: "SKIP_WAITING" });
-          });
-          showUpdate();
-          registration.update().catch(() => {});
-        }
+        // Browser/PWA updates install silently; the APK update window belongs only to the native app.
+        registration.update().catch(() => {});
       } catch (_) {}
     }, { once: true });
   }

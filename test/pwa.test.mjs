@@ -67,7 +67,7 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.includes('id="native-update-banner"'));
-    assert.ok(enhanced.includes('id="pwa-update-banner"'));
+    assert.equal(enhanced.includes('id="pwa-update-banner"'), false);
     assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));
     assert.ok(enhanced.includes('const INSTALL_STATE_KEY = "nafaes-pwa-installed"'));
     assert.ok(enhanced.includes('window.localStorage.getItem(INSTALL_STATE_KEY) === "1"'));
@@ -86,13 +86,12 @@ test("customer pages use customer-only navigation; internal pages retain all fou
 test("installed PWA state is persisted after accepting the install prompt and hides the button in browser tabs", async () => {
   const page = withPwaShell('<!doctype html><html><head></head><body></body></html>');
   const runtime = page.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
-  const makeHarness = ({ installed = false, userAgent = "Mozilla/5.0" } = {}) => {
+  const makeHarness = ({ installed = false, userAgent = "Mozilla/5.0", nativeBridge = undefined } = {}) => {
     const listeners = new Map();
     const storage = new Map(installed ? [["nafaes-pwa-installed", "1"]] : []);
     const elements = new Map();
     for (const id of ["pwa-install-button", "native-update-banner", "native-update-version",
-      "native-update-notes", "native-update-status", "native-update-button",
-      "pwa-update-banner", "pwa-update-button"]) {
+      "native-update-notes", "native-update-status", "native-update-button"]) {
       elements.set(id, {
         hidden: id === "pwa-install-button",
         textContent: "",
@@ -104,7 +103,7 @@ test("installed PWA state is persisted after accepting the install prompt and hi
       });
     }
     const window = {
-      AndroidApp: undefined,
+      AndroidApp: nativeBridge,
       location: { pathname: "/" },
       localStorage: {
         getItem(key) { return storage.get(key) ?? null; },
@@ -124,17 +123,23 @@ test("installed PWA state is persisted after accepting the install prompt and hi
     };
     const navigator = { userAgent, standalone: false };
     const location = { protocol: "https:", hostname: "example.com" };
+    let fetchCalls = 0;
     new Function("window", "document", "navigator", "location", "fetch", runtime)(
-      window, document, navigator, location, async () => ({ ok: false })
+      window, document, navigator, location, async () => { fetchCalls++; return { ok: false }; }
     );
-    return { window, elements, listeners, storage };
+    return { window, elements, listeners, storage, fetchCalls: () => fetchCalls };
   };
 
   const alreadyInstalled = makeHarness({ installed: true });
   assert.equal(alreadyInstalled.elements.get("pwa-install-button").hidden, true);
 
-  const nativeApp = makeHarness({ userAgent: "Android NafaisAlDarNative/2.0" });
+  const nativeApp = makeHarness({
+    userAgent: "Android NafaisAlDarNative/2.0",
+    nativeBridge: { getInstalledVersionCode: () => 2, downloadAndInstall: () => true }
+  });
   assert.equal(nativeApp.elements.get("pwa-install-button").hidden, true);
+  assert.equal(nativeApp.fetchCalls(), 1);
+  assert.equal(makeHarness().fetchCalls(), 0, "ordinary browser tabs must not check for APK updates");
 
   const freshInstall = makeHarness();
   const button = freshInstall.elements.get("pwa-install-button");
@@ -180,7 +185,7 @@ test("the customer manifest exposes only card and registration, while the intern
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v4";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v5";'));
   assert.ok(worker.includes('event.data.type === "SKIP_WAITING"'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));

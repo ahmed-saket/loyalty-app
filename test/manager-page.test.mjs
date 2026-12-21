@@ -37,10 +37,17 @@ test("manager reports use the native Android download bridge and retain browser 
 
 test("mobile manager tabs scroll horizontally and report buttons fit narrow screens", () => {
   assert.ok(html.includes(".tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto"));
-  assert.ok(html.includes(".report-actions{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(html.includes(".report-formats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))"));
 });
 
-test("manager print actions use Android PrintManager in the native app and browser print elsewhere", () => {
-  assert.ok(html.includes('window.AndroidApp.printCurrentPage("تقرير نفائس الدار")'));
-  assert.ok(html.includes("window.print()"));
+test("manager reports download CSV, XLSX and real PDF files without opening print dialogs", () => {
+  assert.ok(html.includes('data-format="csv"'));
+  assert.ok(html.includes('data-format="xlsx"'));
+  assert.ok(html.includes('data-format="pdf"'));
+  assert.ok(html.includes('<script src="/report-export.js"></script>'));
+  assert.ok(html.includes("NafaisReportExport.createPdfBlob"));
+  assert.equal(html.includes("window.print()"), false);
+  assert.equal(html.includes("printCurrentPage"), false);
+  assert.equal(html.includes("طباعة / PDF"), false);
+  assert.equal(html.includes("@media print"), false);
 });

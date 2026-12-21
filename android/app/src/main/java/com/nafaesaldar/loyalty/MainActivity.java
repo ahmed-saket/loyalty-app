@@ -20,8 +20,6 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.print.PrintAttributes;
-import android.print.PrintDocumentAdapter;
-import android.print.PrintManager;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -55,7 +53,7 @@ public class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION_REQUEST = 4108;
     private static final int LEGACY_STORAGE_PERMISSION_REQUEST = 4109;
     private static final int UNKNOWN_SOURCES_PERMISSION_REQUEST = 4110;
-    private static final int MAX_REPORT_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_REPORT_BYTES = 20 * 1024 * 1024;
 
     private WebView webView;
     private volatile String currentPageUrl;
@@ -284,14 +282,26 @@ public class MainActivity extends Activity {
     private final class NativeDownloadBridge {
         @JavascriptInterface
         public boolean saveBase64File(String dataUrl, String fileName, String mimeType) {
-            if (!isTrustedManagerPage() || dataUrl == null || dataUrl.length() > 14_000_000) {
+            if (!isTrustedManagerPage() || dataUrl == null || dataUrl.length() > 28_000_000) {
                 return false;
             }
 
             int separator = dataUrl.indexOf(',');
-            if (separator <= 0) return false;
+            if (separator <= 0 || mimeType == null) return false;
+            String baseMime = mimeType.split(";")[0].trim().toLowerCase(Locale.ROOT);
             String metadata = dataUrl.substring(0, separator).toLowerCase(Locale.ROOT);
-            if (!metadata.startsWith("data:text/csv") || !metadata.contains(";base64")) {
+            if (!metadata.startsWith("data:" + baseMime) || !metadata.contains(";base64")) {
+                return false;
+            }
+
+            final String extension;
+            if ("text/csv".equals(baseMime)) {
+                extension = ".csv";
+            } else if ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(baseMime)) {
+                extension = ".xlsx";
+            } else if ("application/pdf".equals(baseMime)) {
+                extension = ".pdf";
+            } else {
                 return false;
             }
 
@@ -299,10 +309,12 @@ public class MainActivity extends Activity {
                 byte[] bytes = Base64.decode(dataUrl.substring(separator + 1), Base64.DEFAULT);
                 if (bytes.length == 0 || bytes.length > MAX_REPORT_BYTES) return false;
 
-                String safeName = fileName == null ? "nafaes-report.csv"
+                String safeName = fileName == null ? "nafaes-report" + extension
                         : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
-                if (safeName.isEmpty()) safeName = "nafaes-report.csv";
-                if (!safeName.toLowerCase(Locale.ROOT).endsWith(".csv")) safeName += ".csv";
+                if (safeName.isEmpty()) safeName = "nafaes-report" + extension;
+                if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {
+                    safeName = safeName.replaceAll("\\.[^.]*$", "") + extension;
+                }
 
                 final String finalName = safeName;
                 runOnUiThread(() -> saveReportToDownloads(bytes, finalName));
@@ -325,17 +337,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public boolean printCurrentPage(String jobTitle) {
-            if (!isTrustedAppUrl(currentPageUrl)) return false;
-            String title = jobTitle == null ? "نفائس الدار" : jobTitle.trim();
-            if (title.isEmpty()) title = "نفائس الدار";
-            if (title.length() > 64) title = title.substring(0, 64);
-            final String safeTitle = title;
-            runOnUiThread(() -> printCurrentWebPage(safeTitle));
-            return true;
-        }
-
-        @JavascriptInterface
         public boolean downloadAndInstall(String expectedSha256, String versionName) {
             if (!isTrustedAppUrl(currentPageUrl) || expectedSha256 == null ||
                     !expectedSha256.matches("(?i)^[a-f0-9]{64}$")) {
@@ -348,25 +349,6 @@ public class MainActivity extends Activity {
             final String finalVersion = safeVersion;
             runOnUiThread(() -> enqueueAppUpdateDownload(expected, finalVersion));
             return true;
-        }
-    }
-
-    private void printCurrentWebPage(String jobTitle) {
-        if (webView == null || isFinishing()) return;
-        PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
-        if (printManager == null) {
-            Toast.makeText(this, "خدمة الطباعة غير متاحة على هذا الجهاز.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(jobTitle);
-            PrintAttributes attributes = new PrintAttributes.Builder()
-                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-                    .build();
-            printManager.print(jobTitle, adapter, attributes);
-        } catch (Exception exception) {
-            Toast.makeText(this, "تعذر فتح نافذة الطباعة.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -514,6 +496,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String reportMimeType(String fileName) {
+        String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        return "text/csv";
+    }
+
     private void saveReportToDownloads(byte[] bytes, String fileName) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             saveReportWithMediaStore(bytes, fileName);
@@ -540,7 +529,7 @@ public class MainActivity extends Activity {
         try {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-            values.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+            values.put(MediaStore.Downloads.MIME_TYPE, reportMimeType(fileName));
             values.put(MediaStore.Downloads.IS_PENDING, 1);
 
             reportUri = getContentResolver().insert(

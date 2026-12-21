@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleManager, toCsv } from "../src/manager.js";
+import { toXlsx } from "../src/export-formats.js";
 
 const token = "a".repeat(64);
 const cookie = { Cookie: "nafaes_mgr_sid=" + token };
@@ -199,4 +200,77 @@ test("customer CSV export is audited without storing customer search text", asyn
   assert.equal(audit.params[0], "customers");
   assert.equal(audit.params[1].includes(search), false);
   assert.equal(audit.params[2], 1);
+  assert.equal(JSON.parse(audit.params[1]).export_format, "csv");
+});
+
+
+test("XLSX workbook is a valid RTL Open XML archive and keeps text out of formulas", () => {
+  const bytes = toXlsx(
+    ["رقم العميل", "الاسم", "الإنفاق المسجل"],
+    [[12, "=HYPERLINK(\"https://example.test\")", "125.50"]]
+  );
+  assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04]);
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder();
+  const entries = new Map();
+  let offset = 0;
+  while (view.getUint32(offset, true) === 0x04034b50) {
+    const size = view.getUint32(offset + 18, true);
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const nameStart = offset + 30;
+    const name = decoder.decode(bytes.subarray(nameStart, nameStart + nameLength));
+    const dataStart = nameStart + nameLength + extraLength;
+    entries.set(name, decoder.decode(bytes.subarray(dataStart, dataStart + size)));
+    offset = dataStart + size;
+  }
+
+  assert.ok(entries.has("[Content_Types].xml"));
+  assert.ok(entries.has("xl/workbook.xml"));
+  const sheet = entries.get("xl/worksheets/sheet1.xml");
+  assert.match(sheet, /rightToLeft="1"/);
+  assert.match(sheet, /تقرير|رقم العميل/);
+  assert.match(sheet, /t="inlineStr"/);
+  assert.doesNotMatch(sheet, /<f[ >]/);
+  assert.match(entries.get("[Content_Types].xml"), /spreadsheetml\.sheet/);
+});
+
+test("XLSX and PDF exports return their correct formats and audit the requested format", async () => {
+  for (const format of ["xlsx", "pdf"]) {
+    const calls = [];
+    const sql = async (query, params = []) => {
+      calls.push({ query, params });
+      if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
+      if (query.includes("COUNT(*)::bigint AS total FROM customers")) return [{ total: "1" }];
+      if (query.includes("SELECT c.id,c.full_name,c.created_at")) {
+        return [{
+          id: 3, full_name: "عميل تجريبي", created_at: "2026-12-12T10:00:00Z",
+          tier: "برونزي", points: 5, total_spent_lyd: "5.00", qr_status: "ACTIVE"
+        }];
+      }
+      if (query.includes("INSERT INTO manager_audit_events")) return [];
+      throw new Error("Unexpected SQL: " + query);
+    };
+    const url = "https://shop.test/api/manager/export/customers?from=2026-12-01&to=2026-12-15&format=" + format;
+    const res = await handleManager(new Request(url, { headers: cookie }), { ...baseDeps, sql });
+    assert.equal(res.status, 200);
+
+    const audit = calls.find((call) => call.query.includes("INSERT INTO manager_audit_events"));
+    assert.ok(audit);
+    assert.equal(JSON.parse(audit.params[1]).export_format, format);
+    assert.equal(audit.params[2], 1);
+
+    if (format === "xlsx") {
+      assert.match(res.headers.get("Content-Type"), /spreadsheetml\.sheet/);
+      assert.match(res.headers.get("Content-Disposition"), /\.xlsx/);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04]);
+    } else {
+      const report = await res.json();
+      assert.equal(report.report_type, "customers");
+      assert.deepEqual(report.headers, ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"]);
+      assert.equal(report.rows[0][1], "عميل تجريبي");
+    }
+  }
 });

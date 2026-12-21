@@ -2,6 +2,8 @@ name: Release Nafais Al Dar Android App
 
 on:
   push:
+    branches:
+      - "android-release-v*"
     tags:
       - "v*"
   workflow_dispatch:
@@ -61,6 +63,8 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
+          elif [[ "${GITHUB_REF_NAME}" == android-release-v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#android-release-v}"
           else
             VERSION_NAME="$VERSION_NAME_INPUT"
           fi

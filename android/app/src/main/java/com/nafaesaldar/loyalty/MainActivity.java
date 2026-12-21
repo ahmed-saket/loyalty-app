@@ -19,7 +19,6 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
-import android.print.PrintAttributes;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -40,12 +39,15 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.BufferedOutputStream;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final String APP_HOST = "nafaes-aldaar.ahmedsaket200.workers.dev";
@@ -53,14 +55,24 @@ public class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION_REQUEST = 4108;
     private static final int LEGACY_STORAGE_PERMISSION_REQUEST = 4109;
     private static final int UNKNOWN_SOURCES_PERMISSION_REQUEST = 4110;
-    private static final int MAX_REPORT_BYTES = 20 * 1024 * 1024;
+    private static final long MAX_REPORT_BYTES = 100L * 1024L * 1024L;
+    private static final int MAX_REPORT_CHUNK_BASE64_CHARS = 64 * 1024;
 
     private WebView webView;
     private volatile String currentPageUrl;
     private ValueCallback<Uri[]> uploadMessage;
     private PermissionRequest pendingCameraPermissionRequest;
-    private byte[] pendingLegacyReportBytes;
+    private final Object reportTransferLock = new Object();
+    private String activeReportTransferId;
+    private File activeReportTransferFile;
+    private OutputStream activeReportTransferOutput;
+    private String activeReportTransferName;
+    private String activeReportTransferMimeType;
+    private long activeReportExpectedBytes;
+    private long activeReportWrittenBytes;
+    private File pendingLegacyReportFile;
     private String pendingLegacyReportName;
+    private String pendingLegacyReportMimeType;
     private long appUpdateDownloadId = -1L;
     private String appUpdateExpectedSha256;
     private Uri pendingUpdateInstallUri;
@@ -281,46 +293,99 @@ public class MainActivity extends Activity {
 
     private final class NativeDownloadBridge {
         @JavascriptInterface
-        public boolean saveBase64File(String dataUrl, String fileName, String mimeType) {
-            if (!isTrustedManagerPage() || dataUrl == null || dataUrl.length() > 28_000_000) {
+        public String beginReportTransfer(String fileName, String mimeType, long expectedBytes) {
+            if (!isTrustedManagerPage() || expectedBytes <= 0 || expectedBytes > MAX_REPORT_BYTES) {
+                return "";
+            }
+
+            String normalizedMimeType = normalizeReportMimeType(mimeType);
+            if (normalizedMimeType == null) return "";
+            String extension = reportExtensionForMimeType(normalizedMimeType);
+            String safeName = normalizeReportFileName(fileName, extension);
+
+            synchronized (reportTransferLock) {
+                // Do not replace a report transfer that is already in progress.
+                if (activeReportTransferId != null) return "";
+                try {
+                    File transferFile = File.createTempFile("nafaes-report-", ".part", getCacheDir());
+                    OutputStream output = new BufferedOutputStream(new FileOutputStream(transferFile));
+                    activeReportTransferId = UUID.randomUUID().toString();
+                    activeReportTransferFile = transferFile;
+                    activeReportTransferOutput = output;
+                    activeReportTransferName = safeName;
+                    activeReportTransferMimeType = normalizedMimeType;
+                    activeReportExpectedBytes = expectedBytes;
+                    activeReportWrittenBytes = 0L;
+                    return activeReportTransferId;
+                } catch (IOException exception) {
+                    clearActiveReportTransferLocked(true);
+                    return "";
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public boolean appendReportTransferChunk(String transferId, String base64Chunk) {
+            if (!isTrustedManagerPage() || transferId == null || base64Chunk == null ||
+                    base64Chunk.isEmpty() || base64Chunk.length() > MAX_REPORT_CHUNK_BASE64_CHARS) {
                 return false;
             }
 
-            int separator = dataUrl.indexOf(',');
-            if (separator <= 0 || mimeType == null) return false;
-            String baseMime = mimeType.split(";")[0].trim().toLowerCase(Locale.ROOT);
-            String metadata = dataUrl.substring(0, separator).toLowerCase(Locale.ROOT);
-            if (!metadata.startsWith("data:" + baseMime) || !metadata.contains(";base64")) {
-                return false;
+            synchronized (reportTransferLock) {
+                if (!transferId.equals(activeReportTransferId) || activeReportTransferOutput == null) {
+                    return false;
+                }
+                try {
+                    byte[] chunk = Base64.decode(base64Chunk, Base64.NO_WRAP);
+                    if (chunk.length == 0 || activeReportWrittenBytes + chunk.length > activeReportExpectedBytes) {
+                        return false;
+                    }
+                    activeReportTransferOutput.write(chunk);
+                    activeReportWrittenBytes += chunk.length;
+                    return true;
+                } catch (IllegalArgumentException | IOException exception) {
+                    return false;
+                }
             }
+        }
 
-            final String extension;
-            if ("text/csv".equals(baseMime)) {
-                extension = ".csv";
-            } else if ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(baseMime)) {
-                extension = ".xlsx";
-            } else if ("application/pdf".equals(baseMime)) {
-                extension = ".pdf";
-            } else {
-                return false;
-            }
+        @JavascriptInterface
+        public boolean finishReportTransfer(String transferId) {
+            if (!isTrustedManagerPage() || transferId == null) return false;
 
-            try {
-                byte[] bytes = Base64.decode(dataUrl.substring(separator + 1), Base64.DEFAULT);
-                if (bytes.length == 0 || bytes.length > MAX_REPORT_BYTES) return false;
-
-                String safeName = fileName == null ? "nafaes-report" + extension
-                        : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
-                if (safeName.isEmpty()) safeName = "nafaes-report" + extension;
-                if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {
-                    safeName = safeName.replaceAll("\\.[^.]*$", "") + extension;
+            File completedFile;
+            String fileName;
+            String mimeType;
+            synchronized (reportTransferLock) {
+                if (!transferId.equals(activeReportTransferId) || activeReportTransferOutput == null ||
+                        activeReportWrittenBytes != activeReportExpectedBytes) {
+                    clearActiveReportTransferLocked(true);
+                    return false;
+                }
+                try {
+                    activeReportTransferOutput.flush();
+                    activeReportTransferOutput.close();
+                } catch (IOException exception) {
+                    clearActiveReportTransferLocked(true);
+                    return false;
                 }
 
-                final String finalName = safeName;
-                runOnUiThread(() -> saveReportToDownloads(bytes, finalName));
-                return true;
-            } catch (IllegalArgumentException exception) {
-                return false;
+                completedFile = activeReportTransferFile;
+                fileName = activeReportTransferName;
+                mimeType = activeReportTransferMimeType;
+                clearActiveReportTransferLocked(false);
+            }
+
+            return saveReportFileToDownloads(completedFile, fileName, mimeType);
+        }
+
+        @JavascriptInterface
+        public void cancelReportTransfer(String transferId) {
+            if (transferId == null) return;
+            synchronized (reportTransferLock) {
+                if (transferId.equals(activeReportTransferId)) {
+                    clearActiveReportTransferLocked(true);
+                }
             }
         }
     }
@@ -496,40 +561,89 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String reportMimeType(String fileName) {
-        String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".pdf")) return "application/pdf";
-        if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-        return "text/csv";
+    private String normalizeReportMimeType(String mimeType) {
+        if (mimeType == null) return null;
+        String value = mimeType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if ("text/csv".equals(value) ||
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(value) ||
+                "application/pdf".equals(value)) {
+            return value;
+        }
+        return null;
     }
 
-    private void saveReportToDownloads(byte[] bytes, String fileName) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            saveReportWithMediaStore(bytes, fileName);
-            return;
-        }
+    private String reportExtensionForMimeType(String mimeType) {
+        if ("application/pdf".equals(mimeType)) return ".pdf";
+        if ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(mimeType)) return ".xlsx";
+        return ".csv";
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            pendingLegacyReportBytes = bytes;
-            pendingLegacyReportName = fileName;
-            requestPermissions(
+    private String normalizeReportFileName(String fileName, String extension) {
+        String safeName = fileName == null ? "nafaes-report" :
+                fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safeName.isEmpty()) safeName = "nafaes-report";
+        if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {
+            int dot = safeName.lastIndexOf('.');
+            if (dot > 0) safeName = safeName.substring(0, dot);
+            safeName += extension;
+        }
+        return safeName;
+    }
+
+    private void clearActiveReportTransferLocked(boolean deleteFile) {
+        try {
+            if (activeReportTransferOutput != null) activeReportTransferOutput.close();
+        } catch (IOException ignored) {
+            // Cleanup continues even when a partially written report cannot be closed.
+        }
+        File transferFile = activeReportTransferFile;
+        activeReportTransferId = null;
+        activeReportTransferFile = null;
+        activeReportTransferOutput = null;
+        activeReportTransferName = null;
+        activeReportTransferMimeType = null;
+        activeReportExpectedBytes = 0L;
+        activeReportWrittenBytes = 0L;
+        if (deleteFile && transferFile != null) transferFile.delete();
+    }
+
+    private boolean saveReportFileToDownloads(File sourceFile, String fileName, String mimeType) {
+        if (sourceFile == null || !sourceFile.isFile() || !sourceFile.canRead()) return false;
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            synchronized (reportTransferLock) {
+                if (pendingLegacyReportFile != null) pendingLegacyReportFile.delete();
+                pendingLegacyReportFile = sourceFile;
+                pendingLegacyReportName = fileName;
+                pendingLegacyReportMimeType = mimeType;
+            }
+            runOnUiThread(() -> requestPermissions(
                     new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
                     LEGACY_STORAGE_PERMISSION_REQUEST
-            );
-            return;
+            ));
+            return true;
         }
 
-        writeLegacyReport(bytes, fileName);
+        boolean saved = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? writeReportWithMediaStore(sourceFile, fileName, mimeType)
+                : writeLegacyReportFile(sourceFile, fileName, mimeType);
+        sourceFile.delete();
+        String message = saved
+                ? "تم حفظ التقرير في مجلد التنزيلات."
+                : "تعذر حفظ التقرير في مجلد التنزيلات. تحقق من مساحة التخزين ثم أعد المحاولة.";
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+        return saved;
     }
 
-    private void saveReportWithMediaStore(byte[] bytes, String fileName) {
+    private boolean writeReportWithMediaStore(File sourceFile, String fileName, String mimeType) {
         Uri reportUri = null;
         try {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-            values.put(MediaStore.Downloads.MIME_TYPE, reportMimeType(fileName));
+            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             values.put(MediaStore.Downloads.IS_PENDING, 1);
 
             reportUri = getContentResolver().insert(
@@ -538,44 +652,53 @@ public class MainActivity extends Activity {
             );
             if (reportUri == null) throw new IOException("Could not create the download file.");
 
-            try (OutputStream output = getContentResolver().openOutputStream(reportUri)) {
+            try (InputStream input = new FileInputStream(sourceFile);
+                 OutputStream output = getContentResolver().openOutputStream(reportUri, "w")) {
                 if (output == null) throw new IOException("Could not open the download file.");
-                output.write(bytes);
-                output.flush();
+                copyReportStream(input, output);
             }
 
             values.clear();
             values.put(MediaStore.Downloads.IS_PENDING, 0);
-            getContentResolver().update(reportUri, values, null, null);
-            Toast.makeText(this, "تم حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+            if (getContentResolver().update(reportUri, values, null, null) <= 0) {
+                throw new IOException("Could not publish the download file.");
+            }
+            return true;
         } catch (Exception exception) {
             if (reportUri != null) getContentResolver().delete(reportUri, null, null);
-            Toast.makeText(this, "تعذر حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+            return false;
         }
     }
 
     @SuppressWarnings("deprecation")
-    private void writeLegacyReport(byte[] bytes, String fileName) {
+    private boolean writeLegacyReportFile(File sourceFile, String fileName, String mimeType) {
         try {
             File directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (!directory.exists() && !directory.mkdirs()) {
                 throw new IOException("Could not create the Downloads directory.");
             }
             File destination = new File(directory, fileName);
-            try (FileOutputStream output = new FileOutputStream(destination)) {
-                output.write(bytes);
-                output.flush();
+            try (InputStream input = new FileInputStream(sourceFile);
+                 OutputStream output = new FileOutputStream(destination)) {
+                copyReportStream(input, output);
             }
             MediaScannerConnection.scanFile(
                     this,
                     new String[]{destination.getAbsolutePath()},
-                    new String[]{"text/csv"},
+                    new String[]{mimeType},
                     null
             );
-            Toast.makeText(this, "تم حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+            return true;
         } catch (Exception exception) {
-            Toast.makeText(this, "تعذر حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+            return false;
         }
+    }
+
+    private void copyReportStream(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[16 * 1024];
+        int read;
+        while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+        output.flush();
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -692,15 +815,27 @@ public class MainActivity extends Activity {
         }
 
         if (requestCode == LEGACY_STORAGE_PERMISSION_REQUEST) {
-            byte[] bytes = pendingLegacyReportBytes;
-            String fileName = pendingLegacyReportName;
-            pendingLegacyReportBytes = null;
-            pendingLegacyReportName = null;
+            File reportFile;
+            String fileName;
+            String mimeType;
+            synchronized (reportTransferLock) {
+                reportFile = pendingLegacyReportFile;
+                fileName = pendingLegacyReportName;
+                mimeType = pendingLegacyReportMimeType;
+                pendingLegacyReportFile = null;
+                pendingLegacyReportName = null;
+                pendingLegacyReportMimeType = null;
+            }
             boolean granted = grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted && bytes != null && fileName != null) {
-                writeLegacyReport(bytes, fileName);
+            if (granted && reportFile != null && fileName != null && mimeType != null) {
+                boolean saved = writeLegacyReportFile(reportFile, fileName, mimeType);
+                reportFile.delete();
+                String message = saved ? "تم حفظ التقرير في مجلد التنزيلات."
+                        : "تعذر حفظ التقرير في مجلد التنزيلات.";
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             } else {
+                if (reportFile != null) reportFile.delete();
                 Toast.makeText(this, "لم يتم منح إذن حفظ التقرير.", Toast.LENGTH_LONG).show();
             }
         }

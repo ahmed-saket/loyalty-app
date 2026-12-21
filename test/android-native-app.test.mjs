@@ -7,14 +7,6 @@ const activity = readFileSync(new URL("../android/app/src/main/java/com/nafaesal
 const gradle = readFileSync(new URL("../android/app/build.gradle", import.meta.url), "utf8");
 const logoPath = new URL("../android/app/src/main/res/drawable/ic_launcher.xml", import.meta.url);
 
-test("Android launcher uses the real Nafais Al Dar shop logo", () => {
-  assert.match(manifest, /android:icon="@mipmap\/ic_launcher"/);
-  assert.match(manifest, /android:roundIcon="@mipmap\/ic_launcher"/);
-  assert.equal(existsSync(logoPath), true);
-  const icon = readFileSync(logoPath);
-  assert.ok(icon.length > 10000, "launcher should use the original shop artwork, not a placeholder icon");
-});
-
 test("Android launcher uses the refreshed Nafais Al Dar brand vector", () => {
   assert.match(manifest, /android:icon="@drawable\/ic_launcher"/);
   assert.match(manifest, /android:roundIcon="@drawable\/ic_launcher"/);

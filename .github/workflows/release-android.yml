@@ -177,12 +177,24 @@ jobs:
           echo "$SHA256  release/nafaes-aldaar-release.apk" | sha256sum --check --status
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
+      - name: Confirm main has not advanced before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          CURRENT_MAIN_SHA="$(git rev-parse FETCH_HEAD)"
+          if [ "$CURRENT_MAIN_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::main advanced during this release build. Re-run the release from the new main head."
+            exit 1
+          fi
+
       - name: Publish signed in-app update
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.release.outputs.version_name }}
           name: Nafais Al Dar v${{ steps.release.outputs.version_name }}
-          target_commitish: main
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             release/nafaes-aldaar-release.apk

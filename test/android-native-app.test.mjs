@@ -20,6 +20,7 @@ test("native customer and manager printing uses Android PrintManager", () => {
   assert.match(activity, /public boolean printCurrentPage\(String jobTitle\)/);
   assert.match(activity, /webView\.createPrintDocumentAdapter\(jobTitle\)/);
   assert.match(activity, /PrintManager printManager/);
+  assert.match(activity, /Context\.RECEIVER_EXPORTED/);
 });
 
 test("native app update installs only after SHA-256 verification", () => {
@@ -34,5 +35,6 @@ test("native app update installs only after SHA-256 verification", () => {
 test("Android releases share a stable signing configuration and selectable version numbers", () => {
   assert.match(gradle, /versionCode = \(project\.findProperty\("appVersionCode"\)/);
   assert.match(gradle, /signingConfig signingConfigs\.release/);
+  assert.match(gradle, /buildConfig true/);
   assert.match(gradle, /ANDROID_KEYSTORE_FILE/);
 });

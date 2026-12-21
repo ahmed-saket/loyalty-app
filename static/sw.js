@@ -1,4 +1,4 @@
-const CACHE_NAME = "nafaes-pwa-shell-v4";
+const CACHE_NAME = "nafaes-pwa-shell-v5";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [OFFLINE_URL, "/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"];
 const CACHEABLE_STATIC_PATHS = new Set(["/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"]);

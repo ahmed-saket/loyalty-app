@@ -28,7 +28,7 @@ test("native app update installs only after SHA-256 verification", () => {
   assert.match(activity, /matchesSha256\(Uri uri, String expectedSha256\)/);
   assert.match(activity, /MessageDigest\.getInstance\("SHA-256"\)/);
   assert.match(activity, /ACTION_MANAGE_UNKNOWN_APP_SOURCES/);
-  assert.match(activity, /Intent\.ACTION_VIEW/);
+  assert.match(activity, /Intent\.ACTION_INSTALL_PACKAGE/);
   assert.match(manifest, /android\.permission\.REQUEST_INSTALL_PACKAGES/);
 });
 

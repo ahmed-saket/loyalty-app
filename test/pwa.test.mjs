@@ -185,7 +185,7 @@ test("the customer manifest exposes only card and registration, while the intern
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v4";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v5";'));
   assert.ok(worker.includes('event.data.type === "SKIP_WAITING"'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));

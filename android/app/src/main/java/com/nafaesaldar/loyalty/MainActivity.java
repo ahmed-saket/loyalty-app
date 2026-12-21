@@ -876,8 +876,15 @@ public class MainActivity extends Activity {
             pendingCameraPermissionRequest.deny();
             pendingCameraPermissionRequest = null;
         }
-        pendingLegacyReportBytes = null;
-        pendingLegacyReportName = null;
+        synchronized (reportTransferLock) {
+            clearActiveReportTransferLocked(true);
+            if (pendingLegacyReportFile != null) {
+                pendingLegacyReportFile.delete();
+                pendingLegacyReportFile = null;
+            }
+            pendingLegacyReportName = null;
+            pendingLegacyReportMimeType = null;
+        }
         currentPageUrl = null;
         if (updateReceiverRegistered) {
             try {

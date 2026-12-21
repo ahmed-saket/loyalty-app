@@ -67,6 +67,9 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.includes('id="native-update-banner"'));
+    assert.ok(enhanced.includes('class="app-contact-footer"'), "every app screen must include the contact footer");
+    assert.ok(enhanced.includes('href="tel:0918574829"'), "the contact number must be tap-to-call");
+    assert.ok(enhanced.includes("0918574829"), "the contact number must be visible");
     assert.equal(enhanced.includes('id="pwa-update-banner"'), false);
     assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));
     assert.ok(enhanced.includes('const INSTALL_STATE_KEY = "nafaes-pwa-installed"'));

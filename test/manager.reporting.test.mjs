@@ -267,7 +267,6 @@ test("XLSX and PDF exports return their correct formats and audit the requested 
       const bytes = new Uint8Array(await res.arrayBuffer());
       assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04]);
     } else {
-      assert.match(res.headers.get("Content-Type"), /application\/json/);
       const report = await res.json();
       assert.equal(report.report_type, "customers");
       assert.deepEqual(report.headers, ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"]);

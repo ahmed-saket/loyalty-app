@@ -4,9 +4,13 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -14,6 +18,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -36,7 +44,9 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.MessageDigest;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -44,6 +54,7 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 4107;
     private static final int CAMERA_PERMISSION_REQUEST = 4108;
     private static final int LEGACY_STORAGE_PERMISSION_REQUEST = 4109;
+    private static final int UNKNOWN_SOURCES_PERMISSION_REQUEST = 4110;
     private static final int MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
     private WebView webView;
@@ -52,6 +63,22 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingCameraPermissionRequest;
     private byte[] pendingLegacyReportBytes;
     private String pendingLegacyReportName;
+    private long appUpdateDownloadId = -1L;
+    private String appUpdateExpectedSha256;
+    private Uri pendingUpdateInstallUri;
+    private boolean awaitingUnknownSourcesPermission;
+    private boolean updateReceiverRegistered;
+
+    private final BroadcastReceiver appUpdateDownloadReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
+            long completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+            if (completedId == appUpdateDownloadId) {
+                handleAppUpdateDownloadCompleted(completedId);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +98,7 @@ public class MainActivity extends Activity {
         applySafeAreaInsets(root);
 
         configureWebView();
+        registerAppUpdateDownloadReceiver();
         webView.loadUrl(getString(R.string.app_start_url));
     }
 
@@ -114,6 +142,10 @@ public class MainActivity extends Activity {
     private void configureWebView() {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
+        String originalUserAgent = settings.getUserAgentString();
+        if (originalUserAgent != null && !originalUserAgent.contains("NafaisAlDarNative/")) {
+            settings.setUserAgentString(originalUserAgent + " NafaisAlDarNative/2.0");
+        }
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
@@ -227,8 +259,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        // The bridge is used only by the manager page to save generated CSV reports.
+        // Each bridge checks the current HTTPS origin before doing any native work.
         webView.addJavascriptInterface(new NativeDownloadBridge(), "AndroidDownloads");
+        webView.addJavascriptInterface(new AndroidAppBridge(), "AndroidApp");
         webView.setDownloadListener(createDownloadListener());
     }
 
@@ -277,6 +310,204 @@ public class MainActivity extends Activity {
             } catch (IllegalArgumentException exception) {
                 return false;
             }
+        }
+    }
+
+    private final class AndroidAppBridge {
+        @JavascriptInterface
+        public int getInstalledVersionCode() {
+            return isTrustedAppUrl(currentPageUrl) ? BuildConfig.VERSION_CODE : 0;
+        }
+
+        @JavascriptInterface
+        public String getInstalledVersionName() {
+            return isTrustedAppUrl(currentPageUrl) ? BuildConfig.VERSION_NAME : "";
+        }
+
+        @JavascriptInterface
+        public boolean printCurrentPage(String jobTitle) {
+            if (!isTrustedAppUrl(currentPageUrl)) return false;
+            String title = jobTitle == null ? "نفائس الدار" : jobTitle.trim();
+            if (title.isEmpty()) title = "نفائس الدار";
+            if (title.length() > 64) title = title.substring(0, 64);
+            final String safeTitle = title;
+            runOnUiThread(() -> printCurrentWebPage(safeTitle));
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean downloadAndInstall(String expectedSha256, String versionName) {
+            if (!isTrustedAppUrl(currentPageUrl) || expectedSha256 == null ||
+                    !expectedSha256.matches("(?i)^[a-f0-9]{64}$")) {
+                return false;
+            }
+            String safeVersion = versionName == null ? "new" : versionName.replaceAll("[^A-Za-z0-9._-]", "");
+            if (safeVersion.isEmpty()) safeVersion = "new";
+            if (safeVersion.length() > 40) safeVersion = safeVersion.substring(0, 40);
+            final String expected = expectedSha256.toLowerCase(Locale.ROOT);
+            final String finalVersion = safeVersion;
+            runOnUiThread(() -> enqueueAppUpdateDownload(expected, finalVersion));
+            return true;
+        }
+    }
+
+    private void printCurrentWebPage(String jobTitle) {
+        if (webView == null || isFinishing()) return;
+        PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+        if (printManager == null) {
+            Toast.makeText(this, "خدمة الطباعة غير متاحة على هذا الجهاز.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(jobTitle);
+            PrintAttributes attributes = new PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                    .build();
+            printManager.print(jobTitle, adapter, attributes);
+        } catch (Exception exception) {
+            Toast.makeText(this, "تعذر فتح نافذة الطباعة.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void registerAppUpdateDownloadReceiver() {
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(appUpdateDownloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(appUpdateDownloadReceiver, filter);
+        }
+        updateReceiverRegistered = true;
+    }
+
+    private void enqueueAppUpdateDownload(String expectedSha256, String versionName) {
+        if (!isTrustedAppUrl(currentPageUrl)) return;
+        DownloadManager downloadManager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (downloadManager == null) {
+            Toast.makeText(this, "خدمة التنزيل غير متاحة.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (appUpdateDownloadId != -1L) {
+            downloadManager.remove(appUpdateDownloadId);
+            appUpdateDownloadId = -1L;
+        }
+
+        try {
+            Uri downloadUri = new Uri.Builder()
+                    .scheme("https")
+                    .authority(APP_HOST)
+                    .appendPath("api")
+                    .appendPath("app-update")
+                    .appendPath("download")
+                    .build();
+            String fileName = "nafaes-aldaar-update-" + versionName + ".apk";
+            DownloadManager.Request request = new DownloadManager.Request(downloadUri);
+            request.setTitle("تحديث نفائس الدار");
+            request.setDescription("تنزيل الإصدار " + versionName);
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(false);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
+
+            String userAgent = webView != null ? webView.getSettings().getUserAgentString() : null;
+            if (userAgent != null) request.addRequestHeader("User-Agent", userAgent);
+
+            appUpdateExpectedSha256 = expectedSha256;
+            appUpdateDownloadId = downloadManager.enqueue(request);
+            Toast.makeText(this, "بدأ تنزيل تحديث نفائس الدار.", Toast.LENGTH_LONG).show();
+        } catch (Exception exception) {
+            appUpdateDownloadId = -1L;
+            appUpdateExpectedSha256 = null;
+            Toast.makeText(this, "تعذر بدء تنزيل التحديث.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void handleAppUpdateDownloadCompleted(long downloadId) {
+        DownloadManager downloadManager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (downloadManager == null) return;
+        try (Cursor cursor = downloadManager.query(new DownloadManager.Query().setFilterById(downloadId))) {
+            if (cursor == null || !cursor.moveToFirst()) {
+                Toast.makeText(this, "تعذر العثور على ملف التحديث.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            int statusColumn = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+            int status = statusColumn >= 0 ? cursor.getInt(statusColumn) : DownloadManager.STATUS_FAILED;
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                Toast.makeText(this, "فشل تنزيل التحديث. تحقق من اتصال الإنترنت.", Toast.LENGTH_LONG).show();
+                appUpdateDownloadId = -1L;
+                appUpdateExpectedSha256 = null;
+                return;
+            }
+        } catch (Exception exception) {
+            Toast.makeText(this, "تعذر التحقق من اكتمال تنزيل التحديث.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Uri downloadedUri = downloadManager.getUriForDownloadedFile(downloadId);
+        String expected = appUpdateExpectedSha256;
+        appUpdateDownloadId = -1L;
+        appUpdateExpectedSha256 = null;
+        if (downloadedUri == null || expected == null || !matchesSha256(downloadedUri, expected)) {
+            downloadManager.remove(downloadId);
+            Toast.makeText(this, "تم رفض ملف التحديث لأن التحقق الأمني لم ينجح.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        pendingUpdateInstallUri = downloadedUri;
+        launchAppUpdateInstaller();
+    }
+
+    private boolean matchesSha256(Uri uri, String expectedSha256) {
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) return false;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+            StringBuilder actual = new StringBuilder(64);
+            for (byte value : digest.digest()) actual.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+            return MessageDigest.isEqual(
+                    actual.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                    expectedSha256.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.US_ASCII)
+            );
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    private void launchAppUpdateInstaller() {
+        if (pendingUpdateInstallUri == null || isFinishing()) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !getPackageManager().canRequestPackageInstalls()) {
+            try {
+                awaitingUnknownSourcesPermission = true;
+                Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                startActivityForResult(settingsIntent, UNKNOWN_SOURCES_PERMISSION_REQUEST);
+                Toast.makeText(this, "اسمح للتطبيق بتثبيت التحديث، ثم عد إلى نفائس الدار.", Toast.LENGTH_LONG).show();
+            } catch (Exception exception) {
+                awaitingUnknownSourcesPermission = false;
+                Toast.makeText(this, "تعذر فتح إعداد السماح بتثبيت التحديثات.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+
+        try {
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(
+                    pendingUpdateInstallUri,
+                    "application/vnd.android.package-archive"
+            );
+            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+            pendingUpdateInstallUri = null;
+            awaitingUnknownSourcesPermission = false;
+        } catch (ActivityNotFoundException | SecurityException exception) {
+            Toast.makeText(this, "تعذر فتح مثبت تطبيقات Android.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -423,6 +654,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == UNKNOWN_SOURCES_PERMISSION_REQUEST) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    getPackageManager().canRequestPackageInstalls()) {
+                launchAppUpdateInstaller();
+            } else {
+                awaitingUnknownSourcesPermission = false;
+                Toast.makeText(this, "لم يتم السماح بتثبيت التحديث.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQUEST) {
             if (uploadMessage != null) {
                 Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
@@ -486,8 +727,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) {
-            webView.onResume();
+        if (webView != null) webView.onResume();
+        if (awaitingUnknownSourcesPermission && pendingUpdateInstallUri != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                getPackageManager().canRequestPackageInstalls()) {
+            launchAppUpdateInstaller();
         }
     }
 
@@ -508,6 +752,14 @@ public class MainActivity extends Activity {
         pendingLegacyReportBytes = null;
         pendingLegacyReportName = null;
         currentPageUrl = null;
+        if (updateReceiverRegistered) {
+            try {
+                unregisterReceiver(appUpdateDownloadReceiver);
+            } catch (IllegalArgumentException ignored) {}
+            updateReceiverRegistered = false;
+        }
+        pendingUpdateInstallUri = null;
+        appUpdateExpectedSha256 = null;
         if (uploadMessage != null) {
             uploadMessage.onReceiveValue(null);
             uploadMessage = null;

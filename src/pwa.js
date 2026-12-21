@@ -113,7 +113,7 @@ ${navigation}
   const pwaUpdateBanner = document.getElementById("pwa-update-banner");
   const pwaUpdateButton = document.getElementById("pwa-update-button");
   const nativeBridge = window.AndroidApp;
-  const isNativeApp = /NafaisAlDarNative\//i.test(navigator.userAgent || "") || !!(nativeBridge &&
+  const isNativeApp = (navigator.userAgent || "").includes("NafaisAlDarNative/") || !!(nativeBridge &&
     typeof nativeBridge.getInstalledVersionCode === "function" &&
     typeof nativeBridge.downloadAndInstall === "function");
   const path = window.location.pathname;

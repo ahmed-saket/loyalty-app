@@ -84,6 +84,28 @@ ${navigation}
   .app-update-copy span, .app-update-copy small { font-size: 11px; line-height: 1.45; }
   .app-update-banner button { flex: 0 0 auto; min-height: 42px; padding: 8px 12px; white-space: nowrap; }
   .app-update-banner button:disabled { opacity: .65; }
+  .app-contact-footer {
+    width: min(680px, calc(100% - 28px));
+    margin: 18px auto 20px;
+    padding: 16px 12px 24px;
+    border-top: 1px solid rgba(139, 98, 52, .2);
+    color: #6f5a43;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .app-contact-footer a {
+    color: #76502b;
+    font-weight: 900;
+    text-decoration: none;
+    white-space: nowrap;
+    unicode-bidi: isolate;
+  }
+  .app-contact-footer a:focus-visible {
+    outline: 3px solid #d8b875;
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
   @media (max-width: 420px) {
     .app-update-banner { align-items: stretch; flex-direction: column; gap: 8px; }
     .app-update-banner button { width: 100%; }
@@ -234,6 +256,10 @@ ${navigation}
   checkNativeAppUpdate();
 })();
 </script>
+<footer class="app-contact-footer" aria-label="معلومات التواصل">
+  <span>للتواصل والاستفسار: </span>
+  <a href="tel:0918574829" dir="ltr" aria-label="اتصل على 0918574829">0918574829</a>
+</footer>
 `;
 }
 

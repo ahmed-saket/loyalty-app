@@ -66,6 +66,10 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('href="/pwa-icon.svg"'));
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
+    assert.ok(enhanced.includes('id="native-update-banner"'));
+    assert.ok(enhanced.includes('id="pwa-update-banner"'));
+    assert.ok(enhanced.includes('AndroidApp.downloadAndInstall'));
+    assert.ok(enhanced.includes('installButton.hidden = isNativeApp || isInstalled()'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf("data-pwa-runtime") < enhanced.indexOf("</body>"));
     const runtime = enhanced.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
@@ -97,7 +101,8 @@ test("the customer manifest exposes only card and registration, while the intern
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v3";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v4";'));
+  assert.ok(worker.includes('event.data.type === "SKIP_WAITING"'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));
   assert.ok(worker.includes('if (url.pathname.startsWith("/api/")) return;'));
@@ -111,6 +116,8 @@ test("Worker routes public and internal card/registration pages to the correct s
   const index = readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   assert.ok(index.includes('pathname === "/"'));
   assert.ok(index.includes('pathname === "/register"'));
+  assert.ok(index.includes('handleAppUpdate(request)'));
+  assert.ok(index.includes('import { handleAppUpdate } from "./app-update.js"'));
   assert.ok(index.includes('pathname === "/internal/card"'));
   assert.ok(index.includes('pathname === "/internal/register"'));
   assert.ok(index.includes('return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });'));

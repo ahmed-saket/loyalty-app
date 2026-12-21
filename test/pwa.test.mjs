@@ -68,7 +68,7 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.includes('id="native-update-banner"'));
     assert.ok(enhanced.includes('id="pwa-update-banner"'));
-    assert.ok(enhanced.includes('AndroidApp.downloadAndInstall'));
+    assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));
     assert.ok(enhanced.includes('installButton.hidden = isNativeApp || isInstalled()'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf("data-pwa-runtime") < enhanced.indexOf("</body>"));

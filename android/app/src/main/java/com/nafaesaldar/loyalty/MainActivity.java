@@ -500,7 +500,7 @@ public class MainActivity extends Activity {
         }
 
         try {
-            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            Intent installIntent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             installIntent.setDataAndType(
                     pendingUpdateInstallUri,
                     "application/vnd.android.package-archive"

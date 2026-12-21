@@ -132,7 +132,7 @@ export function renderStaffPage({ brandName, currency }) {
       <label>رقم عملية محدد للعكس (اختياري — اتركه فارغاً لعكس آخر عملية)</label>
       <input id="s-refund-tx-id" type="number" step="1" min="1" placeholder="مثال: 42" />
 
-      <div class="row3">
+      <div class="row3 operation-actions">
         <button type="button" class="secondary" id="btn-earn">${lucideIcon("gift")} إضافة نقاط</button>
         <button type="button" class="warn" id="btn-redeem">استبدال نقاط</button>
         <button type="button" class="ghost" id="btn-refund">عكس / مرتجع</button>
@@ -212,6 +212,7 @@ export function renderStaffPage({ brandName, currency }) {
     let scanRaf = null;
     let facingMode = "environment";
     let torchOn = false;
+    let qrDecoderPromise = null;
 
     function setBanner(el, text, type = "neutral") {
       el.textContent = text;
@@ -295,6 +296,11 @@ export function renderStaffPage({ brandName, currency }) {
     function stopCamera() {
       if (scanRaf) { cancelAnimationFrame(scanRaf); scanRaf = null; }
       if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+      const video = document.getElementById("qr-video");
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+      }
       torchOn = false;
       scanProcessing = false;
       document.getElementById("scanner-box").classList.add("hidden");
@@ -328,6 +334,28 @@ export function renderStaffPage({ brandName, currency }) {
       }
     }
 
+    async function ensureQrDecoder() {
+      if (typeof window.jsQR === "function") return;
+      if (!qrDecoderPromise) {
+        qrDecoderPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "/jsQR.js";
+          script.async = true;
+          script.onload = () => {
+            if (typeof window.jsQR === "function") resolve();
+            else reject(new Error("تعذر تهيئة قارئ QR."));
+          };
+          script.onerror = () => {
+            script.remove();
+            qrDecoderPromise = null;
+            reject(new Error("تعذر تحميل قارئ QR. تحقق من اتصال الإنترنت ثم أعد المحاولة."));
+          };
+          document.head.appendChild(script);
+        });
+      }
+      return qrDecoderPromise;
+    }
+
     async function startCamera() {
       const camStatus = document.getElementById("cam-status");
       const video = document.getElementById("qr-video");
@@ -338,6 +366,8 @@ export function renderStaffPage({ brandName, currency }) {
         camStream.getTracks().forEach((t) => t.stop());
         camStream = null;
       }
+      video.pause();
+      video.srcObject = null;
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         camStatus.textContent = "المتصفح لا يدعم الوصول للكاميرا؛ استخدم البحث اليدوي بالهاتف أو رقم العضوية أو الرمز.";
@@ -358,31 +388,63 @@ export function renderStaffPage({ brandName, currency }) {
         await video.play();
         camStatus.textContent = "وجّه الكاميرا نحو رمز QR الخاص بالعميل...";
 
-        let qrSupported = "BarcodeDetector" in window;
-        if (qrSupported && typeof window.BarcodeDetector.getSupportedFormats === "function") {
+        let detector = null;
+        if (typeof window.BarcodeDetector === "function") {
           try {
-            const formats = await window.BarcodeDetector.getSupportedFormats();
-            qrSupported = Array.isArray(formats) && formats.includes("qr_code");
+            if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+              const formats = await window.BarcodeDetector.getSupportedFormats();
+              if (!Array.isArray(formats) || !formats.includes("qr_code")) {
+                throw new Error("QR format is not supported by BarcodeDetector.");
+              }
+            }
+            detector = new window.BarcodeDetector({ formats: ["qr_code"] });
           } catch (_) {
-            qrSupported = false;
+            detector = null;
           }
         }
-        if (!qrSupported) {
-          camStatus.textContent = "الكاميرا تعمل، لكن قارئ QR المدمج غير مدعوم في هذا المتصفح؛ استخدم البحث اليدوي أو قارئ QR خارجي.";
-          return;
+
+        if (!detector) {
+          camStatus.textContent = "الكاميرا تعمل. جارٍ تحميل قارئ QR المتوافق...";
+          await ensureQrDecoder();
         }
 
-        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-        const tick = async function() {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("تعذر تهيئة قارئ QR على هذا الجهاز.");
+        let lastScanAt = 0;
+        camStatus.textContent = "وجّه الكاميرا نحو رمز QR الخاص بالعميل...";
+        const tick = async function(timestamp) {
           if (!camStream || scanProcessing) return;
-          if (video.readyState >= 2) {
+          if (video.readyState >= 2 && timestamp - lastScanAt >= 140) {
+            lastScanAt = timestamp;
             try {
-              const codes = await detector.detect(video);
-              if (codes && codes.length > 0 && codes[0].rawValue) {
+              let rawValue = "";
+              if (detector) {
+                const codes = await detector.detect(video);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  rawValue = String(codes[0].rawValue).trim();
+                }
+              } else {
+                const width = Math.min(video.videoWidth || 0, 640);
+                const height = width > 0
+                  ? Math.max(1, Math.round(width * video.videoHeight / video.videoWidth))
+                  : 0;
+                if (width > 0 && height > 0) {
+                  if (canvas.width !== width || canvas.height !== height) {
+                    canvas.width = width;
+                    canvas.height = height;
+                  }
+                  context.drawImage(video, 0, 0, width, height);
+                  const frame = context.getImageData(0, 0, width, height);
+                  const code = window.jsQR(frame.data, width, height, { inversionAttempts: "attemptBoth" });
+                  if (code && code.data) rawValue = String(code.data).trim();
+                }
+              }
+
+              if (rawValue) {
                 scanProcessing = true;
-                const rawVal = String(codes[0].rawValue).trim();
                 const ok = await identifyOnServer(
-                  rawVal.startsWith("nfq_") ? { qr_token: rawVal } : { query: rawVal }
+                  rawValue.startsWith("nfq_") ? { qr_token: rawValue } : { query: rawValue }
                 );
                 stopCamera();
                 if (!ok) scanProcessing = false;
@@ -390,14 +452,20 @@ export function renderStaffPage({ brandName, currency }) {
               }
             } catch (_) {}
           }
-          scanRaf = requestAnimationFrame(tick);
+          if (camStream && !scanProcessing) scanRaf = requestAnimationFrame(tick);
         };
         scanRaf = requestAnimationFrame(tick);
       } catch (err) {
+        if (camStream) {
+          camStream.getTracks().forEach((track) => track.stop());
+          camStream = null;
+        }
+        video.pause();
+        video.srcObject = null;
         const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
         camStatus.textContent = denied
           ? "تم رفض إذن الكاميرا. يرجى السماح بالوصول للكاميرا من إعدادات المتصفح أو استخدام البحث اليدوي."
-          : "تعذر تشغيل الكاميرا. يمكنك إعادة المحاولة أو استخدام البحث اليدوي.";
+          : (err && err.message ? err.message : "تعذر تشغيل الكاميرا. يمكنك إعادة المحاولة أو استخدام البحث اليدوي.");
       }
     }
 

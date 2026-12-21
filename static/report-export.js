@@ -177,9 +177,13 @@
         image,
         textBytes("\nendstream"),
       ]);
-      objects[contentId] = textBytes(
-        "<< /Length 38 >>\nstream\nq 841.89 0 0 595.28 0 0 cm /Im0 Do Q\nendstream"
-      );
+      const stream = "q 841.89 0 0 595.28 0 0 cm /Im0 Do Q\n";
+      const streamBytes = textBytes(stream);
+      objects[contentId] = join([
+        textBytes("<< /Length " + streamBytes.length + " >>\nstream\n"),
+        streamBytes,
+        textBytes("endstream")
+      ]);
     });
 
     const parts = [new Uint8Array([37,80,68,70,45,49,46,52,10,37,226,227,207,211,10])];

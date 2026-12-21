@@ -32,6 +32,10 @@ test("Android launcher uses a full-size legacy icon and a branded adaptive icon"
 
 test("native manager downloads stream CSV, XLSX and PDF in bounded chunks without a print bridge", () => {
   assert.ok(activity.includes("class NativeDownloadBridge"));
+  assert.ok(activity.includes("public boolean ensureReportStoragePermission()"));
+  assert.ok(activity.includes("notifyReportStoragePermissionResult(granted)"));
+  assert.ok(activity.includes("reportStoragePermissionRequestPending"));
+  assert.equal(activity.includes("pendingLegacyReportFile"), false);
   assert.ok(activity.includes("public String beginReportTransfer"));
   assert.ok(activity.includes("public boolean appendReportTransferChunk"));
   assert.ok(activity.includes("public boolean finishReportTransfer"));
@@ -42,6 +46,7 @@ test("native manager downloads stream CSV, XLSX and PDF in bounded chunks withou
   assert.ok(activity.includes("Base64.decode(base64Chunk, Base64.NO_WRAP)"));
   assert.ok(activity.includes("writeReportWithMediaStore"));
   assert.ok(activity.includes("copyReportStream"));
+  assert.match(activity, /if \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q[\s\S]*?sourceFile\.delete\(\);[\s\S]*?return false;/);
   assert.equal(activity.includes("saveBase64File"), false);
   assert.doesNotMatch(activity, /PrintManager|PrintDocumentAdapter|printCurrentWebPage/);
 });

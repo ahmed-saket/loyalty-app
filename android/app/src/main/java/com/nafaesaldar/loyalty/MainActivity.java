@@ -406,9 +406,11 @@ public class MainActivity extends Activity {
                 fileName = activeReportTransferName;
                 mimeType = activeReportTransferMimeType;
                 clearActiveReportTransferLocked(false);
-            }
 
-            return saveReportFileToDownloads(completedFile, fileName, mimeType);
+                // Keep the transfer lock until Downloads has committed the file.
+                // A second report cannot overlap the final publish operation.
+                return saveReportFileToDownloads(completedFile, fileName, mimeType);
+            }
         }
 
         @JavascriptInterface
@@ -650,7 +652,11 @@ public class MainActivity extends Activity {
     }
 
     private boolean saveReportFileToDownloads(File sourceFile, String fileName, String mimeType) {
-        if (sourceFile == null || !sourceFile.isFile() || !sourceFile.canRead()) return false;
+        if (sourceFile == null) return false;
+        if (!sourceFile.isFile() || !sourceFile.canRead()) {
+            sourceFile.delete();
+            return false;
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {

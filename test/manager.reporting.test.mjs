@@ -200,6 +200,7 @@ test("customer CSV export is audited without storing customer search text", asyn
   assert.equal(audit.params[0], "customers");
   assert.equal(audit.params[1].includes(search), false);
   assert.equal(audit.params[2], 1);
+  assert.equal(JSON.parse(audit.params[1]).export_format, "csv");
 });
 
 
@@ -232,7 +233,7 @@ test("XLSX workbook is a valid RTL Open XML archive and keeps text out of formul
   assert.match(sheet, /تقرير|رقم العميل/);
   assert.match(sheet, /t="inlineStr"/);
   assert.doesNotMatch(sheet, /<f[ >]/);
-  assert.match(sheet, /application\/vnd\.openxmlformats-officedocument\.spreadsheetml/);
+  assert.match(entries.get("[Content_Types].xml"), /spreadsheetml\.sheet/);
 });
 
 test("XLSX and PDF exports return their correct formats and audit the requested format", async () => {

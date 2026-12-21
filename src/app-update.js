@@ -66,6 +66,7 @@ async function latestRelease(fetchImpl) {
   const sha256 = String(manifest?.sha256 || "").toLowerCase();
   if (!Number.isSafeInteger(versionCode) || versionCode < 2 ||
       !versionName || versionName.length > 40 ||
+      release.tag_name !== "v" + versionName ||
       !/^[a-f0-9]{64}$/.test(sha256)) {
     throw new Error("The app update manifest is invalid.");
   }

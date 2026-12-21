@@ -69,7 +69,11 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('id="native-update-banner"'));
     assert.ok(enhanced.includes('id="pwa-update-banner"'));
     assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));
-    assert.ok(enhanced.includes('installButton.hidden = isNativeApp || isInstalled()'));
+    assert.ok(enhanced.includes('const INSTALL_STATE_KEY = "nafaes-pwa-installed"'));
+    assert.ok(enhanced.includes('window.localStorage.getItem(INSTALL_STATE_KEY) === "1"'));
+    assert.ok(enhanced.includes('rememberInstallation();'));
+    assert.ok(enhanced.includes('includes("NafaisAlDarNative/")'));
+    assert.ok(enhanced.includes('.pwa-install-button[hidden] { display: none !important; }'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf("data-pwa-runtime") < enhanced.indexOf("</body>"));
     const runtime = enhanced.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
@@ -78,6 +82,81 @@ test("customer pages use customer-only navigation; internal pages retain all fou
   }
 });
 
+
+test("installed PWA state is persisted after accepting the install prompt and hides the button in browser tabs", async () => {
+  const page = withPwaShell('<!doctype html><html><head></head><body></body></html>');
+  const runtime = page.match(/<script data-pwa-runtime>([\s\S]*?)<\/script>/)?.[1] || "";
+  const makeHarness = ({ installed = false, userAgent = "Mozilla/5.0" } = {}) => {
+    const listeners = new Map();
+    const storage = new Map(installed ? [["nafaes-pwa-installed", "1"]] : []);
+    const elements = new Map();
+    for (const id of ["pwa-install-button", "native-update-banner", "native-update-version",
+      "native-update-notes", "native-update-status", "native-update-button",
+      "pwa-update-banner", "pwa-update-button"]) {
+      elements.set(id, {
+        hidden: id === "pwa-install-button",
+        textContent: "",
+        disabled: false,
+        addEventListener(type, callback) {
+          this.listeners ||= new Map();
+          this.listeners.set(type, callback);
+        }
+      });
+    }
+    const window = {
+      AndroidApp: undefined,
+      location: { pathname: "/" },
+      localStorage: {
+        getItem(key) { return storage.get(key) ?? null; },
+        setItem(key, value) { storage.set(key, String(value)); }
+      },
+      matchMedia() { return { matches: false }; },
+      addEventListener(type, callback) {
+        const values = listeners.get(type) || [];
+        values.push(callback);
+        listeners.set(type, values);
+      },
+      alert() {}
+    };
+    const document = {
+      getElementById(id) { return elements.get(id) || null; },
+      querySelectorAll() { return []; }
+    };
+    const navigator = { userAgent, standalone: false };
+    const location = { protocol: "https:", hostname: "example.com" };
+    new Function("window", "document", "navigator", "location", "fetch", runtime)(
+      window, document, navigator, location, async () => ({ ok: false })
+    );
+    return { window, elements, listeners, storage };
+  };
+
+  const alreadyInstalled = makeHarness({ installed: true });
+  assert.equal(alreadyInstalled.elements.get("pwa-install-button").hidden, true);
+
+  const nativeApp = makeHarness({ userAgent: "Android NafaisAlDarNative/2.0" });
+  assert.equal(nativeApp.elements.get("pwa-install-button").hidden, true);
+
+  const freshInstall = makeHarness();
+  const button = freshInstall.elements.get("pwa-install-button");
+  assert.equal(button.hidden, false);
+  let defaultPrevented = false;
+  const beforeInstallPrompt = freshInstall.listeners.get("beforeinstallprompt")?.[0];
+  assert.equal(typeof beforeInstallPrompt, "function");
+  beforeInstallPrompt({
+    preventDefault() { defaultPrevented = true; },
+    async prompt() {},
+    userChoice: Promise.resolve({ outcome: "accepted" })
+  });
+  assert.equal(defaultPrevented, true);
+  await button.listeners.get("click")();
+  assert.equal(freshInstall.storage.get("nafaes-pwa-installed"), "1");
+  assert.equal(button.hidden, true);
+
+  const installedEvent = freshInstall.listeners.get("appinstalled")?.[0];
+  assert.equal(typeof installedEvent, "function");
+  installedEvent();
+  assert.equal(button.hidden, true);
+});
 test("the customer manifest exposes only card and registration, while the internal PWA starts inside its own route space", () => {
   const customerManifest = JSON.parse(readFileSync(new URL("../static/customer-manifest.webmanifest", import.meta.url), "utf8"));
   const internalManifest = JSON.parse(readFileSync(new URL("../static/manifest.webmanifest", import.meta.url), "utf8"));

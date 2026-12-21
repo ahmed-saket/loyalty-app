@@ -75,6 +75,7 @@ ${navigation}
     background: #251a12; color: #fff; font: inherit; font-size: 12px; font-weight: 800;
     box-shadow: 0 6px 18px rgba(37, 26, 18, .2); cursor: pointer;
   }
+  .pwa-install-button[hidden] { display: none !important; }
   .pwa-install-button:focus-visible, .pwa-dock a:focus-visible { outline: 3px solid #d8b875; outline-offset: 3px; }
   .app-update-banner {
     position: fixed; z-index: 1003; inset-inline: 12px; top: calc(12px + env(safe-area-inset-top));
@@ -112,7 +113,7 @@ ${navigation}
   const pwaUpdateBanner = document.getElementById("pwa-update-banner");
   const pwaUpdateButton = document.getElementById("pwa-update-button");
   const nativeBridge = window.AndroidApp;
-  const isNativeApp = !!(nativeBridge &&
+  const isNativeApp = /NafaisAlDarNative\\//i.test(navigator.userAgent || "") || !!(nativeBridge &&
     typeof nativeBridge.getInstalledVersionCode === "function" &&
     typeof nativeBridge.downloadAndInstall === "function");
   const path = window.location.pathname;
@@ -192,13 +193,42 @@ ${navigation}
   }
 
   let installPrompt = null;
+  const INSTALL_STATE_KEY = "nafaes-pwa-installed";
+  const hasRememberedInstallation = () => {
+    try {
+      return window.localStorage.getItem(INSTALL_STATE_KEY) === "1";
+    } catch (_) {
+      return false;
+    }
+  };
+  const rememberInstallation = () => {
+    try {
+      window.localStorage.setItem(INSTALL_STATE_KEY, "1");
+    } catch (_) {}
+  };
+  const matchesDisplayMode = (mode) => {
+    try {
+      return typeof window.matchMedia === "function" && window.matchMedia(mode).matches;
+    } catch (_) {
+      return false;
+    }
+  };
   const isInstalled = () =>
-    window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  installButton.hidden = isNativeApp || isInstalled();
+    matchesDisplayMode("(display-mode: standalone)") ||
+    matchesDisplayMode("(display-mode: fullscreen)") ||
+    navigator.standalone === true ||
+    hasRememberedInstallation();
+  const hideInstallButtonWhenInstalled = () => {
+    installButton.hidden = isNativeApp || isInstalled();
+  };
+
+  hideInstallButtonWhenInstalled();
+  window.addEventListener("pageshow", hideInstallButtonWhenInstalled);
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
-    if (isNativeApp || isInstalled()) return;
+    hideInstallButtonWhenInstalled();
+    if (installButton.hidden) return;
     installPrompt = event;
     installButton.hidden = false;
   });
@@ -225,10 +255,14 @@ ${navigation}
     installPrompt = null;
     await promptEvent.prompt();
     const choice = await promptEvent.userChoice;
-    if (choice && choice.outcome === "accepted") installButton.hidden = true;
+    if (choice && choice.outcome === "accepted") {
+      rememberInstallation();
+      installButton.hidden = true;
+    }
   });
 
   window.addEventListener("appinstalled", () => {
+    rememberInstallation();
     installButton.hidden = true;
     installPrompt = null;
   });

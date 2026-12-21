@@ -87,17 +87,27 @@ jobs:
           fi
 
           LATEST_VERSION_CODE=1
+          LATEST_SIGNING_CERT_SHA256=""
           LATEST_RELEASE_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')"
           if [ -n "$LATEST_RELEASE_TAG" ]; then
             LATEST_RELEASE_DIR="$RUNNER_TEMP/latest-release"
             mkdir -p "$LATEST_RELEASE_DIR"
             gh release download "$LATEST_RELEASE_TAG" --pattern app-update.json --dir "$LATEST_RELEASE_DIR"
+            gh release download "$LATEST_RELEASE_TAG" --pattern nafaes-aldaar-release.apk --dir "$LATEST_RELEASE_DIR"
             LATEST_MANIFEST="$LATEST_RELEASE_DIR/app-update.json"
-            if [ ! -s "$LATEST_MANIFEST" ]; then
-              echo "::error::The latest published release has no valid app-update.json. Reconcile it before publishing another APK."
+            PREVIOUS_APK="$LATEST_RELEASE_DIR/nafaes-aldaar-release.apk"
+            if [ ! -s "$LATEST_MANIFEST" ] || [ ! -s "$PREVIOUS_APK" ]; then
+              echo "::error::The latest release is missing its update manifest or APK. Reconcile it before publishing another APK."
               exit 1
             fi
             LATEST_VERSION_CODE="$(jq -er '.version_code | select(type == "number" and . >= 1)' "$LATEST_MANIFEST")"
+            APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            "$APKSIGNER" verify "$PREVIOUS_APK"
+            LATEST_SIGNING_CERT_SHA256="$("$APKSIGNER" verify --print-certs "$PREVIOUS_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ { gsub(":", "", $2); print tolower($2); exit }')"
+            if [ -z "$LATEST_SIGNING_CERT_SHA256" ]; then
+              echo "::error::Could not determine the signer certificate from the latest published APK."
+              exit 1
+            fi
           fi
 
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
@@ -111,6 +121,11 @@ jobs:
           keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
             -alias "$ANDROID_KEY_ALIAS" -file "$CERTIFICATE_PATH" >/dev/null 2>&1
           test -s "$CERTIFICATE_PATH"
+          CONFIGURED_CERT_SHA256="$(sha256sum "$CERTIFICATE_PATH" | awk '{print $1}')"
+          if [ -n "$LATEST_SIGNING_CERT_SHA256" ] && [ "$CONFIGURED_CERT_SHA256" != "$LATEST_SIGNING_CERT_SHA256" ]; then
+            echo "::error::Configured release key differs from the signer of the latest published APK. Restore the original permanent keystore."
+            exit 1
+          fi
 
           VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
           if [ "$VERSION_CODE" -le "$LATEST_VERSION_CODE" ]; then
@@ -120,6 +135,7 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
           echo "certificate_path=$CERTIFICATE_PATH" >> "$GITHUB_OUTPUT"
+          echo "signing_cert_sha256=$CONFIGURED_CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release APK
         env:

@@ -77,8 +77,12 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 .integrity-summary div{min-width:0;border:1px solid var(--border);border-radius:12px;padding:13px;background:#fff}
 .integrity-summary b{display:block;max-width:100%;font-size:22px;color:var(--dark);overflow-wrap:anywhere;word-break:break-word}
 .status-ok{color:#2e6b42;font-weight:800}.status-warning{color:#a45b20;font-weight:800}
-.report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:14px 0}
-.report-actions button{min-height:58px;text-align:start}
+.report-actions{display:grid;grid-template-columns:1fr;gap:9px;margin:14px 0}
+.report-card{display:grid;grid-template-columns:minmax(150px,1fr) auto;align-items:center;gap:12px;border:1px solid var(--border);border-radius:13px;padding:12px;background:#fff}
+.report-card strong{font-size:14px;color:var(--dark)}
+.report-formats{display:flex;gap:7px;flex-wrap:wrap}
+.report-formats button{min-height:40px;padding:8px 12px;font-size:12px}
+.report-formats button[data-format="pdf"]{background:#936b3c}
 @media(max-width:700px){
  header{padding:11px 14px}header b{font-size:15px}header img{width:42px;height:42px}
  main,#login{width:calc(100% - 24px)}#login{margin:5vh auto 14px;padding:18px;flex-direction:column;align-items:stretch}
@@ -87,20 +91,13 @@ dialog h3{margin:6px 0 12px;font-size:19px}
  .tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:6px}
  .tabs::-webkit-scrollbar{display:none}
  .tabs button{flex:0 0 auto;width:auto;min-width:max-content;min-height:44px;white-space:nowrap}
- .report-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .report-actions button{min-width:0;min-height:68px;padding:10px;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+ .report-card{grid-template-columns:1fr;gap:9px;padding:10px}
+ .report-formats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .report-formats button{min-width:0;min-height:42px;padding:8px 4px;font-size:11px;white-space:nowrap}
  dialog{padding:14px}
 }
 @media(max-width:380px){.kpis{grid-template-columns:1fr}}
-@media print{
- body{background:#fff}header button,.tabs,.toolbar button,.bar button,#login,#msg,.no-print{display:none!important}
- main,#app{width:100%;margin:0;padding:0;border:0;box-shadow:none}
- #app{display:block!important}.manager-section[hidden]{display:none!important}
- .wrap{overflow:visible;border:0}table{min-width:0;font-size:9px}th,td{white-space:normal;padding:5px 3px;font-size:9px}
- .chart-grid{display:block}.chart-card{break-inside:avoid;margin-bottom:12px}
- dialog{position:static;border:0;width:100%;max-height:none;box-shadow:none;display:block}
- body:has(dialog[open]) main{display:none}body:has(dialog[open]) dialog[open]{display:block}
-}
+
 </style>
 </head>
 <body class="manager-page">
@@ -118,7 +115,6 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     </select>
     <label for="from">من</label><input id="from" type="date">
     <label for="to">إلى</label><input id="to" type="date">
-    <button id="print" class="secondary" type="button">طباعة / PDF</button>
   </div>
   <p id="period"></p>
   <nav class="tabs" role="tablist" aria-label="أقسام لوحة المدير">
@@ -183,21 +179,32 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <h2>التقارير والتصدير</h2>
     <p class="section-note">تُطبّق فلاتر الفترة الحالية أو فلاتر السجل عند تصدير العمليات. الحد الأقصى للتصدير الواحد 5,000 صف لمنع تحميل مجموعات غير محدودة في ذاكرة Worker.</p>
     <div class="report-actions">
-      <button type="button" data-export="customers">تصدير تقرير العملاء CSV</button>
-      <button type="button" data-export="transactions">تصدير سجل العمليات CSV</button>
-      <button type="button" data-export="financial">تصدير ملخص النشاط المالي CSV</button>
-      <button type="button" data-export="loyalty">تصدير ملخص نشاط الولاء CSV</button>
-      <button type="button" data-export="tiers">تصدير توزيع مستويات العملاء CSV</button>
+      <div class="report-card"><strong>تقرير العملاء</strong><div class="report-formats">
+        <button type="button" data-export="customers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="customers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="customers" data-format="csv">CSV</button>
+      </div></div>
+      <div class="report-card"><strong>سجل العمليات</strong><div class="report-formats">
+        <button type="button" data-export="transactions" data-format="xlsx">Excel XLSX</button><button type="button" data-export="transactions" data-format="pdf">تنزيل PDF</button><button type="button" data-export="transactions" data-format="csv">CSV</button>
+      </div></div>
+      <div class="report-card"><strong>ملخص النشاط المالي</strong><div class="report-formats">
+        <button type="button" data-export="financial" data-format="xlsx">Excel XLSX</button><button type="button" data-export="financial" data-format="pdf">تنزيل PDF</button><button type="button" data-export="financial" data-format="csv">CSV</button>
+      </div></div>
+      <div class="report-card"><strong>ملخص نشاط الولاء</strong><div class="report-formats">
+        <button type="button" data-export="loyalty" data-format="xlsx">Excel XLSX</button><button type="button" data-export="loyalty" data-format="pdf">تنزيل PDF</button><button type="button" data-export="loyalty" data-format="csv">CSV</button>
+      </div></div>
+      <div class="report-card"><strong>توزيع مستويات العملاء</strong><div class="report-formats">
+        <button type="button" data-export="tiers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="tiers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="tiers" data-format="csv">CSV</button>
+      </div></div>
     </div>
     <p id="export-status" class="section-note" aria-live="polite"></p>
   </section>
 </main>
 
 <dialog id="profile">
-  <div class="bar"><button id="close" class="secondary" type="button">إغلاق</button><button id="print2" type="button">طباعة / PDF</button></div>
+  <div class="bar"><button id="close" class="secondary" type="button">إغلاق</button></div>
   <div id="detail"></div>
 </dialog>
 
+<script src="/report-export.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const CUR = ${safeCurrency};
@@ -552,24 +559,55 @@ function sectionTable(title, headers, records, keys, numericKeys = []) {
   }).join("") + "</tr>");
   return "<h3>" + esc(title) + "</h3><div class='wrap'><table>" + table(headers, rows, "لا توجد اختلافات") + "</table></div>";
 }
-async function downloadReport(type, button) {
+async function downloadReport(type, format, button) {
   const status = $("export-status");
   if (button?.disabled) return;
   if (button) button.disabled = true;
-  status.textContent = "جارٍ إعداد ملف التقرير…";
+  const labels = { csv: "CSV", xlsx: "Excel", pdf: "PDF" };
+  status.textContent = "جارٍ إعداد تقرير " + (labels[format] || format) + "…";
   try {
     let params = new URLSearchParams(dateRange());
     if (type === "transactions") params = new URLSearchParams(ledgerFilters());
-    if (type === "customers") params = new URLSearchParams({ ...dateRange(), search: $("search").value, tier: $("tier").value, sort: $("sort").value });
-    const response = await fetch(new URL("/api/manager/export/" + encodeURIComponent(type) + "?" + params, window.location.origin), { credentials: "same-origin", headers: { Accept: "text/csv, application/json" } });
+    if (type === "customers") {
+      params = new URLSearchParams({
+        ...dateRange(),
+        search: $("search").value,
+        tier: $("tier").value,
+        sort: $("sort").value
+      });
+    }
+    params.set("format", format);
+    const endpoint = new URL("/api/manager/export/" + encodeURIComponent(type), window.location.origin);
+    endpoint.search = params.toString();
+    const accept = format === "pdf"
+      ? "application/json"
+      : format === "xlsx"
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : "text/csv";
+    const response = await fetch(endpoint, {
+      credentials: "same-origin",
+      headers: { Accept: accept + ", application/json" }
+    });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       if (response.status === 401) show(false);
-      status.textContent = payload.error || "تعذر إنشاء التقرير."; return;
+      status.textContent = payload.error || "تعذر إنشاء التقرير.";
+      return;
     }
-    const blob = await response.blob();
+
+    let blob;
+    if (format === "pdf") {
+      const report = await response.json();
+      if (!window.NafaisReportExport || typeof window.NafaisReportExport.createPdfBlob !== "function") {
+        throw new Error("مكوّن إنشاء PDF غير متاح. حدّث الصفحة وحاول مجدداً.");
+      }
+      blob = await window.NafaisReportExport.createPdfBlob(report);
+    } else {
+      blob = await response.blob();
+    }
     if ($("app").hidden) return;
-    const fileName = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
+
+    const fileName = "nafaes-" + type + "-" + datePartsInShop() + "." + format;
     if (window.AndroidDownloads && typeof window.AndroidDownloads.saveBase64File === "function") {
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -577,17 +615,21 @@ async function downloadReport(type, button) {
         reader.onerror = () => reject(new Error("تعذر تجهيز ملف التقرير للتنزيل."));
         reader.readAsDataURL(blob);
       });
-      const accepted = window.AndroidDownloads.saveBase64File(dataUrl, fileName, blob.type || "text/csv");
-      if (!accepted) throw new Error("تعذر إرسال التقرير إلى أداة التنزيل في التطبيق.");
-      status.textContent = "تم إرسال التقرير إلى التطبيق لحفظه في مجلد التنزيلات.";
+      const accepted = window.AndroidDownloads.saveBase64File(dataUrl, fileName, blob.type);
+      if (!accepted) throw new Error("تعذر حفظ التقرير داخل التطبيق. قد يكون حجم الملف أكبر من الحد المسموح.");
+      status.textContent = "تم إرسال ملف " + labels[format] + " إلى مجلد التنزيلات في التطبيق.";
       return;
     }
 
-    const url = URL.createObjectURL(blob), anchor = document.createElement("a");
-    anchor.href = url; anchor.download = fileName;
-    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    status.textContent = "تم إنشاء ملف CSV. عدد الصفوف يحدده الخادم وفق الفلاتر والحد الآمن.";
+    status.textContent = "تم تنزيل ملف " + labels[format] + " بنجاح.";
   } catch (error) {
     status.textContent = error && error.message ? error.message : "تعذر تجهيز ملف التقرير للتنزيل.";
   } finally {
@@ -610,12 +652,6 @@ $("out").onclick = async () => { $("out").disabled = true; try { await api("logo
 document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
 $("preset").onchange = () => { applyPreset($("preset").value); updatePeriodLabel(); loadOverview().catch(() => {}); };
 $("from").onchange = $("to").onchange = () => { $("preset").value = "custom"; $("tx-from").value = $("from").value; $("tx-to").value = $("to").value; updatePeriodLabel(); loadOverview().catch(() => {}); };
-function printManagerPage() {
-  if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
-      window.AndroidApp.printCurrentPage("تقرير نفائس الدار")) return;
-  window.print();
-}
-$("print").onclick = $("print2").onclick = printManagerPage;
 $("customer-apply").onclick = () => { customerPage = 1; loadCustomers().catch(() => {}); };
 $("search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { customerPage = 1; loadCustomers().catch(() => {}); }, 300); };
 $("tier").onchange = $("sort").onchange = () => { customerPage = 1; loadCustomers().catch(() => {}); };
@@ -628,7 +664,7 @@ $("tx-apply").onclick = () => { ledgerPage = 1; loadLedger().catch(() => {}); };
 $("tx-prev").onclick = () => { if (ledgerPage > 1) { ledgerPage--; loadLedger().catch(() => {}); } };
 $("tx-next").onclick = () => { ledgerPage++; loadLedger().catch(() => {}); };
 $("run-integrity").onclick = runIntegrity;
-document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export, button)));
+document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export, button.dataset.format || "csv", button)));
 const today = datePartsInShop(); $("to").value = today; $("from").value = monthStart(today); $("preset").value = "month";
 api("session").then(start).catch((error) => { if (error.status === 401) setMessage(""); });
 </script>

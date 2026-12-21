@@ -44,7 +44,7 @@ ${navigation}
 </section>
 
 <style data-pwa-styles>
-  body { padding-bottom: 172px !important; }
+  body { padding-bottom: 112px !important; }
   .pwa-dock {
     position: fixed; z-index: 1000; left: 50%;
     bottom: calc(10px + env(safe-area-inset-bottom));
@@ -85,27 +85,14 @@ ${navigation}
   .app-update-banner button { flex: 0 0 auto; min-height: 42px; padding: 8px 12px; white-space: nowrap; }
   .app-update-banner button:disabled { opacity: .65; }
   .app-contact-footer {
-    position: fixed;
-    z-index: 1002;
-    inset-inline: 12px;
-    bottom: calc(84px + env(safe-area-inset-bottom));
-    width: min(680px, calc(100% - 24px));
-    min-height: 42px;
-    margin-inline: auto;
-    padding: 8px 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    border: 1px solid rgba(139, 98, 52, .24);
-    border-radius: 999px;
-    background: rgba(255, 253, 249, .98);
-    box-shadow: 0 6px 20px rgba(37, 26, 18, .14);
+    width: min(680px, calc(100% - 28px));
+    margin: 18px auto 20px;
+    padding: 16px 12px 24px;
+    border-top: 1px solid rgba(139, 98, 52, .2);
     color: #6f5a43;
     text-align: center;
     font-size: 13px;
     font-weight: 700;
-    pointer-events: auto;
   }
   .app-contact-footer a {
     color: #76502b;
@@ -126,7 +113,6 @@ ${navigation}
   @media (min-width: 900px) {
     .pwa-dock { bottom: 16px; }
     .pwa-install-button { bottom: 90px; }
-    .app-contact-footer { bottom: 96px; }
   }
   @media (max-width: 380px) {
     .pwa-dock { width: calc(100% - 12px); gap: 2px; padding: 6px; }

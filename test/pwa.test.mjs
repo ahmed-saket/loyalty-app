@@ -72,10 +72,12 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     const footerStart = enhanced.indexOf(".app-contact-footer {");
     const footerEnd = enhanced.indexOf("}", footerStart);
     const footerCss = enhanced.slice(footerStart, footerEnd + 1);
-    assert.ok(footerCss.includes("position: fixed"), "the contact footer must stay visible in the opening viewport");
-    assert.ok(footerCss.includes("bottom: calc(84px"), "the contact footer must sit above the navigation dock");
-    assert.ok(enhanced.includes("body { padding-bottom: 172px !important; }"),
-      "page content must reserve space below the fixed contact footer and navigation");
+    assert.equal(footerCss.includes("position: fixed"), false,
+      "the contact footer must remain in normal document flow, not float above navigation");
+    assert.ok(footerCss.includes("margin: 18px auto 20px"),
+      "the contact footer must follow the page content with normal spacing");
+    assert.ok(enhanced.includes("body { padding-bottom: 112px !important; }"),
+      "page content must reserve space for the bottom navigation only");
     assert.ok(enhanced.includes("0918574829"), "the contact number must be visible");
     assert.equal(enhanced.includes('id="pwa-update-banner"'), false);
     assert.ok(enhanced.includes('nativeBridge.downloadAndInstall'));

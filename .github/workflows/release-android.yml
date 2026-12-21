@@ -1,0 +1,127 @@
+name: Release Nafais Al Dar Android App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Release version, for example 1.1.0"
+        required: true
+        default: "1.1.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nafaes-aldaar-android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish Android update
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android 16 SDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          set +o pipefail
+          yes | sdkmanager --licenses
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Determine version and prepare signing key
+        id: release
+        env:
+          VERSION_NAME_INPUT: ${{ inputs.version_name }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="$VERSION_NAME_INPUT"
+          fi
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Version name must look like 1.2.3."
+            exit 1
+          fi
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD in GitHub Actions secrets before publishing an update."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/nafaes-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ steps.release.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle --no-daemon --stacktrace -p android assembleRelease \
+            -PappVersionCode="${{ steps.release.outputs.version_code }}" \
+            -PappVersionName="${{ steps.release.outputs.version_name }}"
+
+      - name: Verify signature and create update manifest
+        id: package
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          mkdir -p release
+          cp "$APK" release/nafaes-aldaar-release.apk
+          cat > release/app-update.json <<EOF
+          {
+            "version_code": ${{ steps.release.outputs.version_code }},
+            "version_name": "${{ steps.release.outputs.version_name }}",
+            "sha256": "$SHA256",
+            "release_notes": "تحديث نفائس الدار: تحسينات في الطباعة، التحديث داخل التطبيق، وتجربة الاستخدام."
+          }
+          EOF
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Publish signed in-app update
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.release.outputs.version_name }}
+          name: Nafais Al Dar v${{ steps.release.outputs.version_name }}
+          target_commitish: main
+          generate_release_notes: true
+          files: |
+            release/nafaes-aldaar-release.apk
+            release/app-update.json
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nafaes-release.jks"

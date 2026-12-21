@@ -29,7 +29,12 @@ test("dashboard cards can shrink and wrap long values on narrow screens", () => 
   assert.match(html, /minmax\(min\(100%,160px\),1fr\)/);
 });
 
-test("manager reports use the native Android download bridge and retain browser downloads", () => {
+test("manager reports use chunked Android transfers and retain compatibility fallbacks", () => {
+  assert.ok(html.includes("AndroidDownloads.beginReportTransfer"));
+  assert.ok(html.includes("AndroidDownloads.appendReportTransferChunk"));
+  assert.ok(html.includes("AndroidDownloads.finishReportTransfer"));
+  assert.ok(html.includes("const chunkSize = 48 * 1024"));
+  assert.ok(html.includes("blob.slice(offset, offset + chunkSize).arrayBuffer()"));
   assert.ok(html.includes("AndroidDownloads.saveBase64File"));
   assert.ok(html.includes("reader.readAsDataURL(blob)"));
   assert.ok(html.includes("window.setTimeout(() => URL.revokeObjectURL(url), 60000)"));

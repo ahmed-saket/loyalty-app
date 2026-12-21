@@ -373,7 +373,10 @@ public class MainActivity extends Activity {
     private void registerAppUpdateDownloadReceiver() {
         IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(appUpdateDownloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            // DownloadManager broadcasts from its privileged provider process, not the app UID.
+            // This receiver is safe to export because it checks the active download ID, status,
+            // and the release SHA-256 before passing anything to the package installer.
+            registerReceiver(appUpdateDownloadReceiver, filter, Context.RECEIVER_EXPORTED);
         } else {
             registerReceiver(appUpdateDownloadReceiver, filter);
         }

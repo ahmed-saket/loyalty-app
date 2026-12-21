@@ -84,7 +84,11 @@ dialog h3{margin:6px 0 12px;font-size:19px}
  main,#login{width:calc(100% - 24px)}#login{margin:5vh auto 14px;padding:18px;flex-direction:column;align-items:stretch}
  #app{padding:13px;border-radius:17px}.toolbar,.bar{align-items:stretch}.toolbar input,.toolbar select,.toolbar button,.bar input,.bar select,.bar button{width:100%;min-width:0}
  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{min-width:0;min-height:83px;padding:10px}.kpi b{font-size:clamp(14px,4vw,16px)}
- .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{width:100%}
+ .tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:6px}
+ .tabs::-webkit-scrollbar{display:none}
+ .tabs button{flex:0 0 auto;width:auto;min-width:max-content;min-height:44px;white-space:nowrap}
+ .report-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .report-actions button{min-width:0;min-height:68px;padding:10px;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
  dialog{padding:14px}
 }
 @media(max-width:380px){.kpis{grid-template-columns:1fr}}
@@ -565,12 +569,27 @@ async function downloadReport(type, button) {
     }
     const blob = await response.blob();
     if ($("app").hidden) return;
+    const fileName = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
+    if (window.AndroidDownloads && typeof window.AndroidDownloads.saveBase64File === "function") {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("تعذر تجهيز ملف التقرير للتنزيل."));
+        reader.readAsDataURL(blob);
+      });
+      const accepted = window.AndroidDownloads.saveBase64File(dataUrl, fileName, blob.type || "text/csv");
+      if (!accepted) throw new Error("تعذر إرسال التقرير إلى أداة التنزيل في التطبيق.");
+      status.textContent = "تم إرسال التقرير إلى التطبيق لحفظه في مجلد التنزيلات.";
+      return;
+    }
+
     const url = URL.createObjectURL(blob), anchor = document.createElement("a");
-    anchor.href = url; anchor.download = "nafaes-" + type + "-" + datePartsInShop() + ".csv";
-    document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
+    anchor.href = url; anchor.download = fileName;
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     status.textContent = "تم إنشاء ملف CSV. عدد الصفوف يحدده الخادم وفق الفلاتر والحد الآمن.";
-  } catch {
-    status.textContent = "تعذر الاتصال بالخادم.";
+  } catch (error) {
+    status.textContent = error && error.message ? error.message : "تعذر تجهيز ملف التقرير للتنزيل.";
   } finally {
     if (button) button.disabled = false;
   }

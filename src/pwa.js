@@ -18,7 +18,7 @@ function bodyMarkup(audience) {
   <a href="/" data-pwa-route="/" aria-label="بطاقة العميل"><span aria-hidden="true">▣</span><small>بطاقة العميل</small></a>
   <a href="/register" data-pwa-route="/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>`
     : `
-  <a href="/internal/card" data-pwa-route="/internal/card" aria-label="بطاقات العملاء"><span aria-hidden="true">▣</span><small>بطاقات العملاء</small></a>
+  <a href="/internal/card" data-pwa-route="/internal/card" aria-label="بطاقات العملاء"><span aria-hidden="true">▣</span><small>البطاقات</small></a>
   <a href="/internal/register" data-pwa-route="/internal/register" aria-label="تسجيل عميل"><span aria-hidden="true">＋</span><small>التسجيل</small></a>
   <a href="/staff" data-pwa-route="/staff" aria-label="واجهة الكاشير"><span aria-hidden="true">▤</span><small>الكاشير</small></a>
   <a href="/manager" data-pwa-route="/manager" aria-label="لوحة المدير"><span aria-hidden="true">⚙</span><small>المدير</small></a>`;
@@ -61,6 +61,11 @@ ${navigation}
   }
   .pwa-install-button:focus-visible, .pwa-dock a:focus-visible { outline: 3px solid #d8b875; outline-offset: 3px; }
   @media (min-width: 900px) { .pwa-dock { bottom: 16px; } .pwa-install-button { bottom: 90px; } }
+  @media (max-width: 380px) {
+    .pwa-dock { width: calc(100% - 12px); gap: 2px; padding: 6px; }
+    .pwa-dock a { min-height: 48px; }
+    .pwa-dock a small { font-size: 9px; }
+  }
   @media (prefers-reduced-motion: reduce) { .pwa-dock, .pwa-install-button { transition: none !important; } }
 </style>
 <script data-pwa-runtime>

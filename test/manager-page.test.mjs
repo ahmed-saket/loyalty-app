@@ -28,3 +28,14 @@ test("dashboard cards can shrink and wrap long values on narrow screens", () => 
   assert.match(html, /overflow-wrap:anywhere;word-break:break-word/);
   assert.match(html, /minmax\(min\(100%,160px\),1fr\)/);
 });
+
+test("manager reports use the native Android download bridge and retain browser downloads", () => {
+  assert.ok(html.includes("AndroidDownloads.saveBase64File"));
+  assert.ok(html.includes("reader.readAsDataURL(blob)"));
+  assert.ok(html.includes("window.setTimeout(() => URL.revokeObjectURL(url), 60000)"));
+});
+
+test("mobile manager tabs scroll horizontally and report buttons fit narrow screens", () => {
+  assert.ok(html.includes(".tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto"));
+  assert.ok(html.includes(".report-actions{grid-template-columns:repeat(2,minmax(0,1fr))"));
+});

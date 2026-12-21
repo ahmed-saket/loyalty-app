@@ -17,3 +17,11 @@ test("shared UI script modules remain available", () => {
   assert.match(qrEncoderScriptBlock(), /function buildQrSvg/);
   assert.match(whatsappShareScriptBlock(), /shareCustomerViaWhatsApp/);
 });
+
+test("cashier QR scanning has a decoder fallback when BarcodeDetector is unavailable", () => {
+  const html = staff({ brandName: "نفائس الدار", currency: "د.ل" });
+  assert.match(html, /async function ensureQrDecoder\(\)/);
+  assert.match(html, /script\.src = "\/jsQR\.js"/);
+  assert.match(html, /window\.jsQR\(frame\.data, width, height/);
+  assert.match(html, /operation-actions/);
+});

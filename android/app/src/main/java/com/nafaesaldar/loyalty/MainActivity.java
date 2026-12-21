@@ -1,21 +1,29 @@
 package com.nafaesaldar.loyalty;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.PermissionRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,12 +33,25 @@ import android.net.http.SslError;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Locale;
+
 public class MainActivity extends Activity {
     private static final String APP_HOST = "nafaes-aldaar.ahmedsaket200.workers.dev";
     private static final int FILE_CHOOSER_REQUEST = 4107;
+    private static final int CAMERA_PERMISSION_REQUEST = 4108;
+    private static final int LEGACY_STORAGE_PERMISSION_REQUEST = 4109;
+    private static final int MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
     private WebView webView;
+    private volatile String currentPageUrl;
     private ValueCallback<Uri[]> uploadMessage;
+    private PermissionRequest pendingCameraPermissionRequest;
+    private byte[] pendingLegacyReportBytes;
+    private String pendingLegacyReportName;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -128,8 +149,15 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                currentPageUrl = url;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                currentPageUrl = url;
                 // The website already runs as an installed app inside this APK.
                 view.evaluateJavascript(
                         "(function(){var b=document.getElementById('pwa-install-button');if(b)b.hidden=true;})();",
@@ -139,6 +167,42 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (!isTrustedAppOrigin(request.getOrigin())) {
+                        request.deny();
+                        return;
+                    }
+
+                    boolean requestsVideoCapture = false;
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
+                            requestsVideoCapture = true;
+                            break;
+                        }
+                    }
+                    if (!requestsVideoCapture) {
+                        request.deny();
+                        return;
+                    }
+
+                    if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        if (pendingCameraPermissionRequest != null) {
+                            pendingCameraPermissionRequest.deny();
+                        }
+                        pendingCameraPermissionRequest = request;
+                        requestPermissions(
+                                new String[]{Manifest.permission.CAMERA},
+                                CAMERA_PERMISSION_REQUEST
+                        );
+                        return;
+                    }
+
+                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                });
+            }
+
             @Override
             public boolean onShowFileChooser(
                     WebView view,
@@ -163,7 +227,132 @@ public class MainActivity extends Activity {
             }
         });
 
+        // The bridge is used only by the manager page to save generated CSV reports.
+        webView.addJavascriptInterface(new NativeDownloadBridge(), "AndroidDownloads");
         webView.setDownloadListener(createDownloadListener());
+    }
+
+    private boolean isTrustedAppOrigin(Uri origin) {
+        return origin != null
+                && "https".equalsIgnoreCase(origin.getScheme())
+                && APP_HOST.equalsIgnoreCase(origin.getHost());
+    }
+
+    private boolean isTrustedAppUrl(String value) {
+        if (value == null) return false;
+        return isTrustedAppOrigin(Uri.parse(value));
+    }
+
+    private boolean isTrustedManagerPage() {
+        String current = currentPageUrl;
+        return isTrustedAppUrl(current) && "/manager".equals(Uri.parse(current).getPath());
+    }
+
+    private final class NativeDownloadBridge {
+        @JavascriptInterface
+        public boolean saveBase64File(String dataUrl, String fileName, String mimeType) {
+            if (!isTrustedManagerPage() || dataUrl == null || dataUrl.length() > 14_000_000) {
+                return false;
+            }
+
+            int separator = dataUrl.indexOf(',');
+            if (separator <= 0) return false;
+            String metadata = dataUrl.substring(0, separator).toLowerCase(Locale.ROOT);
+            if (!metadata.startsWith("data:text/csv") || !metadata.contains(";base64")) {
+                return false;
+            }
+
+            try {
+                byte[] bytes = Base64.decode(dataUrl.substring(separator + 1), Base64.DEFAULT);
+                if (bytes.length == 0 || bytes.length > MAX_REPORT_BYTES) return false;
+
+                String safeName = fileName == null ? "nafaes-report.csv"
+                        : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (safeName.isEmpty()) safeName = "nafaes-report.csv";
+                if (!safeName.toLowerCase(Locale.ROOT).endsWith(".csv")) safeName += ".csv";
+
+                final String finalName = safeName;
+                runOnUiThread(() -> saveReportToDownloads(bytes, finalName));
+                return true;
+            } catch (IllegalArgumentException exception) {
+                return false;
+            }
+        }
+    }
+
+    private void saveReportToDownloads(byte[] bytes, String fileName) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            saveReportWithMediaStore(bytes, fileName);
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingLegacyReportBytes = bytes;
+            pendingLegacyReportName = fileName;
+            requestPermissions(
+                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    LEGACY_STORAGE_PERMISSION_REQUEST
+            );
+            return;
+        }
+
+        writeLegacyReport(bytes, fileName);
+    }
+
+    private void saveReportWithMediaStore(byte[] bytes, String fileName) {
+        Uri reportUri = null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+            reportUri = getContentResolver().insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    values
+            );
+            if (reportUri == null) throw new IOException("Could not create the download file.");
+
+            try (OutputStream output = getContentResolver().openOutputStream(reportUri)) {
+                if (output == null) throw new IOException("Could not open the download file.");
+                output.write(bytes);
+                output.flush();
+            }
+
+            values.clear();
+            values.put(MediaStore.Downloads.IS_PENDING, 0);
+            getContentResolver().update(reportUri, values, null, null);
+            Toast.makeText(this, "تم حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+        } catch (Exception exception) {
+            if (reportUri != null) getContentResolver().delete(reportUri, null, null);
+            Toast.makeText(this, "تعذر حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void writeLegacyReport(byte[] bytes, String fileName) {
+        try {
+            File directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw new IOException("Could not create the Downloads directory.");
+            }
+            File destination = new File(directory, fileName);
+            try (FileOutputStream output = new FileOutputStream(destination)) {
+                output.write(bytes);
+                output.flush();
+            }
+            MediaScannerConnection.scanFile(
+                    this,
+                    new String[]{destination.getAbsolutePath()},
+                    new String[]{"text/csv"},
+                    null
+            );
+            Toast.makeText(this, "تم حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+        } catch (Exception exception) {
+            Toast.makeText(this, "تعذر حفظ التقرير في مجلد التنزيلات.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private boolean handleNavigation(Uri uri) {
@@ -246,6 +435,45 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode == CAMERA_PERMISSION_REQUEST) {
+            PermissionRequest pending = pendingCameraPermissionRequest;
+            pendingCameraPermissionRequest = null;
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (pending != null) {
+                if (granted && isTrustedAppOrigin(pending.getOrigin())) {
+                    pending.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                } else {
+                    pending.deny();
+                    Toast.makeText(this, "يلزم السماح باستخدام الكاميرا لمسح رمز QR.", Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
+
+        if (requestCode == LEGACY_STORAGE_PERMISSION_REQUEST) {
+            byte[] bytes = pendingLegacyReportBytes;
+            String fileName = pendingLegacyReportName;
+            pendingLegacyReportBytes = null;
+            pendingLegacyReportName = null;
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && bytes != null && fileName != null) {
+                writeLegacyReport(bytes, fileName);
+            } else {
+                Toast.makeText(this, "لم يتم منح إذن حفظ التقرير.", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) {
@@ -273,6 +501,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pendingCameraPermissionRequest != null) {
+            pendingCameraPermissionRequest.deny();
+            pendingCameraPermissionRequest = null;
+        }
+        pendingLegacyReportBytes = null;
+        pendingLegacyReportName = null;
+        currentPageUrl = null;
         if (uploadMessage != null) {
             uploadMessage.onReceiveValue(null);
             uploadMessage = null;

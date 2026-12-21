@@ -205,6 +205,10 @@ export function sharedStyles() {
       .brand-header { gap: 9px; }
       .cashier-page .row3 { grid-template-columns: 1fr; }
       .cashier-page .row2 { grid-template-columns: 1fr; }
+      .cashier-page .operation-actions { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .cashier-page .operation-actions #btn-refund { grid-column: 1 / -1; }
+      .cashier-page .scanner-frame-wrap { border-width: 3px; border-radius: 14px; }
+      .cashier-page video.cam-preview { max-height: 42vh; min-height: 200px; }
       .cashier-page .brand-header { align-items: flex-start; }
       .cashier-page .brand-header > div:last-child { flex-wrap: wrap; justify-content: flex-end; }
     }

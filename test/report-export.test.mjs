@@ -84,5 +84,8 @@ test("PDF report renderer creates a paginated PDF without invoking browser print
   assert.match(body, /\/Count 2/);
   assert.match(body, /\/Subtype \/Image/);
   assert.match(body, /startxref/);
+  const contentStream = body.match(/\/Length (\d+) >>\nstream\n(q [^\r\n]*Q\n)endstream/);
+  assert.ok(contentStream, "PDF page content stream must be present");
+  assert.equal(Number(contentStream[1]), new TextEncoder().encode(contentStream[2]).length);
   assert.equal(source.includes("window.print"), false);
 });

@@ -1,4 +1,5 @@
 import { sha256Hex } from "./auth.js";
+import { toXlsx } from "./export-formats.js";
 import { normalizePhone } from "./qr.js";
 import { renderManagerPage } from "./manager-page.js";
 
@@ -245,7 +246,7 @@ export function toCsv(headers, rows) {
   return "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
-async function exportReport(reportType, query, sql, timeZone) {
+async function exportReport(reportType, query, sql, timeZone, format = "csv") {
   let headers = [];
   let rows = [];
   let auditFilters = {};
@@ -312,6 +313,7 @@ async function exportReport(reportType, query, sql, timeZone) {
     return { error: "نوع التقرير غير معروف.", status: 404 };
   }
 
+  auditFilters.export_format = format;
   await sql(
     "INSERT INTO manager_audit_events (event_type,report_type,filter_summary,row_count) VALUES ('CSV_EXPORT',$1,$2::jsonb,$3)",
     [reportType,JSON.stringify(auditFilters),rows.length]
@@ -473,16 +475,51 @@ export async function handleManager(request, {
 
   if (path.startsWith("/api/manager/export/")) {
     const reportType = path.slice("/api/manager/export/".length);
-    const report = await exportReport(reportType, query, sql, businessTimeZone);
+    const format = query.get("format") || "csv";
+    if (!["csv", "xlsx", "pdf"].includes(format)) {
+      return json({ error: "صيغة التصدير غير مدعومة." }, 400);
+    }
+
+    const report = await exportReport(reportType, query, sql, businessTimeZone, format);
     if (report.error) return json({ error: report.error }, report.status || 400);
+
+    const dateStamp = new Date().toISOString().slice(0,10);
+    const filename = "nafaes-" + reportType + "-" + dateStamp + "." + format;
+    if (format === "pdf") {
+      const titles = {
+        customers: "تقرير العملاء",
+        transactions: "سجل العمليات",
+        financial: "ملخص النشاط المالي",
+        loyalty: "ملخص نشاط الولاء",
+        tiers: "توزيع مستويات العملاء",
+      };
+      return json({
+        report_type: reportType,
+        title: titles[reportType] || "تقرير نفائس الدار",
+        generated_at: new Date().toISOString(),
+        headers: report.headers,
+        rows: report.rows,
+      }, 200, { "Cache-Control": "no-store, private" });
+    }
+
+    if (format === "xlsx") {
+      return new Response(toXlsx(report.headers, report.rows), {
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": 'attachment; filename="' + filename + '"' ,
+          "Cache-Control": "no-store, private",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     const body = toCsv(report.headers, report.rows);
-    const filename = "nafaes-" + reportType + "-" + new Date().toISOString().slice(0,10) + ".csv";
     if (typeof csv === "function") return csv(body, filename);
     return new Response(body, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": "attachment; filename=" + filename,
-        "Cache-Control": "no-store",
+        "Content-Disposition": 'attachment; filename="' + filename + '"' ,
+        "Cache-Control": "no-store, private",
       },
     });
   }

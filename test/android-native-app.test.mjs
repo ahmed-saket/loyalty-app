@@ -81,6 +81,7 @@ test("production Android release fails closed and verifies stable package and si
   assert.ok(releaseWorkflow.includes("LATEST_SIGNING_CERT_SHA256"));
   assert.ok(releaseWorkflow.includes("Configured release key differs from the signer of the latest published APK"));
   assert.ok(releaseWorkflow.includes("keytool -exportcert"));
+  assert.ok(releaseWorkflow.includes("CN=Android Debug"));
   assert.ok(releaseWorkflow.includes('verify --print-certs'));
   assert.ok(releaseWorkflow.includes('aapt" dump badging'));
   assert.ok(releaseWorkflow.includes("com.nafaesaldar.loyalty"));

@@ -86,3 +86,11 @@ test("app update endpoints reject non-GET requests", async () => {
 test("unrelated Worker routes are not handled by the app update module", async () => {
   assert.equal(await handleAppUpdate(new Request("https://app.test/api/login")), null);
 });
+
+test("release tag and manifest version must match exactly", async () => {
+  const mismatchedRelease = { ...release, tag_name: "v1.1.0" };
+  const { fetchImpl, calls } = mockFetch({ releaseValue: mismatchedRelease });
+  const response = await handleAppUpdate(new Request("https://app.test/api/app-update/download"), fetchImpl);
+  assert.equal(response.status, 502);
+  assert.equal(calls.some((url) => url.endsWith("/nafaes-aldaar-release.apk")), false);
+});

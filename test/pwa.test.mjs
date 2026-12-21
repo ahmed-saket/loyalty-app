@@ -72,7 +72,7 @@ test("customer pages use customer-only navigation; internal pages retain all fou
     assert.ok(enhanced.includes('const INSTALL_STATE_KEY = "nafaes-pwa-installed"'));
     assert.ok(enhanced.includes('window.localStorage.getItem(INSTALL_STATE_KEY) === "1"'));
     assert.ok(enhanced.includes('rememberInstallation();'));
-    assert.ok(enhanced.includes('/NafaisAlDarNative\\//i.test(navigator.userAgent || "")'));
+    assert.ok(enhanced.includes('includes("NafaisAlDarNative/")'));
     assert.ok(enhanced.includes('.pwa-install-button[hidden] { display: none !important; }'));
     assert.ok(enhanced.indexOf('rel="manifest"') < enhanced.indexOf("</head>"));
     assert.ok(enhanced.indexOf("data-pwa-runtime") < enhanced.indexOf("</body>"));

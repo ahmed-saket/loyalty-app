@@ -31,7 +31,7 @@ The native app checks `GET /api/app-update` when it opens. When a newer signed r
 
 The Worker reads the latest public GitHub Release and only serves the fixed `nafaes-aldaar-release.apk` asset after validating the paired `app-update.json` manifest. The APK's SHA-256 value is checked again on the device before the installer is opened.
 
-The release workflow also requires its source commit to be the current `main` head, rejects an already-used release tag, requires a versionCode greater than the latest published manifest, and verifies the built APK's application ID, versionCode, versionName, and signer certificate against the configured keystore before publishing. The checksum is calculated from the final release APK copy and validated against the generated manifest. A failed check stops publication.
+The release workflow also requires its source commit to be the current `main` head at both build and publish time, rejects an already-used release tag, and requires a versionCode greater than the latest published manifest. It verifies the built APK's application ID, versionCode, and versionName. From the second signed release onward, it also verifies that the signer certificate matches the actual APK in the previous published release, so replacing the configured keystore cannot silently break in-place upgrades. The first permanent signed release establishes that signer identity. The checksum is calculated from the final release APK copy and validated against the generated manifest. A failed check stops publication.
 
 ### Required signing setup (one time)
 

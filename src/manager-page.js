@@ -597,6 +597,7 @@ async function downloadReport(type, format, button) {
   try {
     const nativeBridge = window.AndroidDownloads;
     const hasChunkedNativeBridge = nativeBridge &&
+      typeof nativeBridge.ensureReportStoragePermission === "function" &&
       typeof nativeBridge.beginReportTransfer === "function" &&
       typeof nativeBridge.appendReportTransferChunk === "function" &&
       typeof nativeBridge.finishReportTransfer === "function";

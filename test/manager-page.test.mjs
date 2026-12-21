@@ -30,12 +30,12 @@ test("dashboard cards can shrink and wrap long values on narrow screens", () => 
 });
 
 test("manager reports use the native Android download bridge and retain browser downloads", () => {
-  assert.match(html, /AndroidDownloads\\.saveBase64File/);
-  assert.match(html, /reader\\.readAsDataURL\\(blob\\)/);
-  assert.match(html, /setTimeout\\(\\(\\) => URL\\.revokeObjectURL\\(url\\), 60000\\)/);
+  assert.ok(html.includes("AndroidDownloads.saveBase64File"));
+  assert.ok(html.includes("reader.readAsDataURL(blob)"));
+  assert.ok(html.includes("window.setTimeout(() => URL.revokeObjectURL(url), 60000)"));
 });
 
 test("mobile manager tabs scroll horizontally and report buttons fit narrow screens", () => {
-  assert.match(html, /\\.tabs\\{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto/);
-  assert.match(html, /\\.report-actions\\{grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\)/);
+  assert.ok(html.includes(".tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto"));
+  assert.ok(html.includes(".report-actions{grid-template-columns:repeat(2,minmax(0,1fr))"));
 });

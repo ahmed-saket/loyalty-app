@@ -3,6 +3,10 @@ plugins {
 }
 
 android {
+    buildFeatures {
+        buildConfig true
+    }
+
     namespace "com.nafaesaldar.loyalty"
     compileSdk 36
 

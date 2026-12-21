@@ -1,4 +1,4 @@
-const CACHE_NAME = "nafaes-pwa-shell-v3";
+const CACHE_NAME = "nafaes-pwa-shell-v4";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [OFFLINE_URL, "/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"];
 const CACHEABLE_STATIC_PATHS = new Set(["/logo.jpg", "/pwa-icon.svg", "/pwa-icon-192.svg", "/manifest.webmanifest", "/customer-manifest.webmanifest"]);
@@ -7,8 +7,13 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

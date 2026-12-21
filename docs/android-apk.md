@@ -9,11 +9,13 @@ The Android app is a native WebView shell for the existing HTTPS website. Custom
 - Minimum Android: Android 6.0 (API 23)
 - Target Android: Android 16 (API 36)
 - Website origin: `https://nafaes-aldaar.ahmedsaket200.workers.dev`
-- Launcher icon: generated from `static/logo.jpg`, the shop's original logo.
+- Launcher icon: Android adaptive icon with a full-bleed dark-brown background and a centered gold/ivory Nafais Al Dar mark.
 
-## Printing
+## Report downloads
 
-Customer-card, registration-card and manager print buttons call Android's native `PrintManager` bridge inside the APK. In ordinary browsers they continue to use the browser print dialog. Android displays the system print screen, where the user can choose a printer or save as PDF.
+Manager CSV, Excel (XLSX), and PDF exports are saved directly to the Android Downloads collection. The WebView transfers each report in bounded 48 KB pieces instead of passing an entire Base64 file through one JavaScript bridge call. Android streams the pieces to a temporary file, verifies that the received byte count matches the original report, then publishes the complete file to Downloads. The current native transfer limit is 100 MB.
+
+In ordinary browsers, exports continue to use the browser's download behavior.
 
 ## Web/PWA updates
 
@@ -74,4 +76,4 @@ The debug APK is written to:
 
 - An internet connection is required because the app loads the live website and checks for releases over HTTPS.
 - APK updates do not change or migrate Neon database data.
-- The APK wrapper uses Android native printing and a verified in-app updater; website-only releases continue to arrive through the Worker.
+- The APK wrapper uses native report downloads and a verified in-app updater; website-only releases continue to arrive through the Worker.

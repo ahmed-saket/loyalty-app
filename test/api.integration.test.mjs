@@ -52,7 +52,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   beforeEach(async () => {
     await db.query(
       "TRUNCATE customers, transactions, customer_qr_history, staff_sessions, " +
-      "staff_pin_attempts, registration_rate_limits, manager_sessions, staff_security_config RESTART IDENTITY CASCADE"
+      "staff_pin_attempts, customer_pin_attempts, registration_rate_limits, manager_sessions, staff_security_config RESTART IDENTITY CASCADE"
     );
   });
 
@@ -295,7 +295,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   test("database outage returns a generic error", async () => {
     const res = await worker.fetch(new Request("https://app.test/api/login", {
-      method: "POST", body: JSON.stringify({ phone: "0910000000" }),
+      method: "POST", body: JSON.stringify({ phone: "0910000000", pin: "246810" }),
     }), { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" });
     assert.equal(res.status, 500);
     assert.doesNotMatch(await res.text(), /ECONNREFUSED|127\.0\.0\.1/);

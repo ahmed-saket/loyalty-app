@@ -72,8 +72,8 @@ export function renderRegistrationPage({ brandName, currency }) {
           <div id="s-qr-wrap" class="qr-canvas-wrap"></div>
           <div class="muted" style="margin-top:10px;line-height:1.6">
             اعرض رمز QR للكاشير عند الشراء. يتم حفظ البطاقة في حسابك المحمي برمز PIN.
+          </div>
         </div>
-      </div>
       </div>
 
       <div class="nav-row" style="margin-top:18px">

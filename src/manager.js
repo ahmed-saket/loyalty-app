@@ -351,7 +351,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     if (range.error) return range;
     const [summary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
     if (reportType === "financial") {
-      headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","إجمالي المبلغ المحصل","المبالغ المحصلة المرتجعة","صافي المبيعات الفعلية","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
+      headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","إجمالي المبلغ المحصل","المبالغ المحصلة المرتجعة","صافي المبيعات الفعلية (من الفواتير المسجلة فقط)","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
       rows = [[range.from,range.to,summary.eligible_purchase_value,summary.eligible_purchase_refunds,summary.net_eligible_purchase_value,summary.gross_amount_collected,summary.amount_collected_refunded,summary.actual_net_sales,summary.purchase_count,summary.average_eligible_purchase_value,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
     } else {
       headers = ["الفترة من","الفترة إلى","النقاط المكتسبة من المشتريات","هدية التسجيل","النقاط المستبدلة","النقاط المستعادة","النقاط المكتسبة المعكوسة","صافي حركة النقاط","النقاط الحالية المحتفظ بها","عدد القسائم الصادرة","القيمة الاسمية للقسائم","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];

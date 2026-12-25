@@ -304,21 +304,18 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
   }
 
   return runTx(txRunner, async (query) => {
-    const locked = await query(
-      "SELECT * FROM customers WHERE id = $1 FOR UPDATE",
-      [customerId]
-    );
+    const locked = await query("SELECT * FROM customers WHERE id = $1 FOR UPDATE", [customerId]);
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
 
     const txLookup = targetTxId
       ? await query(
-          "SELECT id, customer_id, tx_type, amount_lyd, points_delta FROM transactions " +
-          "WHERE id = $1 AND customer_id = $2 FOR UPDATE",
-          [targetTxId, customerId]
+          "SELECT id,customer_id,tx_type,amount_lyd,points_delta,invoice_id FROM transactions " +
+          "WHERE id=$1 AND customer_id=$2 FOR UPDATE",
+          [targetTxId,customerId]
         )
       : await query(
-          "SELECT id, customer_id, tx_type, amount_lyd, points_delta FROM transactions " +
-          "WHERE customer_id = $1 AND tx_type IN ('EARN', 'REDEEM') " +
+          "SELECT id,customer_id,tx_type,amount_lyd,points_delta,invoice_id FROM transactions " +
+          "WHERE customer_id=$1 AND tx_type IN ('EARN','REDEEM') " +
           "ORDER BY id DESC LIMIT 1 FOR UPDATE",
           [customerId]
         );
@@ -327,17 +324,99 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
       throw Object.assign(new Error("لم يتم العثور على عملية قابلة للعكس لهذا العميل."), { status: 404 });
     }
     const origTx = txLookup.rows[0];
-    if (Number(origTx.customer_id) !== Number(customerId)
-        || (origTx.tx_type !== "EARN" && origTx.tx_type !== "REDEEM")) {
+    if (Number(origTx.customer_id) !== Number(customerId) ||
+        (origTx.tx_type !== "EARN" && origTx.tx_type !== "REDEEM")) {
       throw Object.assign(new Error("لا يمكن عكس هذه العملية أو أنها لا تخص هذا العميل."), { status: 400 });
     }
 
     const existingReversal = await query(
-      "SELECT id FROM transactions WHERE reference_tx_id = $1 LIMIT 1",
+      "SELECT id FROM transactions WHERE reference_tx_id=$1 LIMIT 1",
       [origTx.id]
     );
     if (existingReversal.rows.length > 0) {
       throw Object.assign(new Error("تم عكس هذه العملية مسبقاً."), { status: 409 });
+    }
+
+    let invoice = null;
+    let restoredVoucherCents = 0n;
+    if (origTx.tx_type === "EARN" && origTx.invoice_id) {
+      const invoiceRows = await query(
+        "SELECT * FROM sales_invoices WHERE id=$1 AND customer_id=$2 FOR UPDATE",
+        [origTx.invoice_id,customerId]
+      );
+      invoice = invoiceRows.rows[0] || null;
+      if (!invoice || invoice.status !== "COMPLETED") {
+        throw Object.assign(new Error("الفاتورة غير متاحة للمرتجع أو سبق إرجاعها."), { status: 409 });
+      }
+
+      const applications = await query(
+        "SELECT va.id,va.voucher_id,va.amount_lyd,va.refunded_lyd,v.remaining_value_lyd," +
+        "v.face_value_lyd,v.status FROM voucher_applications va " +
+        "JOIN vouchers v ON v.id=va.voucher_id WHERE va.invoice_id=$1 FOR UPDATE OF va,v",
+        [invoice.id]
+      );
+      for (const application of applications.rows) {
+        const amount = moneyToCents(application.amount_lyd) - moneyToCents(application.refunded_lyd || 0);
+        if (amount <= 0n) continue;
+        const previous = moneyToCents(application.remaining_value_lyd);
+        const face = moneyToCents(application.face_value_lyd);
+        const next = previous + amount;
+        if (next > face) {
+          throw Object.assign(new Error("تعذر إعادة رصيد القسيمة بسبب اختلاف في سجل الرصيد. لم يتم تنفيذ المرتجع."), { status: 409 });
+        }
+        const status = next === face ? "AVAILABLE" : "PARTIALLY_USED";
+        await query(
+          "UPDATE vouchers SET remaining_value_lyd=$1::numeric,status=$2 WHERE id=$3",
+          [formatCents(next),status,application.voucher_id]
+        );
+        await query(
+          "UPDATE voucher_applications SET refunded_lyd=amount_lyd WHERE id=$1",
+          [application.id]
+        );
+        await query(
+          "INSERT INTO voucher_events (event_id,voucher_id,customer_id,event_type,amount_lyd," +
+          "previous_balance_lyd,new_balance_lyd,invoice_id,operation_id,actor_role) " +
+          "VALUES ($1,$2,$3,'REFUNDED',$4::numeric,$5::numeric,$6::numeric,$7,$8,'CASHIER')",
+          [crypto.randomUUID(),application.voucher_id,customerId,formatCents(amount),
+           formatCents(previous),formatCents(next),invoice.id,
+           "INVOICE_REFUND:" + invoice.id + ":" + application.voucher_id]
+        );
+        restoredVoucherCents += amount;
+      }
+    }
+
+    let cancelledVoucherCents = 0n;
+    if (origTx.tx_type === "REDEEM") {
+      const issued = await query(
+        "SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status FROM vouchers " +
+        "WHERE source_transaction_id=$1 FOR UPDATE",
+        [origTx.id]
+      );
+      for (const voucher of issued.rows) {
+        const face = moneyToCents(voucher.face_value_lyd);
+        const remaining = moneyToCents(voucher.remaining_value_lyd);
+        if (remaining !== face || voucher.status === "CANCELLED") {
+          throw Object.assign(
+            new Error("لا يمكن عكس إصدار القسيمة بعد استخدامها. أعد قيمة القسيمة عبر مرتجع الفاتورة أولاً."),
+            { status: 409 }
+          );
+        }
+      }
+      for (const voucher of issued.rows) {
+        const face = moneyToCents(voucher.face_value_lyd);
+        await query(
+          "UPDATE vouchers SET remaining_value_lyd=0,status='CANCELLED' WHERE id=$1",
+          [voucher.id]
+        );
+        await query(
+          "INSERT INTO voucher_events (event_id,voucher_id,customer_id,event_type,amount_lyd," +
+          "previous_balance_lyd,new_balance_lyd,operation_id,actor_role) " +
+          "VALUES ($1,$2,$3,'CANCELLED',$4::numeric,$5::numeric,0,$6,'CASHIER')",
+          [crypto.randomUUID(),voucher.id,customerId,formatCents(face),formatCents(face),
+           "REDEEM_REFUND:" + origTx.id + ":" + voucher.id]
+        );
+        cancelledVoucherCents += face;
+      }
     }
 
     const reversalDelta = -Number(origTx.points_delta || 0);
@@ -345,7 +424,7 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
     const nextPoints = currentPoints + reversalDelta;
     if (!Number.isSafeInteger(nextPoints) || nextPoints < 0) {
       throw Object.assign(
-        new Error("لا يمكن عكس عملية الشراء لأن بعض النقاط المكتسبة قد استُخدمت بالفعل. لم يتم إجراء أي تغيير."),
+        new Error("لا يمكن عكس العملية لأن بعض النقاط قد استُخدمت بالفعل. لم يتم إجراء أي تغيير."),
         { status: 409 }
       );
     }
@@ -359,43 +438,50 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
       throw Object.assign(new Error("تعذر التحقق من إنفاق العميل. لم يتم إجراء أي تغيير."), { status: 409 });
     }
     if (nextSpentCents < 0n) {
-      throw Object.assign(new Error("لا يمكن عكس قيمة الشراء لأن إجمالي الإنفاق المسجل غير كافٍ. يلزم إجراء مطابقة للبيانات."), { status: 409 });
+      throw Object.assign(new Error("لا يمكن عكس قيمة الشراء لأن إجمالي الإنفاق المسجل غير كافٍ."), { status: 409 });
     }
 
     const tierInfo = computeTier(nextPoints);
     const updated = await query(
-      "UPDATE customers SET points = $1, total_spent_lyd = $2::numeric, tier = $3 " +
-      "WHERE id = $4 RETURNING *",
-      [nextPoints, formatCents(nextSpentCents), tierInfo.tier, customerId]
+      "UPDATE customers SET points=$1,total_spent_lyd=$2::numeric,tier=$3 WHERE id=$4 RETURNING *",
+      [nextPoints,formatCents(nextSpentCents),tierInfo.tier,customerId]
     );
 
-    const refundNote = String(note || "").trim() || ("عكس عملية #" + origTx.id + " (" + origTx.tx_type + ")");
+    const refundNote = String(note || "").trim() ||
+      ("عكس عملية #" + origTx.id + " (" + origTx.tx_type + ")");
     let tx;
     try {
       const inserted = await query(
-        "INSERT INTO transactions (customer_id, tx_type, amount_lyd, points_delta, note, reference_tx_id) " +
-        "VALUES ($1, 'REFUND', $2::numeric, $3, $4, $5) " +
-        "RETURNING id, customer_id, tx_type, amount_lyd, points_delta, note, reference_tx_id, created_at",
-        [customerId, formatCents(moneyToCents(origTx.amount_lyd)), reversalDelta, refundNote, origTx.id]
+        "INSERT INTO transactions (customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id,invoice_id) " +
+        "VALUES ($1,'REFUND',$2::numeric,$3,$4,$5,$6) " +
+        "RETURNING id,customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id,invoice_id,created_at",
+        [customerId,formatCents(moneyToCents(origTx.amount_lyd)),reversalDelta,refundNote,origTx.id,origTx.invoice_id || null]
       );
       tx = inserted.rows[0];
     } catch (err) {
-      if (err && err.code === "23505") {
-        throw Object.assign(new Error("تم عكس هذه العملية مسبقاً."), { status: 409 });
-      }
+      if (err && err.code === "23505") throw Object.assign(new Error("تم عكس هذه العملية مسبقاً."), { status: 409 });
       if (err && err.code === "23514") {
-        throw Object.assign(
-          new Error("قيد قاعدة البيانات يمنع تسجيل المرتجع (REFUND). يرجى التحقق من ترحيلات قاعدة البيانات."),
-          { status: 503 }
-        );
+        throw Object.assign(new Error("قيد قاعدة البيانات يمنع تسجيل المرتجع (REFUND). يرجى التحقق من ترحيلات قاعدة البيانات."), { status: 503 });
       }
       throw err;
+    }
+
+    if (invoice) {
+      await query("UPDATE sales_invoices SET status='REFUNDED' WHERE id=$1", [invoice.id]);
+      await query(
+        "INSERT INTO invoice_refunds (invoice_id,refund_transaction_id,operation_id,cash_refunded_lyd,voucher_restored_lyd,created_by) " +
+        "VALUES ($1,$2,$3,$4::numeric,$5::numeric,'CASHIER')",
+        [invoice.id,tx.id,crypto.randomUUID(),formatCents(moneyToCents(invoice.amount_collected_lyd)),
+         formatCents(restoredVoucherCents)]
+      );
     }
 
     return {
       customer: updated.rows[0],
       reversedPoints: reversalDelta,
       reversedTxId: origTx.id,
+      restoredVoucherLyd: Number(restoredVoucherCents) / 100,
+      cancelledVoucherLyd: Number(cancelledVoucherCents) / 100,
       transaction: tx,
     };
   });

@@ -81,12 +81,18 @@ export async function createSaleInvoice(txRunner, {
         "FROM transactions WHERE operation_id=$1",
         [cleanOperationId]
       );
+      const customerVouchers = await query(
+        "SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at " +
+        "FROM vouchers WHERE customer_id=$1 ORDER BY issued_at DESC,id DESC",
+        [customerId]
+      );
       return {
         invoice: prior,
         transaction: txRows.rows[0] || null,
         customer: locked.rows[0],
         earnedPoints: Number(txRows.rows[0]?.points_delta || 0),
         voucherAppliedLyd: Number(prior.voucher_discount_lyd || 0),
+        vouchers: customerVouchers.rows,
         duplicate: true,
       };
     }
@@ -182,6 +188,12 @@ export async function createSaleInvoice(txRunner, {
       );
     }
 
+    const customerVouchers = await query(
+      "SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at " +
+      "FROM vouchers WHERE customer_id=$1 ORDER BY issued_at DESC,id DESC",
+      [customerId]
+    );
+
     return {
       invoice,
       transaction: insertedTx.rows[0],
@@ -189,6 +201,7 @@ export async function createSaleInvoice(txRunner, {
       earnedPoints,
       voucherAppliedLyd: Number(voucherApplied) / 100,
       voucherRemainingLyd: voucher ? Number(moneyToCents(voucher.remaining_value_lyd) - voucherApplied) / 100 : 0,
+      vouchers: customerVouchers.rows,
       duplicate: false,
     };
   });

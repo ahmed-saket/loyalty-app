@@ -18,7 +18,12 @@ test("decimal-safe money and points calculations preserve two-decimal values", (
   assert.equal(roundMoney("10.105"), 10.11);
   assert.equal(roundMoney("0.1").toFixed(2), "0.10");
   assert.equal(roundMoney("0.2").toFixed(2), "0.20");
+  assert.equal(calculateEarnedPoints("4.99", "1", 1), 0);
+  assert.equal(calculateEarnedPoints("5.00", "1", 1), 1);
+  assert.equal(calculateEarnedPoints("9.99", "1", 1), 1);
+  assert.equal(calculateEarnedPoints("10.00", "1", 1), 2);
   assert.equal(calculateEarnedPoints("10.10", "1", 2), 4);
+  assert.equal(calculateEarnedPoints("14.99", "1", 2), 4);
 });
 
 test("EARN uses operation ID as an idempotent key and rejects changed payloads", async () => {
@@ -118,6 +123,7 @@ test("REFUND of REDEEM restores points without changing lifetime purchase spendi
       return { rows: [{ id: 9, customer_id: 3, tx_type: "REDEEM", amount_lyd: "20.00", points_delta: -200 }] };
     }
     if (sql.includes("WHERE reference_tx_id")) return { rows: [] };
+    if (sql.includes("FROM vouchers") && sql.includes("source_transaction_id")) return { rows: [] };
     if (sql.includes("UPDATE customers")) {
       customer = { ...customer, points: params[0], total_spent_lyd: params[1], tier: params[2] };
       return { rows: [{ ...customer }] };
@@ -234,6 +240,9 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
       }
       if (sql.includes("FROM transactions WHERE operation_id")) {
         return { rows: working.transactions.filter((tx) => tx.operation_id === params[0]) };
+      }
+      if (sql.includes("FROM vouchers") && sql.includes("issue_operation_id")) {
+        return { rows: working.vouchers.filter((voucher) => voucher.issue_operation_id === params[0]) };
       }
       if (sql.includes("UPDATE customers")) {
         working.customer = { ...working.customer, points: params[0], tier: params[1] };

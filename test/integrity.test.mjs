@@ -7,12 +7,23 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
   calculateEarnedPoints,
+  isJanuary2027RegistrationBonusEligible,
+  JANUARY_2027_REGISTRATION_BONUS_POINTS,
   roundMoney,
 } from "../src/loyalty.js";
 import { ensureCustomerQr, identifyCustomer } from "../src/qr.js";
 import { renderCustomerPage, renderRegistrationPage, renderStaffPage } from "../src/ui.js";
 
 const operationId = "22222222-2222-4222-8222-222222222222";
+
+test("January 2027 registration bonus has inclusive January dates only", () => {
+  assert.equal(JANUARY_2027_REGISTRATION_BONUS_POINTS, 25);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-01"), true);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-31"), true);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2026-12-31"), false);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-02-01"), false);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-00"), false);
+});
 
 test("decimal-safe money and points calculations preserve two-decimal values", () => {
   assert.equal(roundMoney("10.105"), 10.11);

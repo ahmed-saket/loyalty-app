@@ -539,8 +539,8 @@ async function openCustomer(id) {
     [
       ["الهاتف",c.phone],["البريد",c.email],["تاريخ الميلاد",dateOnly(c.date_of_birth)],["تاريخ التسجيل",day(c.created_at)],
       ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["المشتريات المؤهلة المسجلة",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
-      ["حالة QR",c.qr_status],["قيمة المشتريات المؤهلة للولاء",money(a.gross_purchases),fullMoney(a.gross_purchases)],
-      ["مرتجعات المشتريات",money(a.purchase_refunds),fullMoney(a.purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
+      ["حالة QR",c.qr_status],["قيمة المشتريات المؤهلة للولاء",money(a.eligible_purchases),fullMoney(a.eligible_purchases)],
+      ["مرتجعات المشتريات",money(a.eligible_purchase_refunds),fullMoney(a.eligible_purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
       ["الاستبدالات",money(a.redemptions),fullMoney(a.redemptions)],["آخر نشاط",day(a.last_activity)]
     ].map((pair) => profileField(pair[0],pair[1],pair[2])).join("") + "</div>" +
     "<h3>سجل عمليات العميل</h3><div class='wrap'><table id='profile-transactions'></table></div>" +
@@ -600,9 +600,9 @@ async function loadLedger() {
     ].join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");
   const t = data.totals || {};
   $("tx-totals").innerHTML = [
-    metricCard("عدد النتائج",data.total),metricCard("مشتريات",t.gross_purchases,true),metricCard("مرتجعات مشتريات",t.purchase_refunds,true),
+    metricCard("عدد النتائج",data.total),metricCard("مشتريات مؤهلة للولاء",t.eligible_purchases,true),metricCard("مرتجعات مشتريات مؤهلة",t.eligible_purchase_refunds,true),
     metricCard("استبدالات",t.redemptions,true),metricCard("استبدالات معكوسة",t.reversed_redemptions,true),
-    metricCard("صافي المشتريات",numeric(t.gross_purchases)-numeric(t.purchase_refunds),true)
+    metricCard("صافي المشتريات",numeric(t.eligible_purchases)-numeric(t.eligible_purchase_refunds),true)
   ].join("");
   $("tx-info").textContent = "صفحة " + ledgerPage + " — " + num(data.total) + " عملية";
   $("tx-info").title = fullNum(data.total);

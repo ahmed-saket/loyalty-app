@@ -1,3 +1,4 @@
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "./store.js";
 export function renderManagerPage(currency, timeZone) {
   const safeCurrency = JSON.stringify(String(currency || "د.ل")).replace(/</g, "\\u003c");
   const safeTimeZone = JSON.stringify(String(timeZone || "Africa/Tripoli")).replace(/</g, "\\u003c");
@@ -101,7 +102,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 </style>
 </head>
 <body class="manager-page">
-<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><span style="margin-inline-start:12px;font-size:12px;color:#f0d99f">0915951442 · سيتي مول -الدريبي</span><button id="out" class="secondary" hidden>خروج</button></header>
+<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><span style="margin-inline-start:12px;font-size:12px;color:#f0d99f">${STORE_CONTACT_PHONE} · ${STORE_ADDRESS}</span><button id="out" class="secondary" hidden>خروج</button></header>
 <form id="login"><input id="pw" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password" required><button id="login-submit">دخول</button></form>
 <p id="msg" role="alert" aria-live="polite" style="text-align:center"></p>
 <main id="app" hidden>

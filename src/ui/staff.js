@@ -248,7 +248,7 @@ export function renderStaffPage({ brandName, currency }) {
 
     function updateVoucherPreview() {
       const raw = document.getElementById("s-redeem-pts").value.trim();
-      const points = /^\\d+$/.test(raw) ? Number(raw) : 0;
+      const points = /^\d+$/.test(raw) ? Number(raw) : 0;
       const preview = document.getElementById("s-voucher-preview");
       if (!raw) {
         preview.textContent = "كل 200 نقطة = قسيمة مشتريات بقيمة 100 " + CURRENCY + ".";
@@ -772,7 +772,7 @@ export function renderStaffPage({ brandName, currency }) {
 
     document.getElementById("admin-save-pin").addEventListener("click", function() {
       const newPin = document.getElementById("admin-new-pin").value.trim();
-      if (!/^\\d{4,8}$/.test(newPin)) {
+      if (!/^\d{4,8}$/.test(newPin)) {
         setBanner(adminMsg, "يجب أن يتكون رمز PIN الجديد من 4 إلى 8 أرقام.", "err");
         return;
       }
@@ -929,7 +929,7 @@ export function renderStaffPage({ brandName, currency }) {
     document.getElementById("btn-refund").addEventListener("click", async function() {
       if (txInFlight) return;
       const txIdRaw = document.getElementById("s-refund-tx-id").value.trim();
-      if (txIdRaw && !/^\\d+$/.test(txIdRaw)) {
+      if (txIdRaw && !/^\d+$/.test(txIdRaw)) {
         setBanner(out, "رقم العملية غير صالح.", "err");
         return;
       }

@@ -331,8 +331,8 @@ test("XLSX and PDF exports return their correct formats and audit the requested 
     } else {
       const report = await res.json();
       assert.equal(report.report_type, "customers");
-      assert.deepEqual(report.headers, ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"]);
-      assert.equal(report.rows[0][1], "عميل تجريبي");
+      assert.deepEqual(report.headers, ["المتجر","هاتف المتجر","العنوان","رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","المشتريات المؤهلة للولاء المسجلة","حالة QR"]);
+      assert.equal(report.rows[0][4], "عميل تجريبي");
     }
   }
 });

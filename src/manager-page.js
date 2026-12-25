@@ -129,7 +129,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 
   <section id="section-overview" class="manager-section">
     <h2>ملخص النشاط التجاري والولاء</h2>
-    <p class="section-note">قيمة المشتريات المؤهلة للولاء مستمدة من معاملات EARN ولا تعني النقد المحصل. صافي المبيعات الفعلية = مبالغ الفواتير المحصلة ناقص المرتجعات النقدية. تبقى القياسات مستقلة.</p>
+    <p class="section-note">قيمة المشتريات المؤهلة للولاء مستمدة من معاملات EARN ولا تعني المبلغ المحصل. صافي المبيعات الفعلية = مبالغ الفواتير المحصلة ناقص المبالغ المعادة. هذا المؤشر يعتمد على الفواتير المسجلة فقط؛ معاملات EARN التاريخية السابقة للفواتير لا تحتوي معلومات تحصيل موثوقة ولا تدخل في صافي المبيعات الفعلية.</p>
     <div id="overview-empty" class="onboarding-card" hidden aria-live="polite"></div>
     <div id="overview-content">
       <div class="kpis" id="kpis" aria-live="polite"></div>

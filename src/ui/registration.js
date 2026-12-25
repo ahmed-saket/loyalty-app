@@ -29,7 +29,7 @@ export function renderRegistrationPage({ brandName, currency }) {
       <div id="reg-form-view">
         <h2 style="margin:0 0 4px;font-size:17px">تسجيل ذاتي في برنامج الولاء</h2>
         <div class="muted">أنشئ بطاقتك واحصل على رمز QR الخاص بك فوراً.</div>
-        <div class="muted" style="margin-top:8px">مكافأة البرنامج: كل 200 نقطة = قسيمة مشتريات بقيمة 100 ${safeCurrency}، ويمكن استبدالها لدى الكاشير.</div>
+        <div class="muted" style="margin-top:8px">مكافأة البرنامج: كل 5 ${safeCurrency} من الشراء المؤهل تمنح نقطة واحدة. كل 200 نقطة = قسيمة مشتريات بقيمة 100 ${safeCurrency}، ويمكن استبدالها لدى الكاشير.</div>
 
         <label>الاسم الكامل *</label>
         <input id="r-name" type="text" placeholder="الاسم الثلاثي أو الكامل" required />

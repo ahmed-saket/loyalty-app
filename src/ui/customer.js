@@ -54,17 +54,20 @@ export function renderCustomerPage({ brandName, currency }) {
           <div id="c-qr-wrap" class="qr-canvas-wrap"></div>
           <div class="muted" style="margin-top:8px">اعرض هذا الرمز للكاشير عند الدفع لتسجيل النقاط أو استبدالها.</div>
           <div id="c-qr-status" class="muted" style="margin-top:4px;font-weight:700"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px" class="no-print">
-            <button type="button" id="c-dl-qr" class="ghost">${lucideIcon("download")} تحميل QR</button>
-            <button type="button" id="c-print-qr" class="ghost">${lucideIcon("printer")} طباعة QR</button>
-          </div>
+          <div class="muted" style="margin-top:8px">اعرض رمز QR للكاشير فقط؛ لا يلزم تنزيله أو طباعته.</div>
         </div>
 
         <button type="button" id="logout-btn" class="ghost full no-print">تسجيل الخروج</button>
 
+        <h3 style="margin:18px 0 8px;font-size:15px">قسائم المشتريات الصادرة</h3>
+        <div id="voucher-list"></div>
         <h3 style="margin:18px 0 8px;font-size:15px">سجل العمليات الأخيرة</h3>
         <div id="tx-list"></div>
 
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="tel:0915951442">0915951442</a>
+        <span class="muted">سيتي مول -الدريبي</span>
       </div>
     </div>
   </div>
@@ -72,7 +75,6 @@ export function renderCustomerPage({ brandName, currency }) {
   <script>
     ${qrEncoderScriptBlock()}
     let currentCustomer = null;
-    let currentQrSvg = "";
 
     function renderCustomer(customer, txs, vouchers) {
       currentCustomer = customer;
@@ -86,18 +88,38 @@ export function renderCustomerPage({ brandName, currency }) {
       document.getElementById("c-spent").textContent = Number(customer.total_spent_lyd || 0).toFixed(2);
 
       const currentPoints = Math.max(0, Number(customer.points) || 0);
-      const availableVouchers = Math.floor(currentPoints / 200);
+      const availableBlocks = Math.floor(currentPoints / 200);
       const pointsRemainder = currentPoints % 200;
       const voucherStatus = document.getElementById("c-voucher-status");
-      voucherStatus.textContent = "مكافأة الولاء: كل 200 نقطة = قسيمة مشتريات بقيمة 100 " +
-        (document.body.dataset.currency || "") + ". " +
-        (availableVouchers > 0
-          ? "رصيدك يكفي لإصدار " + availableVouchers + " قسيمة. "
-          : "اجمع " + (200 - pointsRemainder) + " نقطة لإتاحة أول قسيمة. ") +
-        (pointsRemainder > 0 ? "المتبقي بعد احتساب القسائم الكاملة: " + pointsRemainder + " نقطة." : "");
+      voucherStatus.textContent = "مكافأة البرنامج: كل 200 نقطة = قسيمة مشتريات بقيمة 100 " +
+        (document.body.dataset.currency || "") + ". لديك " + availableBlocks +
+        " مجموعة نقاط مكتملة، والمتبقي " + pointsRemainder + " نقطة. القسائم الصادرة تظهر أدناه.";
 
-      currentQrSvg = buildQrSvg(customer.qr_token || "", 180);
-      document.getElementById("c-qr-wrap").innerHTML = currentQrSvg;
+      document.getElementById("c-qr-wrap").innerHTML = buildQrSvg(customer.qr_token || "", 180);
+      const voucherList = document.getElementById("voucher-list");
+      voucherList.textContent = "";
+      if (Array.isArray(vouchers) && vouchers.length) {
+        vouchers.forEach(function(voucher) {
+          const item = document.createElement("div");
+          item.className = "tx";
+          const details = document.createElement("span");
+          details.textContent = voucher.voucher_code + " — " +
+            (voucher.status === "AVAILABLE" ? "متاحة" :
+             voucher.status === "PARTIALLY_USED" ? "مستخدمة جزئياً" :
+             voucher.status === "REDEEMED" ? "مستنفدة" : "ملغاة");
+          const balance = document.createElement("strong");
+          balance.textContent = Number(voucher.remaining_value_lyd || 0).toFixed(2) + " " +
+            (document.body.dataset.currency || "");
+          item.appendChild(details);
+          item.appendChild(balance);
+          voucherList.appendChild(item);
+        });
+      } else {
+        const emptyVoucher = document.createElement("div");
+        emptyVoucher.className = "muted";
+        emptyVoucher.textContent = "لا توجد قسائم مشتريات صادرة حتى الآن.";
+        voucherList.appendChild(emptyVoucher);
+      }
       const st = document.getElementById("c-qr-status");
       st.textContent = customer.qr_status === "REVOKED" ? "حالة الرمز: ملغى (يرجى مراجعة الإدارة)" : "حالة الرمز: نشط";
       st.style.color = customer.qr_status === "REVOKED" ? "#991b1b" : "#166534";
@@ -137,24 +159,31 @@ export function renderCustomerPage({ brandName, currency }) {
       }
     }
 
+    async function renderAuthenticatedCustomer(data) {
+      const response = await fetch("/api/customer/vouchers", { credentials: "same-origin" });
+      const voucherData = response.ok ? await response.json().catch(() => ({})) : {};
+      renderCustomer(data.customer, data.transactions || [], voucherData.vouchers || []);
+    }
+
     async function doCustomerLogin() {
       const authMsg = document.getElementById("auth-msg");
       authMsg.textContent = "";
       const phone = document.getElementById("phone-input").value.trim();
-      if (!phone) {
-        authMsg.textContent = "يرجى إدخال رقم الهاتف.";
+      const pin = document.getElementById("pin-input").value.trim();
+      if (!phone || !/^\d{6}$/.test(pin)) {
+        authMsg.textContent = "يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام.";
         return;
       }
       try {
         const res = await fetch("/api/login", {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone })
+          body: JSON.stringify({ phone, pin })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
-        localStorage.setItem("nafaes_phone", phone);
-        renderCustomer(data.customer, data.transactions || []);
+        await renderAuthenticatedCustomer(data);
       } catch (_) {
         authMsg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
       }
@@ -164,32 +193,25 @@ export function renderCustomerPage({ brandName, currency }) {
     document.getElementById("phone-input").addEventListener("keydown", function(e) {
       if (e.key === "Enter") { e.preventDefault(); doCustomerLogin(); }
     });
-
-    document.getElementById("c-dl-qr").addEventListener("click", function() {
-      if (currentCustomer && currentQrSvg) {
-        downloadQrSvg(currentQrSvg, "qr-" + (currentCustomer.membership_number || "member") + ".svg");
-      }
+    document.getElementById("pin-input").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); doCustomerLogin(); }
     });
-    function printCustomerCard() {
-      if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
-          window.AndroidApp.printCurrentPage("بطاقة العميل")) return;
-      window.print();
-    }
-    document.getElementById("c-print-qr").addEventListener("click", printCustomerCard);
-    document.getElementById("logout-btn").addEventListener("click", function() {
-      localStorage.removeItem("nafaes_phone");
-      currentCustomer = null;
+
+    document.getElementById("logout-btn").addEventListener("click", async function() {
+      await fetch("/api/customer/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
       document.getElementById("card-section").classList.add("hidden");
       document.getElementById("auth-section").classList.remove("hidden");
+      document.getElementById("phone-input").value = "";
+      document.getElementById("pin-input").value = "";
     });
 
-    const savedPhone = localStorage.getItem("nafaes_phone");
-    if (savedPhone && savedPhone !== "undefined" && savedPhone !== "null") {
-      document.getElementById("phone-input").value = savedPhone;
-      doCustomerLogin();
-    } else if (savedPhone) {
-      localStorage.removeItem("nafaes_phone");
-    }
+    fetch("/api/customer/session", { credentials: "same-origin" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.authenticated) await renderAuthenticatedCustomer(data);
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>`;

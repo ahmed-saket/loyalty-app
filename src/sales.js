@@ -129,7 +129,7 @@ export async function createSaleInvoice(txRunner, {
     }
 
     const invoiceNumber = "ND-" + new Date().toISOString().slice(0,10).replace(/-/g,"") + "-" +
-      cleanOperationId.replace(/-/g,"").slice(0,10).toUpperCase();
+      cleanOperationId.replace(/-/g,"").toUpperCase();
     const insertedInvoice = await query(
       "INSERT INTO sales_invoices (invoice_number,operation_id,customer_id,subtotal_lyd,discount_lyd," +
       "voucher_discount_lyd,voucher_code,points_multiplier,eligible_purchase_lyd,amount_due_lyd," +

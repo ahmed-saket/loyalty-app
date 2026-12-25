@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS sales_invoices (
   subtotal_lyd NUMERIC(14,2) NOT NULL CHECK (subtotal_lyd >= 0),
   discount_lyd NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (discount_lyd >= 0),
   voucher_discount_lyd NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (voucher_discount_lyd >= 0),
+  voucher_code TEXT,
+  points_multiplier SMALLINT NOT NULL DEFAULT 1 CHECK (points_multiplier IN (1,2)),
   eligible_purchase_lyd NUMERIC(14,2) NOT NULL CHECK (eligible_purchase_lyd >= 0),
   amount_due_lyd NUMERIC(14,2) NOT NULL CHECK (amount_due_lyd >= 0),
   amount_collected_lyd NUMERIC(14,2) NOT NULL CHECK (amount_collected_lyd >= 0),
@@ -172,6 +174,7 @@ ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_event_type_
 ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_report_type_check;
 ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_report_type_check
   CHECK (report_type IN ('customers','transactions','financial','loyalty','tiers','vouchers'));
+ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_export_format_check;
 ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_export_format_check
   CHECK (export_format IS NULL OR export_format IN ('CSV','XLSX','PDF'));
 

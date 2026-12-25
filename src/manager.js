@@ -22,13 +22,14 @@ const OVERVIEW = `WITH period_transactions AS (
     AND t.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
 ), activity AS (
   SELECT
-    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN'),0) AS eligible_purchase_value,
-    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='EARN'),0) AS eligible_purchase_refunds,
-    COUNT(*) FILTER (WHERE tx_type='EARN') AS purchase_count,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN' AND amount_lyd>0),0) AS eligible_purchase_value,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='EARN' AND amount_lyd>0),0) AS eligible_purchase_refunds,
+    COUNT(*) FILTER (WHERE tx_type='EARN' AND amount_lyd>0) AS purchase_count,
     COUNT(*) FILTER (WHERE tx_type='REFUND' AND original_type='EARN') AS purchase_refund_count,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REDEEM'),0) AS gross_redemption_value,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='REDEEM'),0) AS reversed_redemption_value,
     COALESCE(SUM(points_delta) FILTER (WHERE tx_type='EARN'),0) AS points_earned,
+    COALESCE(SUM(points_delta) FILTER (WHERE tx_type='BONUS'),0) AS registration_bonus_points,
     COALESCE(-SUM(points_delta) FILTER (WHERE tx_type='REDEEM'),0) AS points_redeemed,
     COALESCE(SUM(points_delta) FILTER (WHERE tx_type='REFUND' AND original_type='REDEEM'),0) AS points_restored,
     COALESCE(-SUM(points_delta) FILTER (WHERE tx_type='REFUND' AND original_type='EARN'),0) AS points_earned_reversed,
@@ -41,8 +42,8 @@ const OVERVIEW = `WITH period_transactions AS (
     COALESCE((SELECT SUM(r.cash_refunded_lyd)
       FROM invoice_refunds r JOIN sales_invoices ri ON ri.id=r.invoice_id
       WHERE ri.status='REFUNDED'
-        AND ri.created_at >= ($1::date::timestamp AT TIME ZONE $3)
-        AND ri.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS cash_refunded
+        AND r.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+        AND r.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS cash_refunded
   FROM sales_invoices i
   WHERE i.status IN ('COMPLETED','REFUNDED')
     AND i.created_at >= ($1::date::timestamp AT TIME ZONE $3)
@@ -70,7 +71,7 @@ SELECT activity.*,
   voucher_activity.voucher_value_restored,
   (SELECT COUNT(*) FROM (
     SELECT customer_id FROM period_transactions
-    WHERE tx_type='EARN' GROUP BY customer_id HAVING COUNT(*) >= 2
+    WHERE tx_type='EARN' AND amount_lyd>0 GROUP BY customer_id HAVING COUNT(*) >= 2
   ) repeat_customers) AS repeat_customers,
   (SELECT COUNT(*) FROM customers) AS customers,
   (SELECT COUNT(*) FROM customers c
@@ -89,11 +90,12 @@ WITH days AS (
 ), tx AS (
   SELECT
     (t.created_at AT TIME ZONE $3)::date AS day,
-    COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS purchases,
-    COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS purchase_refunds,
+    COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN' AND t.amount_lyd>0),0) AS eligible_purchases,
+    COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN' AND t.amount_lyd>0),0) AS eligible_purchase_refunds,
     COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0) AS redemptions,
     COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0) AS redemption_refunds,
     COALESCE(SUM(t.points_delta) FILTER (WHERE t.tx_type='EARN'),0) AS points_earned,
+    COALESCE(SUM(t.points_delta) FILTER (WHERE t.tx_type='BONUS'),0) AS registration_bonus_points,
     COALESCE(-SUM(t.points_delta) FILTER (WHERE t.tx_type='REDEEM'),0) AS points_redeemed,
     COALESCE(-SUM(t.points_delta) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS points_reversed,
     COALESCE(SUM(t.points_delta) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0) AS points_restored
@@ -108,13 +110,35 @@ WITH days AS (
   WHERE created_at >= ($1::date::timestamp AT TIME ZONE $3)
     AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
   GROUP BY (created_at AT TIME ZONE $3)::date
+), cash_sales AS (
+  SELECT (created_at AT TIME ZONE $3)::date AS day,
+    COALESCE(SUM(amount_collected_lyd),0) AS cash_collected
+  FROM sales_invoices
+  WHERE status IN ('COMPLETED','REFUNDED')
+    AND created_at >= ($1::date::timestamp AT TIME ZONE $3)
+    AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+  GROUP BY (created_at AT TIME ZONE $3)::date
+), cash_refunds AS (
+  SELECT (r.created_at AT TIME ZONE $3)::date AS day,
+    COALESCE(SUM(r.cash_refunded_lyd),0) AS cash_refunded
+  FROM invoice_refunds r
+  JOIN sales_invoices i ON i.id=r.invoice_id
+  WHERE i.status='REFUNDED'
+    AND r.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+    AND r.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+  GROUP BY (r.created_at AT TIME ZONE $3)::date
 )
 SELECT days.day::text AS day,
-  COALESCE(tx.purchases,0) AS purchases,
-  COALESCE(tx.purchase_refunds,0) AS purchase_refunds,
+  COALESCE(tx.eligible_purchases,0) AS purchases,
+  COALESCE(tx.eligible_purchase_refunds,0) AS purchase_refunds,
+  COALESCE(tx.eligible_purchases,0)-COALESCE(tx.eligible_purchase_refunds,0) AS net_eligible_purchase_value,
+  COALESCE(cash_sales.cash_collected,0) AS cash_collected,
+  COALESCE(cash_refunds.cash_refunded,0) AS cash_refunded,
+  COALESCE(cash_sales.cash_collected,0)-COALESCE(cash_refunds.cash_refunded,0) AS actual_net_sales,
   COALESCE(tx.redemptions,0) AS redemptions,
   COALESCE(tx.redemption_refunds,0) AS redemption_refunds,
   COALESCE(tx.points_earned,0) AS points_earned,
+  COALESCE(tx.registration_bonus_points,0) AS registration_bonus_points,
   COALESCE(tx.points_redeemed,0) AS points_redeemed,
   COALESCE(tx.points_reversed,0) AS points_reversed,
   COALESCE(tx.points_restored,0) AS points_restored,
@@ -122,6 +146,8 @@ SELECT days.day::text AS day,
 FROM days
 LEFT JOIN tx USING(day)
 LEFT JOIN registrations USING(day)
+LEFT JOIN cash_sales USING(day)
+LEFT JOIN cash_refunds USING(day)
 ORDER BY days.day`;
 
 const FIELDS = `c.id, c.full_name, c.phone, c.email, c.date_of_birth, c.created_at, c.tier, c.points, c.total_spent_lyd, c.qr_status`;

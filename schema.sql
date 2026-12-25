@@ -141,17 +141,6 @@ CREATE TABLE IF NOT EXISTS registration_rate_limits (
 
 
 -- Manager reporting indexes and explicit export audit trail.
-ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_event_type_check;
-ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_event_type_check
-  CHECK (event_type IN ('CSV_EXPORT','REPORT_EXPORT','VOUCHER_CORRECTION'));
-ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_report_type_check;
-ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_report_type_check
-  CHECK (report_type IN ('customers','transactions','financial','loyalty','tiers','vouchers'));
-ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS export_format TEXT;
-ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS actor_role TEXT NOT NULL DEFAULT 'MANAGER';
-ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_export_format_check;
-ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_export_format_check
-  CHECK (export_format IS NULL OR export_format IN ('CSV','XLSX','PDF'));
 
 CREATE INDEX IF NOT EXISTS idx_customers_created_at_id
   ON customers (created_at DESC, id DESC);

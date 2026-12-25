@@ -595,7 +595,7 @@ async function loadLedger() {
   $("transactions").innerHTML = table(["رقم العملية","التاريخ","العميل","رقم العميل","النوع","المبلغ","تغير النقاط","معرّف العملية","العملية الأصلية","ملاحظة"],
     data.rows.map((x) => "<tr>" + [
       tableCell(x.id),tableCell(day(x.created_at)),tableCell(x.customer_name),tableCell(x.customer_id),
-      tableCell(x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال")),
+      tableCell(x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس إصدار قسيمة") : (x.tx_type === "EARN" ? "شراء مؤهل للولاء" : (x.tx_type === "BONUS" ? "هدية التسجيل" : "إصدار قسيمة"))),
       tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
       tableCell(x.operation_id || "—"),tableCell(x.reference_tx_id || "—"),tableCell(x.note)
     ].join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");

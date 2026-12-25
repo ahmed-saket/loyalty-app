@@ -592,6 +592,18 @@ export async function handleManager(request, {
     return json({ rows,total:Number(totalRows[0]?.total||0),page:page.page,size:page.size,from:range.from,to:range.to,status });
   }
 
+  const voucherEventsMatch = path.match(/^\/api\/manager\/vouchers\/([0-9a-f-]{36})\/events$/i);
+  if (get && voucherEventsMatch) {
+    const events = await sql(
+      "SELECT e.event_type,e.amount_lyd,e.previous_balance_lyd,e.new_balance_lyd,e.invoice_id," +
+      "e.operation_id,e.actor_role,e.actor_ref,e.reason,e.created_at " +
+      "FROM voucher_events e JOIN vouchers v ON v.id=e.voucher_id " +
+      "WHERE v.id=$1::uuid ORDER BY e.created_at DESC,e.id DESC LIMIT 500",
+      [voucherEventsMatch[1]]
+    );
+    return json({events});
+  }
+
   if (path.startsWith("/api/manager/export/")) {
     const reportType = path.slice("/api/manager/export/".length);
     const format = query.get("format") || "csv";

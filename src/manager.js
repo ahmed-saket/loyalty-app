@@ -605,6 +605,21 @@ export async function handleManager(request, {
       "AND ($5::text IS NULL OR v.voucher_code ILIKE '%'||$5||'%' OR c.full_name ILIKE '%'||$5||'%' OR c.phone ILIKE '%'||$5||'%')",
       [range.from,range.to,status,businessTimeZone,search]
     );
+    const summary = await sql(
+      "SELECT COUNT(*)::bigint AS total_vouchers," +
+      "COUNT(*) FILTER (WHERE v.status='AVAILABLE')::bigint AS available_vouchers," +
+      "COUNT(*) FILTER (WHERE v.status='PARTIALLY_USED')::bigint AS partially_used_vouchers," +
+      "COUNT(*) FILTER (WHERE v.status='REDEEMED')::bigint AS redeemed_vouchers," +
+      "COUNT(*) FILTER (WHERE v.status='CANCELLED')::bigint AS cancelled_vouchers," +
+      "COALESCE(SUM(v.face_value_lyd),0) AS issued_face_value," +
+      "COALESCE(SUM(v.remaining_value_lyd),0) AS outstanding_value," +
+      "COALESCE(SUM(v.face_value_lyd-v.remaining_value_lyd),0) AS consumed_or_cancelled_value " +
+      "FROM vouchers v JOIN customers c ON c.id=v.customer_id " +
+      "WHERE v.issued_at >= ($1::date::timestamp AT TIME ZONE $3) " +
+      "AND v.issued_at < (($2::date + 1)::timestamp AT TIME ZONE $3) " +
+      "AND ($4::text IS NULL OR v.voucher_code ILIKE '%'||$4||'%' OR c.full_name ILIKE '%'||$4||'%' OR c.phone ILIKE '%'||$4||'%')",
+      [range.from,range.to,businessTimeZone,search]
+    );
     const rows = await sql(
       "SELECT v.id,v.voucher_code,v.customer_id,c.full_name,c.phone,v.points_converted," +
       "v.face_value_lyd,v.remaining_value_lyd,v.status,v.issued_at,v.issued_by,v.source_transaction_id," +
@@ -617,7 +632,7 @@ export async function handleManager(request, {
       "ORDER BY v.issued_at DESC,v.id DESC LIMIT $6 OFFSET $7",
       [range.from,range.to,status,businessTimeZone,search,page.size,page.offset]
     );
-    return json({ rows,total:Number(totalRows[0]?.total||0),page:page.page,size:page.size,from:range.from,to:range.to,status });
+    return json({ rows,total:Number(totalRows[0]?.total||0),summary:summary[0]||{},page:page.page,size:page.size,from:range.from,to:range.to,status });
   }
 
   const voucherEventsMatch = path.match(/^\/api\/manager\/vouchers\/([0-9a-f-]{36})\/events$/i);

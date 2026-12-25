@@ -334,9 +334,9 @@ function makeKpis(data) {
     ["مشتريات مؤهلة للولاء", data.eligible_purchase_value, "money", "قيمة معاملات EARN؛ ليست مبيعات نقدية."],
     ["مرتجعات مشتريات مؤهلة", data.eligible_purchase_refunds, "money", "عكس معاملات EARN."],
     ["صافي قيمة مشتريات الولاء", data.net_eligible_purchase_value, "money", "القيمة المؤهلة ناقص مرتجعاتها."],
-    ["النقد المحصل الإجمالي", data.gross_cash_collected, "money", "المبلغ المدفوع فعلياً على الفواتير."],
-    ["المبالغ النقدية المرتجعة", data.cash_refunded, "money", "النقد المعاد على الفواتير."],
-    ["صافي المبيعات الفعلية", data.actual_net_sales, "money", "النقد المحصل ناقص النقد المرتجع."],
+    ["إجمالي المبلغ المحصل", data.gross_amount_collected, "money", "المبلغ المدفوع فعلياً على الفواتير."],
+    ["المبالغ المحصلة المرتجعة", data.amount_collected_refunded, "money", "المبلغ المعاد على الفواتير."],
+    ["صافي المبيعات الفعلية", data.actual_net_sales, "money", "المبلغ المحصل ناقص المبلغ المعاد."],
     ["عمليات الشراء", data.purchase_count, "number", "عدد معاملات EARN."],
     ["متوسط قيمة الشراء المؤهلة", data.average_eligible_purchase_value, "money", "قيمة EARN ÷ عدد معاملاته."],
     ["إجمالي الاستبدالات", data.gross_redemption_value, "money", "قيمة إصدار القسائم من النقاط."],
@@ -395,8 +395,11 @@ function chartCard(title, rows, series) {
 }
 function renderCharts(rows, overviewData) {
   const charts = [
-    chartCard("اتجاه المشتريات اليومية", rows, [{key:"purchases",label:"المشتريات",color:"#8b6234"}]),
-    chartCard("المشتريات الإجمالية مقابل المرتجعات", rows, [{key:"purchases",label:"المشتريات",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات الشراء",color:"#b65b4a"}]),
+    chartCard("اتجاه قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"القيمة المؤهلة للولاء",color:"#8b6234"}]),
+    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
+    chartCard("صافي المبالغ المحصلة بعد المرتجعات", rows, [{key:"amount_collected",label:"المبلغ المحصل",color:"#607d5b"},{key:"amount_collected_refunded",label:"المبلغ المعاد",color:"#b65b4a"}]),
+    chartCard("اتجاه صافي المبيعات الفعلية", rows, [{key:"actual_net_sales",label:"صافي المبيعات الفعلية",color:"#8b6234"}]),
+    chartCard("هدية التسجيل خلال الفترة", rows, [{key:"registration_bonus_points",label:"نقاط هدية التسجيل",color:"#78906b"}]),
     chartCard("اتجاه الاستبدال اليومي", rows, [{key:"redemptions",label:"قيمة الاستبدال",color:"#b9874b"},{key:"redemption_refunds",label:"الاستبدال المعكوس",color:"#78906b"}]),
     chartCard("تسجيل العملاء الجدد يومياً", rows, [{key:"new_customers",label:"عملاء جدد",color:"#607d5b"}]),
     chartCard("النقاط المكتسبة والمستبدلة والمعكوسة", rows, [{key:"points_earned",label:"مكتسبة",color:"#8b6234"},{key:"points_redeemed",label:"مستبدلة",color:"#b9874b"},{key:"points_reversed",label:"معكوسة (EARN)",color:"#b65b4a"},{key:"points_restored",label:"مستعادة (REDEEM)",color:"#607d5b"}]),
@@ -523,8 +526,8 @@ async function openCustomer(id) {
   $("detail").innerHTML = "<h3>" + esc(c.full_name) + " (#" + Number(c.id) + ")</h3><div class='profile-grid'>" +
     [
       ["الهاتف",c.phone],["البريد",c.email],["تاريخ الميلاد",dateOnly(c.date_of_birth)],["تاريخ التسجيل",day(c.created_at)],
-      ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["الإنفاق المسجل",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
-      ["حالة QR",c.qr_status],["إجمالي المشتريات",money(a.gross_purchases),fullMoney(a.gross_purchases)],
+      ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["المشتريات المؤهلة المسجلة",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
+      ["حالة QR",c.qr_status],["قيمة المشتريات المؤهلة للولاء",money(a.gross_purchases),fullMoney(a.gross_purchases)],
       ["مرتجعات المشتريات",money(a.purchase_refunds),fullMoney(a.purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
       ["الاستبدالات",money(a.redemptions),fullMoney(a.redemptions)],["آخر نشاط",day(a.last_activity)]
     ].map((pair) => profileField(pair[0],pair[1],pair[2])).join("") + "</div>" +
@@ -535,7 +538,7 @@ async function openCustomer(id) {
 }
 function renderProfileTransactions(data, append) {
   const rows = (data.transactions || []).map((x) => "<tr>" + [
-    tableCell(x.id),tableCell(day(x.created_at)),tableCell({EARN:"شراء (EARN)",REDEEM:"استبدال (REDEEM)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type),
+    tableCell(x.id),tableCell(day(x.created_at)),tableCell({EARN:"شراء مؤهل (EARN)",REDEEM:"إصدار قسيمة (REDEEM)",BONUS:"هدية التسجيل (BONUS)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type),
     tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
     tableCell(x.note),tableCell(x.reference_tx_id || "—")
   ].join("") + "</tr>").join("");

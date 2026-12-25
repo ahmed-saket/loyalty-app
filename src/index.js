@@ -618,11 +618,11 @@ export default {
         });
 
         const session = await createCustomerSession(sql,result.customer.id,isHttps);
-        const txs = await sql\`
+        const txs = await sql`
           SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-          FROM transactions WHERE customer_id=\${result.customer.id}
+          FROM transactions WHERE customer_id=${result.customer.id}
           ORDER BY id DESC LIMIT 20
-        \`;
+        `;
         return jsonResponse({
           customer: serializeCustomer(result.customer,{scope:"customer"}),
           transactions: txs,
@@ -660,7 +660,7 @@ export default {
         );
       }
 
-      const rows = await sql\`SELECT * FROM customers WHERE phone=ANY(\${candidates}) ORDER BY id LIMIT 2\`;
+      const rows = await sql`SELECT * FROM customers WHERE phone=ANY(${candidates}) ORDER BY id LIMIT 2`;
       if (rows.length !== 1) {
         await recordCustomerPinFailure(sql,attemptKey);
         return jsonResponse({error:"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},401);
@@ -688,11 +688,11 @@ export default {
       const ensured = await ensureCustomerQr(txRunner,existing.id,"CUSTOMER_LOGIN");
       const customerRow = {...existing,...ensured};
       const session = await createCustomerSession(sql,customerRow.id,isHttps);
-      const txs = await sql\`
+      const txs = await sql`
         SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-        FROM transactions WHERE customer_id=\${customerRow.id}
+        FROM transactions WHERE customer_id=${customerRow.id}
         ORDER BY id DESC LIMIT 20
-      \`;
+      `;
       return jsonResponse(
         {customer:serializeCustomer(customerRow,{scope:"customer"}),transactions:txs},
         200,
@@ -761,13 +761,13 @@ export default {
     if (request.method === "GET" && pathname === "/api/customer/session") {
       const session=await validateCustomerSession(sql,request);
       if(!session.ok) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
-      const rows=await sql\`SELECT * FROM customers WHERE id=\${session.customerId}\`;
+      const rows=await sql`SELECT * FROM customers WHERE id=${session.customerId}`;
       if(!rows.length) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
-      const txs=await sql\`
+      const txs=await sql`
         SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-        FROM transactions WHERE customer_id=\${session.customerId}
+        FROM transactions WHERE customer_id=${session.customerId}
         ORDER BY id DESC LIMIT 20
-      \`;
+      `;
       return jsonResponse({authenticated:true,customer:serializeCustomer(rows[0],{scope:"customer"}),transactions:txs});
     }
 
@@ -779,11 +779,11 @@ export default {
     if (request.method === "GET" && pathname === "/api/customer/vouchers") {
       const session=await validateCustomerSession(sql,request);
       if(!session.ok) return jsonResponse({error:"يرجى تسجيل الدخول."},401);
-      const vouchers=await sql\`
+      const vouchers=await sql`
         SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at
-        FROM vouchers WHERE customer_id=\${session.customerId}
+        FROM vouchers WHERE customer_id=${session.customerId}
         ORDER BY issued_at DESC,id DESC
-      \`;
+      `;
       return jsonResponse({vouchers});
     }
 
@@ -796,10 +796,10 @@ export default {
       if(!found.ok) return jsonResponse({error:found.error,qr_status:found.qr_status},found.status,guard.sessionHeaders);
       const enrollmentCode=newCustomerSecret();
       const tokenHash=await sha256Hex(enrollmentCode);
-      await sql\`
+      await sql`
         INSERT INTO customer_pin_enrollments(token_hash,customer_id,created_by,expires_at)
-        VALUES (\${tokenHash},\${found.customer.id},'CASHIER',NOW()+INTERVAL '15 minutes')
-      \`;
+        VALUES (${tokenHash},${found.customer.id},'CASHIER',NOW()+INTERVAL '15 minutes')
+      `;
       return jsonResponse(
         {enrollment_code:enrollmentCode,expires_in_seconds:900,message:"اعرض رمز التفعيل للعميل لإعداد PIN جديد. لا يمكن استخدام الرمز مرة أخرى."},
         201,guard.sessionHeaders

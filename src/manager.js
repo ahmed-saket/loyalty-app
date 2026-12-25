@@ -392,6 +392,10 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     return { error: "نوع التقرير غير معروف.", status: 404 };
   }
 
+  // Include the canonical store identity in every report format (CSV, XLSX and PDF).
+  headers = ["المتجر","هاتف المتجر","العنوان",...headers];
+  rows = rows.map((row) => ["نفائس الدار","0915951442","سيتي مول -الدريبي",...row]);
+
   auditFilters.export_format = format;
   const exportFormat = String(format || "csv").toUpperCase();
   await sql(

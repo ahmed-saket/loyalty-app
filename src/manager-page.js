@@ -101,7 +101,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 </style>
 </head>
 <body class="manager-page">
-<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><button id="out" class="secondary" hidden>خروج</button></header>
+<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><span style="margin-inline-start:12px;font-size:12px;color:#f0d99f">0915951442 · سيتي مول -الدريبي</span><button id="out" class="secondary" hidden>خروج</button></header>
 <form id="login"><input id="pw" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password" required><button id="login-submit">دخول</button></form>
 <p id="msg" role="alert" aria-live="polite" style="text-align:center"></p>
 <main id="app" hidden>
@@ -121,13 +121,14 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <button type="button" role="tab" data-tab="overview" aria-selected="true">نظرة عامة</button>
     <button type="button" role="tab" data-tab="transactions" aria-selected="false">سجل العمليات</button>
     <button type="button" role="tab" data-tab="customers" aria-selected="false">العملاء</button>
+    <button type="button" role="tab" data-tab="vouchers" aria-selected="false">قسائم المشتريات</button>
     <button type="button" role="tab" data-tab="integrity" aria-selected="false">سلامة البيانات</button>
     <button type="button" role="tab" data-tab="reports" aria-selected="false">التقارير والتصدير</button>
   </nav>
 
   <section id="section-overview" class="manager-section">
     <h2>ملخص النشاط التجاري والولاء</h2>
-    <p class="section-note">تُعرض مؤشرات المشتريات والاستبدال خلال الفترة المحددة. إجمالي العملاء والنقاط الحالية ومتوسط الإنفاق وتوزيع الفئات هي لقطات حالية لجميع السجلات.</p>
+    <p class="section-note">قيمة المشتريات المؤهلة للولاء مستمدة من معاملات EARN ولا تعني النقد المحصل. صافي المبيعات الفعلية = مبالغ الفواتير المحصلة ناقص المرتجعات النقدية. تبقى القياسات مستقلة.</p>
     <div id="overview-empty" class="onboarding-card" hidden aria-live="polite"></div>
     <div id="overview-content">
       <div class="kpis" id="kpis" aria-live="polite"></div>
@@ -167,6 +168,17 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <div class="pager"><button id="prev" class="secondary" type="button">السابق</button><span id="info" class="muted"></span><button id="next" class="secondary" type="button">التالي</button></div>
   </section>
 
+  <section id="section-vouchers" class="manager-section" hidden>
+    <h2>إدارة قسائم المشتريات</h2>
+    <p class="section-note">يعرض هذا السجل القسائم الصادرة وأرصدة استخدامها. إلغاء الرصيد المتبقي يتطلب سبباً ويسجل حدثاً مستقلاً في سجل التدقيق.</p>
+    <div class="bar">
+      <input id="voucher-search" placeholder="رمز القسيمة أو اسم العميل أو الهاتف">
+      <select id="voucher-status"><option value="">كل الحالات</option><option value="AVAILABLE">متاحة</option><option value="PARTIALLY_USED">مستخدمة جزئياً</option><option value="REDEEMED">مستنفدة</option><option value="CANCELLED">ملغاة</option></select>
+      <button id="voucher-apply" type="button">تطبيق الفلاتر</button>
+    </div>
+    <div class="wrap"><table id="voucher-table"></table></div>
+    <div class="pager"><button id="voucher-prev" class="secondary" type="button">السابق</button><span id="voucher-info" class="muted"></span><button id="voucher-next" class="secondary" type="button">التالي</button></div>
+  </section>
   <section id="section-integrity" class="manager-section" hidden>
     <h2>مراقبة سلامة البيانات</h2>
     <p class="section-note">الفحص ينفّذ استعلامات قراءة فقط عند طلب المدير. لا يتم تعديل النقاط أو الإنفاق أو مستوى الولاء أو سجل العمليات تلقائياً.</p>
@@ -194,6 +206,9 @@ dialog h3{margin:6px 0 12px;font-size:19px}
       <div class="report-card"><strong>توزيع مستويات العملاء</strong><div class="report-formats">
         <button type="button" data-export="tiers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="tiers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="tiers" data-format="csv">CSV</button>
       </div></div>
+      <div class="report-card"><strong>سجل قسائم المشتريات</strong><div class="report-formats">
+        <button type="button" data-export="vouchers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="vouchers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="vouchers" data-format="csv">CSV</button>
+      </div></div>
     </div>
     <p id="export-status" class="section-note" aria-live="polite"></p>
   </section>
@@ -204,6 +219,11 @@ dialog h3{margin:6px 0 12px;font-size:19px}
   <div id="detail"></div>
 </dialog>
 
+<dialog id="voucher-events-dialog">
+  <div class="bar"><button id="voucher-events-close" class="secondary" type="button">إغلاق</button></div>
+  <h3>سجل أحداث القسيمة</h3>
+  <div id="voucher-events-content"></div>
+</dialog>
 <script src="/report-export.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);

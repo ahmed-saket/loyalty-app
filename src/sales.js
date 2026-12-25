@@ -1,3 +1,5 @@
+import { calculateEarnedPoints } from "./loyalty.js";
+
 const MONEY_SCALE = 100n;
 const MAX_MONEY_CENTS = 99999999999999n;
 const MAX_POINTS = 2147483647;
@@ -110,10 +112,8 @@ export async function createSaleInvoice(txRunner, {
     }
 
     const eligible = afterDiscount - voucherApplied;
-    const multiplierValue = pointsMultiplier === 2 ? 2n : 1n;
-    // One point per complete 5 LYD of eligible value after all discounts, including vouchers.
-    const earnedPointsBig = (eligible / 500n) * multiplierValue;
-    const earnedPoints = Number(earnedPointsBig);
+    // Centralized earning calculation: complete 5 LYD units after eligible discounts only.
+    const earnedPoints = calculateEarnedPoints(formatCents(eligible), null, pointsMultiplier);
     if (!Number.isSafeInteger(earnedPoints) || earnedPoints < 0) {
       throw Object.assign(new Error("النقاط المحسوبة خارج النطاق المسموح."), { status: 409 });
     }

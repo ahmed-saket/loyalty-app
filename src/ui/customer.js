@@ -100,7 +100,7 @@ export function renderCustomerPage({ brandName, currency }) {
       const availableBlocks = Math.floor(currentPoints / 200);
       const pointsRemainder = currentPoints % 200;
       const voucherStatus = document.getElementById("c-voucher-status");
-      voucherStatus.textContent = "مكافأة البرنامج: كل 200 نقطة = قسيمة مشتريات بقيمة 100 " +
+      voucherStatus.textContent = "مكافأة البرنامج: كل 5 د.ل من الشراء المؤهل = نقطة واحدة؛ كل 200 نقطة = قسيمة مشتريات بقيمة 100 " +
         (document.body.dataset.currency || "") + ". لديك " + availableBlocks +
         " مجموعة نقاط مكتملة، والمتبقي " + pointsRemainder + " نقطة. القسائم الصادرة تظهر أدناه.";
 

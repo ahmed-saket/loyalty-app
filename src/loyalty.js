@@ -3,6 +3,9 @@ const MONEY_SCALE = 100n;
 const MAX_MONEY_CENTS = 99999999999999n;
 const MAX_DATABASE_INTEGER = 2147483647;
 
+export const POINTS_PER_SHOPPING_VOUCHER = 200;
+export const SHOPPING_VOUCHER_VALUE_LYD = 100;
+
 function decimalToScaled(value, scaleDigits, fieldName = "value") {
   let raw;
   if (typeof value === "number") {
@@ -178,24 +181,32 @@ export async function applyEarnTransaction(txRunner, {
 }
 
 export async function applyRedeemTransaction(txRunner, {
-  customerId, pointsToRedeem, lydPerPoint, note, operationId,
+  customerId, pointsToRedeem, note, operationId,
 }) {
   const pts = Number(pointsToRedeem);
   if (!Number.isSafeInteger(pts) || pts <= 0) {
     throw Object.assign(new Error("يرجى إدخال عدد نقاط صحيح للاستبدال."), { status: 400 });
   }
+  if (pts % POINTS_PER_SHOPPING_VOUCHER !== 0) {
+    throw Object.assign(
+      new Error("يمكن استبدال النقاط بمضاعفات 200 فقط. كل 200 نقطة تمنح قسيمة مشتريات بقيمة 100 د.ل."),
+      { status: 400 }
+    );
+  }
 
+  const voucherCount = pts / POINTS_PER_SHOPPING_VOUCHER;
   let discountCents, cleanNote, cleanOperationId;
   try {
-    const rateScaled = decimalToScaled(lydPerPoint, 8, "lydPerPoint");
-    if (rateScaled <= 0n) throw new Error("invalid rate");
-    discountCents = roundedRatio(BigInt(pts) * rateScaled, 1000000n);
-    if (discountCents < 0n || discountCents > MAX_MONEY_CENTS) throw new Error("discount outside NUMERIC(14,2)");
-    cleanNote = String(note || "").trim() || "استبدال نقاط";
+    discountCents = BigInt(voucherCount) * BigInt(SHOPPING_VOUCHER_VALUE_LYD) * MONEY_SCALE;
+    if (discountCents < 0n || discountCents > MAX_MONEY_CENTS) throw new Error("voucher value outside NUMERIC(14,2)");
+    const providedNote = String(note || "").trim();
+    cleanNote = providedNote
+      ? "قسيمة مشتريات: " + providedNote
+      : "قسيمة مشتريات (" + voucherCount + " × " + SHOPPING_VOUCHER_VALUE_LYD + " د.ل)";
     cleanOperationId = validateOperationId(operationId);
   } catch (err) {
     if (err.status) throw err;
-    throw Object.assign(new Error("إعداد قيمة الخصم أو معرّف العملية غير صالح."), { status: 400 });
+    throw Object.assign(new Error("إعداد قيمة القسيمة أو معرّف العملية غير صالح."), { status: 400 });
   }
 
   return runTx(txRunner, async (query) => {
@@ -213,6 +224,8 @@ export async function applyRedeemTransaction(txRunner, {
       return {
         customer: locked.rows[0],
         redeemedPoints: -Number(existing.points_delta),
+        voucherCount,
+        voucherValueLyd: SHOPPING_VOUCHER_VALUE_LYD,
         discountLyd: centsToNumber(moneyToCents(existing.amount_lyd)),
         transaction: existing,
         duplicate: true,
@@ -220,7 +233,7 @@ export async function applyRedeemTransaction(txRunner, {
     }
 
     const currentPoints = Number(locked.rows[0].points || 0);
-    if (currentPoints < pts) throw Object.assign(new Error("رصيد النقاط غير كافٍ."), { status: 400 });
+    if (currentPoints < pts) throw Object.assign(new Error("رصيد النقاط غير كافٍ لإصدار هذه القسائم."), { status: 400 });
     const newPoints = currentPoints - pts;
     const tierInfo = computeTier(newPoints);
     const updated = await query(
@@ -240,6 +253,8 @@ export async function applyRedeemTransaction(txRunner, {
     return {
       customer: updated.rows[0],
       redeemedPoints: pts,
+      voucherCount,
+      voucherValueLyd: SHOPPING_VOUCHER_VALUE_LYD,
       discountLyd: centsToNumber(discountCents),
       transaction: inserted.rows[0],
       duplicate: false,

@@ -42,6 +42,7 @@ export function renderCustomerPage({ brandName, currency }) {
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="c-member-no"></span></div>
           <div class="pts"><span id="c-points">0</span> نقطة</div>
           <div class="muted" style="color:#efe6d8">إجمالي المشتريات: <span id="c-spent">0</span> ${safeCurrency}</div>
+          <div id="c-voucher-status" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
           <div id="tier-progress-text" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
           <div class="bar-bg"><div id="tier-bar" class="bar-fill"></div></div>
         </div>
@@ -81,6 +82,17 @@ export function renderCustomerPage({ brandName, currency }) {
       document.getElementById("c-tier").textContent = "المستوى: " + customer.tier;
       document.getElementById("c-points").textContent = customer.points;
       document.getElementById("c-spent").textContent = Number(customer.total_spent_lyd || 0).toFixed(2);
+
+      const currentPoints = Math.max(0, Number(customer.points) || 0);
+      const availableVouchers = Math.floor(currentPoints / 200);
+      const pointsRemainder = currentPoints % 200;
+      const voucherStatus = document.getElementById("c-voucher-status");
+      voucherStatus.textContent = "مكافأة الولاء: كل 200 نقطة = قسيمة مشتريات بقيمة 100 " +
+        (document.body.dataset.currency || "") + ". " +
+        (availableVouchers > 0
+          ? "رصيدك يكفي لإصدار " + availableVouchers + " قسيمة. "
+          : "اجمع " + (200 - pointsRemainder) + " نقطة لإتاحة أول قسيمة. ") +
+        (pointsRemainder > 0 ? "المتبقي بعد احتساب القسائم الكاملة: " + pointsRemainder + " نقطة." : "");
 
       currentQrSvg = buildQrSvg(customer.qr_token || "", 180);
       document.getElementById("c-qr-wrap").innerHTML = currentQrSvg;

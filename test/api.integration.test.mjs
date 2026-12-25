@@ -67,10 +67,10 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
       const { data: reg } = await register_("Test Person", "0910000001");
       const headers = await cashier();
       const qr_token = reg.customer.qr_token;
-      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "50", operation_id: randomUUID() } });
+      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "250", operation_id: randomUUID() } });
       const body = kind === "earn"
         ? { qr_token, amount_lyd: "10", operation_id: randomUUID() }
-        : { qr_token, points: "10", operation_id: randomUUID() };
+        : { qr_token, points: "200", operation_id: randomUUID() };
       const first = await call(`/api/staff/${kind}`, { headers, body });
       const replay = await call(`/api/staff/${kind}`, { headers, body });
       assert.equal(replay.status, 200);
@@ -82,10 +82,46 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     });
   }
 
+  test("200 points issue one 100 LYD shopping voucher; partial blocks fail and refunds restore points", async () => {
+    const { data: reg } = await register_("Voucher Customer", "0910000099");
+    const headers = await cashier();
+    const qr_token = reg.customer.qr_token;
+    const earn = await call("/api/staff/earn", {
+      headers, body: { qr_token, amount_lyd: "200", operation_id: randomUUID() },
+    });
+    assert.equal(earn.status, 200);
+    assert.equal(earn.data.customer.points, 200);
+
+    const partial = await call("/api/staff/redeem", {
+      headers, body: { qr_token, points: "100", operation_id: randomUUID() },
+    });
+    assert.equal(partial.status, 400);
+    assert.equal(await txCount(), 1);
+
+    const body = { qr_token, points: "200", operation_id: randomUUID() };
+    const first = await call("/api/staff/redeem", { headers, body });
+    const replay = await call("/api/staff/redeem", { headers, body });
+    assert.equal(first.status, 200);
+    assert.equal(first.data.voucher_count, 1);
+    assert.equal(first.data.voucher_value_lyd, 100);
+    assert.equal(first.data.discount_lyd, 100);
+    assert.equal(first.data.customer.points, 0);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data.duplicate, true);
+    assert.equal(await txCount(), 2);
+
+    const refund = await call("/api/staff/refund", {
+      headers, body: { qr_token, transaction_id: first.data.transaction.id },
+    });
+    assert.equal(refund.status, 200);
+    assert.equal(refund.data.customer.points, 200);
+    assert.equal(await txCount(), 3);
+  });
+
   test("money operations never select a customer by partial name", async () => {
     await register_("Mohamed Example", "0910000002");
     const headers = await cashier();
-    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "1" }], ["refund", {}]]) {
+    for (const [path, extra] of [["earn", { amount_lyd: "10" }], ["redeem", { points: "200" }], ["refund", {}]]) {
       const res = await call(`/api/staff/${path}`, {
         headers, body: { query: "moh", operation_id: randomUUID(), ...extra },
       });

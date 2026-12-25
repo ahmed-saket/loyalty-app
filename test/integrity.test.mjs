@@ -10,7 +10,7 @@ import {
   roundMoney,
 } from "../src/loyalty.js";
 import { ensureCustomerQr, identifyCustomer } from "../src/qr.js";
-import { renderRegistrationPage } from "../src/ui.js";
+import { renderCustomerPage, renderRegistrationPage, renderStaffPage } from "../src/ui.js";
 
 const operationId = "22222222-2222-4222-8222-222222222222";
 
@@ -176,11 +176,19 @@ test("phone lookup reports multiple normalized candidates instead of choosing th
   assert.equal(result.status, 409);
 });
 
-test("registration page has no OTP inputs, controls, messages, or routes", () => {
-  const html = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل" });
-  assert.doesNotMatch(html, /otp|SMS_OTP/i);
-  assert.doesNotMatch(html, /verify.*phone|phone.*verify/i);
-  assert.match(html, /api\/register/);
+test("registration, customer card, and cashier explain the 200-point shopping voucher rule", () => {
+  const registration = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل" });
+  const customer = renderCustomerPage({ brandName: "نفائس الدار", currency: "د.ل" });
+  const staff = renderStaffPage({ brandName: "نفائس الدار", currency: "د.ل" });
+  for (const html of [registration, customer, staff]) {
+    assert.match(html, /200 نقطة/);
+    assert.match(html, /100/);
+  }
+  assert.match(staff, /step="200"/);
+  assert.match(staff, /s-voucher-preview/);
+  assert.doesNotMatch(registration, /otp|SMS_OTP/i);
+  assert.doesNotMatch(registration, /verify.*phone|phone.*verify/i);
+  assert.ok(registration.includes("/api/register"));
 });
 
 
@@ -245,9 +253,8 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
 
   const payload = {
     customerId: 5,
-    pointsToRedeem: 50,
-    lydPerPoint: "0.10",
-    note: "استبدال نقاط",
+    pointsToRedeem: 200,
+    note: "اختبار قسيمة مشتريات",
     operationId: "33333333-3333-4333-8333-333333333333",
   };
   const first = await applyRedeemTransaction(txRunner, payload);
@@ -255,14 +262,23 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
   assert.equal(first.duplicate, false);
   assert.equal(duplicate.duplicate, true);
   assert.equal(first.transaction.id, duplicate.transaction.id);
-  assert.equal(first.discountLyd, 5);
-  assert.equal(state.customer.points, 450);
+  assert.equal(first.discountLyd, 100);
+  assert.equal(first.voucherCount, 1);
+  assert.equal(first.voucherValueLyd, 100);
+  assert.equal(state.customer.points, 300);
   assert.equal(state.transactions.length, 1);
 
   await assert.rejects(
-    () => applyRedeemTransaction(txRunner, { ...payload, pointsToRedeem: 75 }),
+    () => applyRedeemTransaction(txRunner, {
+      ...payload, pointsToRedeem: 100,
+      operationId: "44444444-4444-4444-8444-444444444444",
+    }),
+    (err) => err.status === 400
+  );
+  await assert.rejects(
+    () => applyRedeemTransaction(txRunner, { ...payload, pointsToRedeem: 400 }),
     (err) => err.status === 409
   );
-  assert.equal(state.customer.points, 450);
+  assert.equal(state.customer.points, 300);
   assert.equal(state.transactions.length, 1);
 });

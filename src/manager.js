@@ -323,13 +323,38 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     if (range.error) return range;
     const [summary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
     if (reportType === "financial") {
-      headers = ["الفترة من","الفترة إلى","المشتريات الإجمالية","مرتجعات المشتريات","صافي المشتريات","عدد المشتريات","متوسط قيمة الشراء","الاستبدالات الإجمالية","الاستبدالات المعكوسة","صافي الاستبدال"];
-      rows = [[range.from,range.to,summary.gross_purchase_value,summary.purchase_refund_value,summary.net_purchase_value,summary.purchase_count,summary.average_purchase_value,summary.gross_redemption_value,summary.reversed_redemption_value,summary.net_redemption_value]];
+      headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","النقد المحصل الإجمالي","المبالغ النقدية المرتجعة","صافي المبيعات الفعلية","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
+      rows = [[range.from,range.to,summary.eligible_purchase_value,summary.eligible_purchase_refunds,summary.net_eligible_purchase_value,summary.gross_cash_collected,summary.cash_refunded,summary.actual_net_sales,summary.purchase_count,summary.average_eligible_purchase_value,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
     } else {
-      headers = ["الفترة من","الفترة إلى","النقاط المكتسبة","النقاط المستبدلة","النقاط المستعادة","النقاط المكتسبة المعكوسة","صافي حركة النقاط","النقاط الحالية المحتفظ بها"];
-      rows = [[range.from,range.to,summary.points_earned,summary.points_redeemed,summary.points_restored,summary.points_earned_reversed,summary.net_points_movement,summary.points_held]];
+      headers = ["الفترة من","الفترة إلى","النقاط المكتسبة من المشتريات","هدية التسجيل","النقاط المستبدلة","النقاط المستعادة","النقاط المكتسبة المعكوسة","صافي حركة النقاط","النقاط الحالية المحتفظ بها","عدد القسائم الصادرة","القيمة الاسمية للقسائم","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
+      rows = [[range.from,range.to,summary.points_earned,summary.registration_bonus_points,summary.points_redeemed,summary.points_restored,summary.points_earned_reversed,summary.net_points_movement,summary.points_held,summary.vouchers_issued,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
     }
     auditFilters = { from: range.from, to: range.to };
+  } else if (reportType === "vouchers") {
+    const range = getDateRange(query, true);
+    if (range.error) return range;
+    const status = query.get("status") || null;
+    const allowedStatuses = new Set(["AVAILABLE","PARTIALLY_USED","REDEEMED","CANCELLED"]);
+    if (status && !allowedStatuses.has(status)) return { error: "حالة القسيمة غير صالحة.", status: 400 };
+    const count = await sql(
+      "SELECT COUNT(*)::bigint AS total FROM vouchers v JOIN customers c ON c.id=v.customer_id " +
+      "WHERE v.issued_at >= ($1::date::timestamp AT TIME ZONE $4) " +
+      "AND v.issued_at < (($2::date + 1)::timestamp AT TIME ZONE $4) " +
+      "AND ($3::text IS NULL OR v.status=$3)",
+      [range.from,range.to,status,timeZone]
+    );
+    if (Number(count[0]?.total || 0) > MAX_EXPORT_ROWS) return { error: "تجاوز تقرير القسائم الحد الآمن البالغ 5,000 قسيمة.", status: 413 };
+    const records = await sql(
+      "SELECT v.voucher_code,c.full_name,c.phone,v.points_converted,v.face_value_lyd,v.remaining_value_lyd,v.status,v.issued_at,v.source_transaction_id " +
+      "FROM vouchers v JOIN customers c ON c.id=v.customer_id " +
+      "WHERE v.issued_at >= ($1::date::timestamp AT TIME ZONE $4) " +
+      "AND v.issued_at < (($2::date + 1)::timestamp AT TIME ZONE $4) " +
+      "AND ($3::text IS NULL OR v.status=$3) ORDER BY v.issued_at DESC,v.id DESC LIMIT $5",
+      [range.from,range.to,status,timeZone,MAX_EXPORT_ROWS]
+    );
+    headers = ["رمز القسيمة","العميل","الهاتف","النقاط المحولة","القيمة الأصلية","الرصيد المتبقي","الحالة","تاريخ الإصدار","عملية الإصدار"];
+    rows = records.map((item) => [item.voucher_code,item.full_name,item.phone,item.points_converted,item.face_value_lyd,item.remaining_value_lyd,item.status,item.issued_at,item.source_transaction_id]);
+    auditFilters = { from: range.from, to: range.to, status };
   } else if (reportType === "tiers") {
     const tierRows = await sql("SELECT tier,COUNT(*)::bigint AS customers FROM customers GROUP BY tier ORDER BY CASE tier WHEN 'برونزي' THEN 1 WHEN 'فضي' THEN 2 WHEN 'ذهبي' THEN 3 ELSE 4 END,tier", []);
     headers = ["مستوى الولاء","عدد العملاء"];
@@ -520,6 +545,7 @@ export async function handleManager(request, {
         financial: "ملخص النشاط المالي",
         loyalty: "ملخص نشاط الولاء",
         tiers: "توزيع مستويات العملاء",
+    vouchers: "سجل قسائم المشتريات",
       };
       return json({
         report_type: reportType,

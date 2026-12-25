@@ -26,7 +26,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   const count = (results, status) => results.filter((r) => r.status === status).length;
   const register_ = (name, phone, ip) =>
-    call("/api/register", { body: { full_name: name, phone }, ip });
+    call("/api/register", { body: { full_name: name, phone, pin: "246810", pin_confirmation: "246810" }, ip });
 
   async function cashier() {
     const res = await call("/api/staff/pin/verify", { body: { pin: "4321" }, ip: "10.9.9.9" });
@@ -67,7 +67,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
       const { data: reg } = await register_("Test Person", "0910000001");
       const headers = await cashier();
       const qr_token = reg.customer.qr_token;
-      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "250", operation_id: randomUUID() } });
+      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() } });
       const body = kind === "earn"
         ? { qr_token, amount_lyd: "10", operation_id: randomUUID() }
         : { qr_token, points: "200", operation_id: randomUUID() };
@@ -87,7 +87,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     const headers = await cashier();
     const qr_token = reg.customer.qr_token;
     const earn = await call("/api/staff/earn", {
-      headers, body: { qr_token, amount_lyd: "200", operation_id: randomUUID() },
+      headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() },
     });
     assert.equal(earn.status, 200);
     assert.equal(earn.data.customer.points, 200);
@@ -169,13 +169,13 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("phone enumeration is throttled but successful logins are not", async () => {
     await register_("Real Person", "0910000004");
     for (let i = 0; i < 30; i++) {
-      assert.equal((await call("/api/login", { body: { phone: "0910000004" }, ip: "10.1.1.1" })).status, 200);
+      assert.equal((await call("/api/login", { body: { phone: "0910000004", pin: "246810" }, ip: "10.1.1.1" })).status, 200);
     }
     const misses = [];
     for (let i = 0; i < 30; i++) {
-      misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0") }, ip: "10.2.2.2" }));
+      misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0"), pin: "246810" }, ip: "10.2.2.2" }));
     }
-    assert.ok(count(misses, 404) <= 20);
+    assert.ok(count(misses, 401) <= 20);
     assert.ok(count(misses, 429) >= 10);
   });
 

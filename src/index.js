@@ -36,6 +36,8 @@ import {
 import {
   applyRedeemTransaction,
   applyRefundReversal,
+  isJanuary2027RegistrationBonusEligible,
+  JANUARY_2027_REGISTRATION_BONUS_POINTS,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
 import { handleAppUpdate } from "./app-update.js";
@@ -594,10 +596,12 @@ export default {
           );
 
           const promo = await query(
-            "SELECT ((NOW() AT TIME ZONE 'Africa/Tripoli')::date BETWEEN DATE '2027-01-01' AND DATE '2027-01-31') AS eligible",
+            "SELECT (NOW() AT TIME ZONE 'Africa/Tripoli')::date::text AS shop_date",
             []
           );
-          const bonusPoints = promo.rows[0]?.eligible === true ? 25 : 0;
+          const bonusPoints = isJanuary2027RegistrationBonusEligible(promo.rows[0]?.shop_date)
+            ? JANUARY_2027_REGISTRATION_BONUS_POINTS
+            : 0;
           if (bonusPoints > 0) {
             const bonusUpdate = await query(
               "UPDATE customers SET points=points+$1,tier='برونزي' WHERE id=$2 RETURNING *",

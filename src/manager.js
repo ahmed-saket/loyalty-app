@@ -498,6 +498,41 @@ export async function handleManager(request, {
     [hash]
   )).length;
   if (!valid) return json({ error: "يرجى تسجيل دخول المدير." }, 401);
+  const routeParts = path.split("/");
+  if (request.method === "POST" && routeParts.length === 6 && routeParts[1] === "api" &&
+      routeParts[2] === "manager" && routeParts[3] === "vouchers" && routeParts[5] === "cancel" &&
+      /^[0-9a-f-]{36}$/i.test(routeParts[4])) {
+    const reasonBody = await request.json().catch(() => ({}));
+    const reason = String(reasonBody.reason || "").trim();
+    if (reason.length < 8 || reason.length > 500) {
+      return json({ error: "يرجى إدخال سبب واضح للتصحيح (8 إلى 500 حرف)." }, 400);
+    }
+    const cancelled = await sql(
+      "WITH prior AS (" +
+      " SELECT id,customer_id,remaining_value_lyd FROM vouchers WHERE id=$1::uuid FOR UPDATE" +
+      "), changed AS (" +
+      " UPDATE vouchers v SET status='CANCELLED',remaining_value_lyd=0 " +
+      " FROM prior p WHERE v.id=p.id AND v.status IN ('AVAILABLE','PARTIALLY_USED') " +
+      " AND p.remaining_value_lyd>0 RETURNING v.id,v.customer_id" +
+      "), event_insert AS (" +
+      " INSERT INTO voucher_events(event_id,voucher_id,customer_id,event_type,amount_lyd," +
+      " previous_balance_lyd,new_balance_lyd,operation_id,actor_role,actor_ref,reason) " +
+      " SELECT $2::uuid,p.id,p.customer_id,'CANCELLED',p.remaining_value_lyd," +
+      " p.remaining_value_lyd,0,'VOUCHER_MANAGER_CANCEL:'||p.id::text,'MANAGER','MANAGER',$3 " +
+      " FROM prior p JOIN changed c ON c.id=p.id RETURNING id" +
+      "), audit_insert AS (" +
+      " INSERT INTO manager_audit_events(event_type,report_type,filter_summary,row_count,actor_role) " +
+      " SELECT 'VOUCHER_CORRECTION','vouchers',jsonb_build_object('voucher_id',$1::text,'reason',$3),1,'MANAGER' " +
+      " FROM event_insert RETURNING id" +
+      ") " +
+      " SELECT c.id,p.customer_id,p.remaining_value_lyd AS cancelled_value_lyd " +
+      " FROM changed c JOIN prior p ON p.id=c.id",
+      [routeParts[4],crypto.randomUUID(),reason]
+    );
+    if (!cancelled.length) return json({ error: "القسيمة غير موجودة أو لم تعد قابلة للإلغاء. تحقق من سجل أحداثها." }, 409);
+    return json({ ok: true, voucher: cancelled[0], message: "تم إلغاء رصيد القسيمة المتبقي وتسجيل سبب التصحيح." });
+  }
+
   if (!get) return json({ error: "Not found" }, 404);
   if (path === "/api/manager/session") return json({ authenticated: true });
 
@@ -524,6 +559,37 @@ export async function handleManager(request, {
 
   if (path === "/api/manager/integrity") {
     return json(await integrityReport(sql));
+  }
+
+  if (path === "/api/manager/vouchers") {
+    const page = getPage(query,50,[25,50,100]);
+    const status = query.get("status") || null;
+    const allowedStatuses = new Set(["AVAILABLE","PARTIALLY_USED","REDEEMED","CANCELLED"]);
+    if (status && !allowedStatuses.has(status)) return json({ error: "حالة القسيمة غير صالحة." }, 400);
+    const search = escapeSearch(query.get("search"));
+    const range = getDateRange(query,true);
+    if (range.error) return json({ error: range.error }, 400);
+    const totalRows = await sql(
+      "SELECT COUNT(*)::bigint AS total FROM vouchers v JOIN customers c ON c.id=v.customer_id " +
+      "WHERE v.issued_at >= ($1::date::timestamp AT TIME ZONE $4) " +
+      "AND v.issued_at < (($2::date + 1)::timestamp AT TIME ZONE $4) " +
+      "AND ($3::text IS NULL OR v.status=$3) " +
+      "AND ($5::text IS NULL OR v.voucher_code ILIKE '%'||$5||'%' OR c.full_name ILIKE '%'||$5||'%' OR c.phone ILIKE '%'||$5||'%')",
+      [range.from,range.to,status,businessTimeZone,search]
+    );
+    const rows = await sql(
+      "SELECT v.id,v.voucher_code,v.customer_id,c.full_name,c.phone,v.points_converted," +
+      "v.face_value_lyd,v.remaining_value_lyd,v.status,v.issued_at,v.issued_by,v.source_transaction_id," +
+      "(SELECT COUNT(*)::int FROM voucher_events e WHERE e.voucher_id=v.id) AS event_count " +
+      "FROM vouchers v JOIN customers c ON c.id=v.customer_id " +
+      "WHERE v.issued_at >= ($1::date::timestamp AT TIME ZONE $4) " +
+      "AND v.issued_at < (($2::date + 1)::timestamp AT TIME ZONE $4) " +
+      "AND ($3::text IS NULL OR v.status=$3) " +
+      "AND ($5::text IS NULL OR v.voucher_code ILIKE '%'||$5||'%' OR c.full_name ILIKE '%'||$5||'%' OR c.phone ILIKE '%'||$5||'%') " +
+      "ORDER BY v.issued_at DESC,v.id DESC LIMIT $6 OFFSET $7",
+      [range.from,range.to,status,businessTimeZone,search,page.size,page.offset]
+    );
+    return json({ rows,total:Number(totalRows[0]?.total||0),page:page.page,size:page.size,from:range.from,to:range.to,status });
   }
 
   if (path.startsWith("/api/manager/export/")) {

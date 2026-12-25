@@ -1,3 +1,4 @@
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "./store.js";
 import { sha256Hex } from "./auth.js";
 import { toXlsx } from "./export-formats.js";
 import { normalizePhone } from "./qr.js";
@@ -399,7 +400,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
 
   // Include the canonical store identity in every report format (CSV, XLSX and PDF).
   headers = ["المتجر","هاتف المتجر","العنوان",...headers];
-  rows = rows.map((row) => ["نفائس الدار","0915951442","سيتي مول -الدريبي",...row]);
+  rows = rows.map((row) => ["نفائس الدار",STORE_CONTACT_PHONE,STORE_ADDRESS,...row]);
 
   auditFilters.export_format = format;
   const exportFormat = String(format || "csv").toUpperCase();
@@ -442,7 +443,7 @@ async function integrityReport(sql) {
         CASE
           WHEN t.tx_type NOT IN ('EARN','REDEEM','BONUS','REFUND') THEN 'Unknown transaction type'
           WHEN t.amount_lyd<0 THEN 'Negative transaction amount'
-          WHEN t.tx_type='EARN' AND (t.amount_lyd<0 OR t.points_delta<0) THEN 'Invalid EARN amount or points direction'
+          WHEN t.tx_type='EARN' AND (t.amount_lyd<0 OR t.points_delta<0 OR (t.amount_lyd>=5 AND t.points_delta=0)) THEN 'Invalid EARN amount or points direction'
           WHEN t.tx_type='BONUS' AND (t.amount_lyd<>0 OR t.points_delta<=0) THEN 'Invalid BONUS amount or points direction'
           WHEN t.tx_type='REDEEM' AND (t.amount_lyd<=0 OR t.points_delta>=0) THEN 'Invalid REDEEM amount or points direction'
           WHEN t.tx_type='REFUND' AND (original.id IS NULL OR original.customer_id<>t.customer_id
@@ -453,7 +454,7 @@ async function integrityReport(sql) {
         END AS issue
       FROM transactions t LEFT JOIN transactions original ON original.id=t.reference_tx_id
       WHERE t.tx_type NOT IN ('EARN','REDEEM','BONUS','REFUND') OR t.amount_lyd<0
-        OR (t.tx_type='EARN' AND t.points_delta<0)
+        OR (t.tx_type='EARN' AND (t.points_delta<0 OR (t.amount_lyd>=5 AND t.points_delta=0)))
         OR (t.tx_type='BONUS' AND (t.amount_lyd<>0 OR t.points_delta<=0))
         OR (t.tx_type='REDEEM' AND (t.amount_lyd<=0 OR t.points_delta>=0))
         OR (t.tx_type='REFUND' AND (t.reference_tx_id IS NULL OR original.id IS NULL

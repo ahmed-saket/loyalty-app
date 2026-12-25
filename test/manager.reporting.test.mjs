@@ -174,12 +174,12 @@ test("all export formats create one REPORT_EXPORT audit row with the exact forma
 test("manager voucher filtering returns per-status counts and remaining voucher liability", async () => {
   const sql = async (statement, params = []) => {
     if (statement.includes("FROM manager_sessions")) return [{ valid: 1 }];
-    if (statement.includes("COUNT(*)::bigint AS total")) return [{ total: "3" }];
     if (statement.includes("COUNT(*) FILTER (WHERE v.status='AVAILABLE')")) return [{
       total_vouchers: "3",available_vouchers: "1",partially_used_vouchers: "1",
       redeemed_vouchers: "1",cancelled_vouchers: "0",issued_face_value: "300.00",
       outstanding_value: "125.00",consumed_or_cancelled_value: "175.00"
     }];
+    if (statement.includes("COUNT(*)::bigint AS total")) return [{ total: "3" }];
     if (statement.includes("FROM vouchers v JOIN customers c")) return [
       { id:"a",voucher_code:"NFD-TEST-1",remaining_value_lyd:"25.00",status:"PARTIALLY_USED" }
     ];

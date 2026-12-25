@@ -672,6 +672,9 @@ export default {
           requires_pin_enrollment:true
         },428);
       }
+      if (existing.customer_pin_version !== "PBKDF2-SHA256-100000-v1") {
+        return jsonResponse({error:"إصدار حماية PIN غير مدعوم. يرجى مراجعة الكاشير لإعادة ضبط الرمز."},409);
+      }
       const verified = await verifyPinHash(pin,existing.customer_pin_salt,existing.customer_pin_hash);
       if (!verified) {
         const failure = await recordCustomerPinFailure(sql,attemptKey);

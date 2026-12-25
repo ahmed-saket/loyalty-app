@@ -141,12 +141,16 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(response.status,200);
     const report = await response.json();
 
-    assert.equal(Number(report.gross_purchase_value),150);
-    assert.equal(Number(report.purchase_refund_value),100);
-    assert.equal(Number(report.net_purchase_value),50);
+    assert.equal(Number(report.eligible_purchase_value),150);
+    assert.equal(Number(report.eligible_purchase_refunds),100);
+    assert.equal(Number(report.net_eligible_purchase_value),50);
+    assert.equal(Number(report.gross_amount_collected),0);
+    assert.equal(Number(report.amount_collected_refunded),0);
+    assert.equal(Number(report.actual_net_sales),0);
+    assert.equal(Number(report.registration_bonus_points),0);
     assert.equal(Number(report.purchase_count),2);
     assert.equal(Number(report.purchase_refund_count),1);
-    assert.equal(Number(report.average_purchase_value),75);
+    assert.equal(Number(report.average_eligible_purchase_value),75);
     assert.equal(Number(report.gross_redemption_value),6);
     assert.equal(Number(report.reversed_redemption_value),6);
     assert.equal(Number(report.net_redemption_value),0);
@@ -174,6 +178,10 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(analytics.rows[0].day,"2026-12-15");
     assert.equal(Number(analytics.rows[0].purchases),150);
     assert.equal(Number(analytics.rows[0].purchase_refunds),100);
+    assert.equal(Number(analytics.rows[0].net_eligible_purchase_value),50);
+    assert.equal(Number(analytics.rows[0].amount_collected),0);
+    assert.equal(Number(analytics.rows[0].actual_net_sales),0);
+    assert.equal(Number(analytics.rows[0].registration_bonus_points),0);
     assert.equal(Number(analytics.rows[0].new_customers),1);
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
@@ -239,8 +247,8 @@ test("transaction ledger applies one-sided date filters and returns refund refer
       originalId,
     ]);
     assert.equal(fromReport.rows[1].original_tx_type,"EARN");
-    assert.equal(Number(fromReport.totals.gross_purchases),65);
-    assert.equal(Number(fromReport.totals.purchase_refunds),15);
+    assert.equal(Number(fromReport.totals.eligible_purchases),65);
+    assert.equal(Number(fromReport.totals.eligible_purchase_refunds),15);
 
     const toResponse = await handleManager(request("to=2026-12-15"),deps);
     assert.equal(toResponse.status,200);
@@ -248,8 +256,8 @@ test("transaction ledger applies one-sided date filters and returns refund refer
     assert.equal(toReport.total,3);
     assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 20),true);
     assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 50),false);
-    assert.equal(Number(toReport.totals.gross_purchases),35);
-    assert.equal(Number(toReport.totals.purchase_refunds),15);
+    assert.equal(Number(toReport.totals.eligible_purchases),35);
+    assert.equal(Number(toReport.totals.eligible_purchase_refunds),15);
 
     const refundOnly = await handleManager(request("original_transaction_id=" + originalId),deps);
     assert.equal(refundOnly.status,200);

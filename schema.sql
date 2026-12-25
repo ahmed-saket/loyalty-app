@@ -304,8 +304,10 @@ CREATE TABLE IF NOT EXISTS voucher_events (
   operation_id TEXT NOT NULL UNIQUE,
   actor_role TEXT NOT NULL,
   actor_ref TEXT,
+  reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE voucher_events ADD COLUMN IF NOT EXISTS reason TEXT;
 CREATE INDEX IF NOT EXISTS idx_voucher_events_voucher_created
   ON voucher_events(voucher_id, created_at DESC);
 
@@ -338,7 +340,7 @@ ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS export_format TEXT;
 ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS actor_role TEXT NOT NULL DEFAULT 'MANAGER';
 ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_event_type_check;
 ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_event_type_check
-  CHECK (event_type IN ('CSV_EXPORT','REPORT_EXPORT'));
+  CHECK (event_type IN ('CSV_EXPORT','REPORT_EXPORT','VOUCHER_CORRECTION'));
 ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_report_type_check;
 ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_report_type_check
   CHECK (report_type IN ('customers','transactions','financial','loyalty','tiers','vouchers'));

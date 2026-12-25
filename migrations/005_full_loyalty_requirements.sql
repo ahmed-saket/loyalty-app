@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS sales_invoices (
   CHECK (amount_due_lyd = subtotal_lyd - discount_lyd - voucher_discount_lyd),
   CHECK (amount_collected_lyd = amount_due_lyd)
 );
+ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS voucher_code TEXT;
+ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS points_multiplier SMALLINT NOT NULL DEFAULT 1 CHECK (points_multiplier IN (1,2));
 CREATE INDEX IF NOT EXISTS idx_sales_invoices_created_at_id
   ON sales_invoices(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_sales_invoices_customer_created

@@ -956,6 +956,7 @@ export default {
             redeemed_points: result.redeemedPoints,
             voucher_count: result.voucherCount,
             voucher_value_lyd: result.voucherValueLyd,
+            vouchers: result.vouchers,
             duplicate: result.duplicate,
             discount_lyd: result.discountLyd,
             transaction: result.transaction,

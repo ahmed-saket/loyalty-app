@@ -39,6 +39,7 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
         note TEXT,
         reference_tx_id BIGINT REFERENCES transactions(id),
         operation_id TEXT,
+        invoice_id BIGINT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE UNIQUE INDEX idx_it_operation_id

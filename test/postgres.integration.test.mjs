@@ -71,7 +71,7 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
 
     const earnId = randomUUID();
     const earnPayload = {
-      customerId, amountLyd: "100.00", pointsPerLyd: "1", multiplier: 1,
+      customerId, amountLyd: "200.00", pointsPerLyd: "1", multiplier: 1,
       note: "integration earn", operationId: earnId,
     };
     const duplicateEarn = await Promise.all([
@@ -91,11 +91,11 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
 
     const redemption = await Promise.allSettled([
       applyRedeemTransaction(txRunner, {
-        customerId, pointsToRedeem: 80, lydPerPoint: "0.10",
+        customerId, pointsToRedeem: 200,
         note: "integration redemption one", operationId: randomUUID(),
       }),
       applyRedeemTransaction(txRunner, {
-        customerId, pointsToRedeem: 80, lydPerPoint: "0.10",
+        customerId, pointsToRedeem: 200,
         note: "integration redemption two", operationId: randomUUID(),
       }),
     ]);
@@ -112,8 +112,8 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
     try {
       await afterRejectedRefund.query('SET search_path TO "' + schema + '"');
       const row = await afterRejectedRefund.query("SELECT points,total_spent_lyd FROM customers WHERE id=$1", [customerId]);
-      assert.equal(Number(row.rows[0].points), 20);
-      assert.equal(Number(row.rows[0].total_spent_lyd), 100);
+      assert.equal(Number(row.rows[0].points), 0);
+      assert.equal(Number(row.rows[0].total_spent_lyd), 200);
       const refunds = await afterRejectedRefund.query("SELECT COUNT(*)::int AS n FROM transactions WHERE tx_type='REFUND'");
       assert.equal(refunds.rows[0].n, 0);
     } finally {
@@ -130,9 +130,9 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
         "WHERE c.id=$1 GROUP BY c.id",
         [customerId]
       );
-      assert.equal(Number(final.rows[0].points), 100);
-      assert.equal(Number(final.rows[0].ledger_points), 100);
-      assert.equal(Number(final.rows[0].total_spent_lyd), 100);
+      assert.equal(Number(final.rows[0].points), 200);
+      assert.equal(Number(final.rows[0].ledger_points), 200);
+      assert.equal(Number(final.rows[0].total_spent_lyd), 200);
     } finally {
       finalClient.release();
     }

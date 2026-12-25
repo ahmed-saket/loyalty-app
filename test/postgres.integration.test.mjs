@@ -45,6 +45,31 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
         ON transactions(operation_id) WHERE operation_id IS NOT NULL;
       CREATE UNIQUE INDEX idx_it_reference
         ON transactions(reference_tx_id) WHERE reference_tx_id IS NOT NULL;
+      CREATE TABLE vouchers (
+        id UUID PRIMARY KEY,
+        voucher_code TEXT NOT NULL UNIQUE,
+        customer_id BIGINT NOT NULL REFERENCES customers(id),
+        source_transaction_id BIGINT NOT NULL REFERENCES transactions(id),
+        issue_operation_id UUID NOT NULL,
+        issue_ordinal INTEGER NOT NULL,
+        points_converted INTEGER NOT NULL,
+        face_value_lyd NUMERIC(14,2) NOT NULL,
+        remaining_value_lyd NUMERIC(14,2) NOT NULL,
+        status TEXT NOT NULL,
+        issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE voucher_events (
+        id BIGSERIAL PRIMARY KEY,
+        event_id UUID NOT NULL UNIQUE,
+        voucher_id UUID NOT NULL REFERENCES vouchers(id),
+        customer_id BIGINT NOT NULL,
+        event_type TEXT NOT NULL,
+        amount_lyd NUMERIC(14,2) NOT NULL,
+        previous_balance_lyd NUMERIC(14,2) NOT NULL,
+        new_balance_lyd NUMERIC(14,2) NOT NULL,
+        operation_id TEXT NOT NULL UNIQUE,
+        actor_role TEXT NOT NULL
+      );
     `);
     const seed = await admin.query(
       "INSERT INTO customers(points,total_spent_lyd,tier) VALUES (0,0,'برونزي') RETURNING id"
@@ -71,7 +96,7 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
 
     const earnId = randomUUID();
     const earnPayload = {
-      customerId, amountLyd: "200.00", pointsPerLyd: "1", multiplier: 1,
+      customerId, amountLyd: "1000.00", pointsPerLyd: "1", multiplier: 1,
       note: "integration earn", operationId: earnId,
     };
     const duplicateEarn = await Promise.all([
@@ -113,7 +138,7 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
       await afterRejectedRefund.query('SET search_path TO "' + schema + '"');
       const row = await afterRejectedRefund.query("SELECT points,total_spent_lyd FROM customers WHERE id=$1", [customerId]);
       assert.equal(Number(row.rows[0].points), 0);
-      assert.equal(Number(row.rows[0].total_spent_lyd), 200);
+      assert.equal(Number(row.rows[0].total_spent_lyd), 1000);
       const refunds = await afterRejectedRefund.query("SELECT COUNT(*)::int AS n FROM transactions WHERE tx_type='REFUND'");
       assert.equal(refunds.rows[0].n, 0);
     } finally {
@@ -132,7 +157,7 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
       );
       assert.equal(Number(final.rows[0].points), 200);
       assert.equal(Number(final.rows[0].ledger_points), 200);
-      assert.equal(Number(final.rows[0].total_spent_lyd), 200);
+      assert.equal(Number(final.rows[0].total_spent_lyd), 1000);
     } finally {
       finalClient.release();
     }
@@ -358,6 +383,8 @@ test("Canonical schema.sql creates a clean PostgreSQL database schema", {
     for (const tableName of [
       "customers", "transactions", "customer_qr_history",
       "manager_sessions", "staff_security_config", "staff_sessions",
+      "customer_sessions", "customer_pin_attempts", "customer_pin_enrollments", "customer_pin_audit",
+      "sales_invoices", "invoice_payments", "vouchers", "voucher_events", "voucher_applications", "invoice_refunds",
     ]) {
       assert.ok(tableNames.includes(tableName), "missing table: " + tableName);
     }

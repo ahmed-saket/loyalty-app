@@ -123,8 +123,10 @@ export function renderStaffPage({ brandName, currency }) {
         <option value="2">نقاط مضاعفة (2x)</option>
       </select>
 
-      <label>عدد النقاط — للاستبدال</label>
-      <input id="s-redeem-pts" type="number" step="1" min="1" placeholder="50" />
+      <label>عدد النقاط — إصدار قسائم المشتريات</label>
+      <input id="s-redeem-pts" type="number" step="200" min="200" placeholder="200" />
+      <div class="muted" style="margin-top:6px">كل 200 نقطة = قسيمة مشتريات بقيمة 100 ${safeCurrency}. يمكن إصدار أكثر من قسيمة في العملية الواحدة.</div>
+      <div id="s-voucher-preview" class="muted" role="status" aria-live="polite" style="margin-top:4px">أدخل 200 نقطة أو مضاعفاتها لمعاينة قيمة القسيمة.</div>
 
       <label>ملاحظة العملية (اختياري)</label>
       <input id="s-note" type="text" placeholder="مثال: فاتورة #104" />
@@ -229,12 +231,32 @@ export function renderStaffPage({ brandName, currency }) {
       pinStatus.classList.add("hidden");
     }
 
+    function updateVoucherPreview() {
+      const raw = document.getElementById("s-redeem-pts").value.trim();
+      const points = /^\\d+$/.test(raw) ? Number(raw) : 0;
+      const preview = document.getElementById("s-voucher-preview");
+      if (!raw) {
+        preview.textContent = "كل 200 نقطة = قسيمة مشتريات بقيمة 100 " + CURRENCY + ".";
+        return;
+      }
+      if (!Number.isSafeInteger(points) || points < 200 || points % 200 !== 0) {
+        preview.textContent = "يجب إدخال 200 نقطة أو مضاعفاتها (400، 600، ...).";
+        return;
+      }
+      const count = points / 200;
+      preview.textContent = "سيتم إصدار " + count + " قسيمة مشتريات بقيمة إجمالية " +
+        (count * 100).toFixed(2) + " " + CURRENCY + ".";
+    }
+
+    document.getElementById("s-redeem-pts").addEventListener("input", updateVoucherPreview);
+
     function clearOperationFields() {
       document.getElementById("s-amount").value = "";
       document.getElementById("s-redeem-pts").value = "";
       document.getElementById("s-note").value = "";
       document.getElementById("s-refund-tx-id").value = "";
       document.getElementById("s-mult").value = "1";
+      updateVoucherPreview();
     }
 
     function renderStaffTxList() {
@@ -785,6 +807,11 @@ export function renderStaffPage({ brandName, currency }) {
 
     document.getElementById("btn-redeem").addEventListener("click", async function() {
       if (txInFlight) return;
+      const requestedPoints = Number(document.getElementById("s-redeem-pts").value);
+      if (!Number.isSafeInteger(requestedPoints) || requestedPoints < 200 || requestedPoints % 200 !== 0) {
+        setBanner(out, "يجب إدخال 200 نقطة أو مضاعفاتها لإصدار قسيمة بقيمة 100 د.ل لكل 200 نقطة.", "err");
+        return;
+      }
       txInFlight = true;
       try {
         const operationPayload = {
@@ -804,15 +831,12 @@ export function renderStaffPage({ brandName, currency }) {
           setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction);
           setBanner(
             out,
-            (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") + "تم استبدال " +
-              data.redeemed_points +
-              " نقطة (خصم " +
-              data.discount_lyd +
-              " " +
-              CURRENCY +
-              ")\\nالرصيد المتبقي: " +
-              data.customer.points +
-              " نقطة",
+            (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") +
+              "تم إصدار " + data.voucher_count + " قسيمة مشتريات؛ قيمة كل قسيمة " +
+              data.voucher_value_lyd + " " + CURRENCY + "، والإجمالي " +
+              data.discount_lyd + " " + CURRENCY + ". تم استبدال " +
+              data.redeemed_points + " نقطة. الرصيد المتبقي: " +
+              data.customer.points + " نقطة",
             "ok"
           );
           clearOperationId("redeem");

@@ -475,7 +475,7 @@ export async function applyRefundReversal(txRunner, { customerId, transactionId,
     if (invoice) {
       await query("UPDATE sales_invoices SET status='REFUNDED' WHERE id=$1", [invoice.id]);
       await query(
-        "INSERT INTO invoice_refunds (invoice_id,refund_transaction_id,operation_id,cash_refunded_lyd,voucher_restored_lyd,created_by) " +
+        "INSERT INTO invoice_refunds (invoice_id,refund_transaction_id,operation_id,collected_refunded_lyd,voucher_restored_lyd,created_by) " +
         "VALUES ($1,$2,$3,$4::numeric,$5::numeric,'CASHIER')",
         [invoice.id,tx.id,crypto.randomUUID(),formatCents(moneyToCents(invoice.amount_collected_lyd)),
          formatCents(restoredVoucherCents)]

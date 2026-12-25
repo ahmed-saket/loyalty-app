@@ -80,6 +80,12 @@ export function roundMoney(value) {
 }
 
 export const ELIGIBLE_LYD_PER_POINT = 5;
+export const JANUARY_2027_REGISTRATION_BONUS_POINTS = 25;
+
+export function isJanuary2027RegistrationBonusEligible(shopDate) {
+  const date = String(shopDate || "");
+  return /^2027-01-(?:0[1-9]|[12]\\d|3[01])$/.test(date);
+}
 
 export function calculateEarnedPoints(amountLyd, _pointsPerLyd = null, multiplier = 1) {
   const amountCents = moneyToCents(amountLyd);

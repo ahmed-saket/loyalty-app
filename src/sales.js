@@ -38,13 +38,14 @@ export async function createSaleInvoice(txRunner, {
   note = "",
   operationId,
 }) {
-  let subtotal, discount, cleanOperationId, cleanVoucherCode, method, cleanNote;
+  let subtotal, discount, cleanOperationId, cleanVoucherCode, method, cleanNote, pointsMultiplier;
   try {
     subtotal = moneyToCents(amountLyd);
     discount = moneyToCents(discountLyd);
     cleanOperationId = validateOperationId(operationId);
     cleanVoucherCode = String(voucherCode || "").trim().toUpperCase() || null;
     method = String(paymentMethod || "CASH").trim().toUpperCase();
+    pointsMultiplier = Number(multiplier) === 2 ? 2 : 1;
     cleanNote = String(note || "").trim();
     if (subtotal <= 0n || subtotal > MAX_MONEY_CENTS || discount < 0n || discount > subtotal) {
       throw new Error("invalid invoice amounts");
@@ -68,6 +69,8 @@ export async function createSaleInvoice(txRunner, {
       if (Number(prior.customer_id) !== Number(customerId) ||
           moneyToCents(prior.subtotal_lyd) !== subtotal ||
           moneyToCents(prior.discount_lyd) !== discount ||
+          String(prior.voucher_code || "") !== String(cleanVoucherCode || "") ||
+          Number(prior.points_multiplier || 1) !== pointsMultiplier ||
           String(prior.payment_method) !== method) {
         throw Object.assign(new Error("معرّف العملية مستخدم بالفعل لفاتورة مختلفة."), { status: 409 });
       }
@@ -107,7 +110,7 @@ export async function createSaleInvoice(txRunner, {
     }
 
     const eligible = afterDiscount - voucherApplied;
-    const multiplierValue = Number(multiplier) === 2 ? 2n : 1n;
+    const multiplierValue = pointsMultiplier === 2 ? 2n : 1n;
     // One point per complete 5 LYD of eligible value after all discounts, including vouchers.
     const earnedPointsBig = (eligible / 500n) * multiplierValue;
     const earnedPoints = Number(earnedPointsBig);
@@ -123,11 +126,12 @@ export async function createSaleInvoice(txRunner, {
       cleanOperationId.replace(/-/g,"").slice(0,10).toUpperCase();
     const insertedInvoice = await query(
       "INSERT INTO sales_invoices (invoice_number,operation_id,customer_id,subtotal_lyd,discount_lyd," +
-      "voucher_discount_lyd,eligible_purchase_lyd,amount_due_lyd,amount_collected_lyd,payment_method,note,status) " +
-      "VALUES ($1,$2,$3,$4::numeric,$5::numeric,$6::numeric,$7::numeric,$7::numeric,$7::numeric,$8,$9,'COMPLETED') " +
+      "voucher_discount_lyd,voucher_code,points_multiplier,eligible_purchase_lyd,amount_due_lyd," +
+      "amount_collected_lyd,payment_method,note,status) " +
+      "VALUES ($1,$2,$3,$4::numeric,$5::numeric,$6::numeric,$7,$8,$9::numeric,$9::numeric,$9::numeric,$10,$11,'COMPLETED') " +
       "RETURNING *",
       [invoiceNumber,cleanOperationId,customerId,formatCents(subtotal),formatCents(discount),
-       formatCents(voucherApplied),formatCents(eligible),method,cleanNote]
+       formatCents(voucherApplied),cleanVoucherCode,pointsMultiplier,formatCents(eligible),method,cleanNote]
     );
     const invoice = insertedInvoice.rows[0];
 

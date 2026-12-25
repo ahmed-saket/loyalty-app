@@ -207,9 +207,17 @@ test("registration, customer card, and cashier explain the 200-point shopping vo
   assert.match(staff, /step="200"/);
   assert.match(staff, /s-voucher-preview/);
   assert.doesNotMatch(registration, /otp|SMS_OTP/i);
+  assert.match(registration,/0915951442/);
+  assert.match(registration,/سيتي مول -الدريبي/);
+  assert.match(staff,/0915951442/);
+  assert.match(staff,/سيتي مول -الدريبي/);
+  assert.match(customer,/0915951442/);
+  assert.match(customer,/سيتي مول -الدريبي/);
   assert.doesNotMatch(registration, /verify.*phone|phone.*verify/i);
   assert.match(registration, /id="r-pin"/);
   assert.match(registration, /id="r-pin-confirm"/);
+  assert.match(registration,/registration-bonus-message/);
+  assert.match(registration,/25 نقطة/);
   assert.doesNotMatch(customer, /تحميل QR|طباعة QR/);
   assert.doesNotMatch(registration, /تحميل QR|طباعة QR/);
   assert.ok(registration.includes("/api/register"));

@@ -222,6 +222,7 @@ export function renderStaffPage({ brandName, currency }) {
     let inactivityTimer = null;
     let activeCustomer = null;
     let activeTransactions = [];
+    let activeVouchers = [];
     let txInFlight = false;
     let scanProcessing = false;
     let camStream = null;
@@ -266,6 +267,9 @@ export function renderStaffPage({ brandName, currency }) {
 
     function clearOperationFields() {
       document.getElementById("s-amount").value = "";
+      document.getElementById("s-discount").value = "0";
+      document.getElementById("s-voucher-code").value = "";
+      document.getElementById("s-payment-method").value = "CASH";
       document.getElementById("s-redeem-pts").value = "";
       document.getElementById("s-note").value = "";
       document.getElementById("s-refund-tx-id").value = "";
@@ -304,13 +308,15 @@ export function renderStaffPage({ brandName, currency }) {
       });
     }
 
-    function setActiveCustomer(cust, txs) {
+    function setActiveCustomer(cust, txs, vouchers) {
       activeCustomer = cust;
       const box = document.getElementById("selected-customer-box");
       if (!cust) {
         activeTransactions = [];
+        activeVouchers = [];
         box.classList.add("hidden");
         document.getElementById("sc-tx-list").textContent = "";
+        document.getElementById("sc-voucher-list").textContent = "";
         return;
       }
       if (Array.isArray(txs)) {
@@ -318,6 +324,7 @@ export function renderStaffPage({ brandName, currency }) {
       } else if (txs && typeof txs === "object") {
         activeTransactions = [txs].concat(activeTransactions).slice(0, 10);
       }
+      if (Array.isArray(vouchers)) activeVouchers = vouchers.slice(0,100);
       box.classList.remove("hidden");
       document.getElementById("sc-name").textContent = cust.full_name;
       document.getElementById("sc-member").textContent = cust.membership_number || "";
@@ -327,6 +334,32 @@ export function renderStaffPage({ brandName, currency }) {
       document.getElementById("sc-qr-status").textContent = cust.qr_status || "ACTIVE";
       if (cust.phone) document.getElementById("s-search").value = cust.phone;
       renderStaffTxList();
+      renderStaffVouchers(activeVouchers);
+    }
+
+    function renderStaffVouchers(vouchers) {
+      const wrap = document.getElementById("sc-voucher-list");
+      wrap.textContent = "";
+      const title = document.createElement("div");
+      title.textContent = "قسائم المشتريات:";
+      wrap.appendChild(title);
+      if (!Array.isArray(vouchers) || vouchers.length === 0) {
+        const empty = document.createElement("div");
+        empty.textContent = "لا توجد قسائم صادرة.";
+        wrap.appendChild(empty);
+        return;
+      }
+      vouchers.slice(0,8).forEach(function(voucher) {
+        const row = document.createElement("div");
+        row.className = "tx";
+        const label = document.createElement("span");
+        label.textContent = voucher.voucher_code + " — " + voucher.status;
+        const balance = document.createElement("strong");
+        balance.textContent = Number(voucher.remaining_value_lyd || 0).toFixed(2) + " " + CURRENCY;
+        row.appendChild(label);
+        row.appendChild(balance);
+        wrap.appendChild(row);
+      });
     }
 
     function stopCamera() {
@@ -361,7 +394,7 @@ export function renderStaffPage({ brandName, currency }) {
           setBanner(out, data.error || "تعذر تحديد العميل.", "err");
           return false;
         }
-        setActiveCustomer(data.customer, data.transactions || []);
+        setActiveCustomer(data.customer, data.transactions || [], data.vouchers || []);
         setBanner(out, "تم تحديد العميل: " + data.customer.full_name + " (" + data.customer.points + " نقطة)", "ok");
         return true;
       } catch (_) {
@@ -543,6 +576,29 @@ export function renderStaffPage({ brandName, currency }) {
     document.getElementById("btn-clear-customer").addEventListener("click", function() {
       setActiveCustomer(null);
       document.getElementById("s-search").value = "";
+    });
+
+    document.getElementById("btn-customer-pin-code").addEventListener("click", async function() {
+      if (!activeCustomer) {
+        setBanner(out, "يرجى تحديد العميل أولاً لإصدار رمز تفعيل PIN.", "err");
+        return;
+      }
+      try {
+        const response = await fetch("/api/staff/customer-pin/enrollment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(targetIdentityPayload())
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setBanner(out, data.error || "تعذر إصدار رمز التفعيل.", "err");
+          return;
+        }
+        setBanner(out, "رمز التفعيل المؤقت للعميل: " + data.enrollment_code +
+          " — صالح لمدة 15 دقيقة ويستخدم مرة واحدة. سلّمه للعميل بأمان.", "ok");
+      } catch (_) {
+        setBanner(out, "تعذر الاتصال بالخادم لإصدار رمز التفعيل.", "err");
+      }
     });
 
     document.getElementById("staff-wa-btn").addEventListener("click", function() {
@@ -783,6 +839,9 @@ export function renderStaffPage({ brandName, currency }) {
         const operationPayload = {
           ...targetIdentityPayload(),
           amount_lyd: document.getElementById("s-amount").value,
+          discount_lyd: document.getElementById("s-discount").value || "0",
+          voucher_code: document.getElementById("s-voucher-code").value.trim(),
+          payment_method: document.getElementById("s-payment-method").value,
           multiplier: document.getElementById("s-mult").value,
           note: document.getElementById("s-note").value.trim()
         };
@@ -795,16 +854,18 @@ export function renderStaffPage({ brandName, currency }) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction);
+          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction, data.vouchers);
           setBanner(
             out,
             (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") + "تمت إضافة " +
               data.earned_points +
               " نقطة للعميل " +
               data.customer.full_name +
-              "\\nالرصيد الحالي: " +
-              data.customer.points +
-              " نقطة",
+              ". رقم الفاتورة: " + (data.invoice?.invoice_number || "—") +
+              ". النقد المحصل: " + (data.invoice?.amount_collected_lyd || 0) + " " + CURRENCY +
+              ". قيمة الشراء المؤهلة: " + (data.invoice?.eligible_purchase_lyd || 0) + " " + CURRENCY +
+              ". قيمة القسيمة المستخدمة: " + (data.voucher_applied_lyd || 0) + " " + CURRENCY +
+              "\\nالرصيد الحالي: " + data.customer.points + " نقطة",
             "ok"
           );
           clearOperationId("earn");
@@ -842,7 +903,7 @@ export function renderStaffPage({ brandName, currency }) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction);
+          setActiveCustomer(data.customer, data.duplicate ? undefined : data.transaction, data.vouchers);
           setBanner(
             out,
             (data.duplicate ? "هذه العملية مسجلة مسبقاً ولم تتكرر. " : "") +
@@ -891,7 +952,7 @@ export function renderStaffPage({ brandName, currency }) {
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 && data.auth_required) { lockCashierUI(data.error); return; }
         if (res.ok) {
-          setActiveCustomer(data.customer, data.transaction);
+          setActiveCustomer(data.customer, data.transaction, data.vouchers);
           setBanner(
             out,
             "تم عكس العملية #" +

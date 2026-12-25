@@ -137,6 +137,68 @@ test("transaction ledger accepts an independent inclusive from or to date bound"
   }
 });
 
+test("all export formats create one REPORT_EXPORT audit row with the exact format", async () => {
+  for (const format of ["csv","xlsx","pdf"]) {
+    const calls = [];
+    const sql = async (statement, params = []) => {
+      calls.push({statement,params});
+      if (statement.includes("FROM manager_sessions")) return [{ valid: 1 }];
+      if (statement.includes("GROUP BY tier")) return [
+        { tier: "برونزي", customers: 2 },
+        { tier: "فضي", customers: 1 },
+      ];
+      if (statement.includes("INSERT INTO manager_audit_events")) return [];
+      throw new Error("Unexpected SQL: " + statement);
+    };
+    const response = await handleManager(
+      new Request("https://shop.test/api/manager/export/tiers?format=" + format, { headers: cookie }),
+      { ...baseDeps, sql }
+    );
+    assert.equal(response.status,200,format);
+    const audit = calls.find((call) => call.statement.includes("INSERT INTO manager_audit_events"));
+    assert.ok(audit,format + " must create an export audit event");
+    assert.match(audit.statement,/REPORT_EXPORT/);
+    assert.equal(audit.params[0],"tiers");
+    assert.equal(audit.params[3],format.toUpperCase());
+    assert.equal(calls.filter((call)=>call.statement.includes("INSERT INTO manager_audit_events")).length,1);
+    if (format === "pdf") {
+      const report = await response.json();
+      assert.equal(report.report_type,"tiers");
+    } else {
+      const bytes = await response.arrayBuffer();
+      assert.ok(bytes.byteLength > 0);
+    }
+  }
+});
+
+test("manager voucher filtering returns per-status counts and remaining voucher liability", async () => {
+  const sql = async (statement, params = []) => {
+    if (statement.includes("FROM manager_sessions")) return [{ valid: 1 }];
+    if (statement.includes("COUNT(*)::bigint AS total")) return [{ total: "3" }];
+    if (statement.includes("COUNT(*) FILTER (WHERE v.status='AVAILABLE')")) return [{
+      total_vouchers: "3",available_vouchers: "1",partially_used_vouchers: "1",
+      redeemed_vouchers: "1",cancelled_vouchers: "0",issued_face_value: "300.00",
+      outstanding_value: "125.00",consumed_or_cancelled_value: "175.00"
+    }];
+    if (statement.includes("FROM vouchers v JOIN customers c")) return [
+      { id:"a",voucher_code:"NFD-TEST-1",remaining_value_lyd:"25.00",status:"PARTIALLY_USED" }
+    ];
+    throw new Error("Unexpected SQL: "+statement);
+  };
+  const response = await handleManager(
+    new Request("https://shop.test/api/manager/vouchers?from=2027-01-01&to=2027-01-31&search=NFD", {headers:cookie}),
+    {...baseDeps,sql}
+  );
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.total,3);
+  assert.equal(Number(data.summary.available_vouchers),1);
+  assert.equal(Number(data.summary.partially_used_vouchers),1);
+  assert.equal(Number(data.summary.redeemed_vouchers),1);
+  assert.equal(Number(data.summary.outstanding_value),125);
+  assert.equal(data.rows.length,1);
+});
+
 test("integrity check is read-only and reports every duplicate phone group", async () => {
   const statements = [];
   const sql = async (query) => {

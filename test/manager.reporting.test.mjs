@@ -69,7 +69,7 @@ test("transaction filters are parameterized and ledger ordering is deterministic
     calls.push({ query, params });
     if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
     if (query.includes("COUNT(*)::bigint AS total")) {
-      return [{ total: "1", gross_purchases: "25.00", purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
+      return [{ total: "1", eligible_purchases: "25.00", eligible_purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
     }
     if (query.includes("FROM transactions t") && query.includes("LIMIT")) {
       return [{ id: 77, tx_type: "REFUND", original_tx_type: "EARN", reference_tx_id: 61 }];
@@ -111,7 +111,7 @@ test("transaction ledger accepts an independent inclusive from or to date bound"
     calls.push({ query, params });
     if (query.includes("FROM manager_sessions")) return [{ valid: 1 }];
     if (query.includes("COUNT(*)::bigint AS total")) {
-      return [{ total: "0", gross_purchases: "0", purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
+      return [{ total: "0", eligible_purchases: "0", eligible_purchase_refunds: "0", redemptions: "0", reversed_redemptions: "0" }];
     }
     if (query.includes("FROM transactions t") && query.includes("LIMIT")) return [];
     throw new Error("Unexpected SQL: " + query);

@@ -1,5 +1,6 @@
 import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "../store.js";
 
 export function renderCustomerPage({ brandName, currency }) {
   const safeBrand = escapeHtml(brandName);
@@ -75,8 +76,8 @@ export function renderCustomerPage({ brandName, currency }) {
 
       </div>
       <div class="nav-row">
-        <a class="nav-link" href="tel:0915951442">0915951442</a>
-        <span class="muted">سيتي مول -الدريبي</span>
+        <a class="nav-link" href="tel:${STORE_CONTACT_PHONE}">${STORE_CONTACT_PHONE}</a>
+        <span class="muted">${STORE_ADDRESS}</span>
       </div>
     </div>
   </div>

@@ -1,5 +1,6 @@
 import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "../store.js";
 import { whatsappShareScriptBlock } from "./whatsapp.js";
 
 export function renderStaffPage({ brandName, currency }) {
@@ -79,8 +80,8 @@ export function renderStaffPage({ brandName, currency }) {
       <div id="auth-toast" class="banner ok hidden"></div>
 
       <div class="nav-row" style="margin:0 0 12px">
-        <a class="nav-link" href="tel:0915951442">0915951442</a>
-        <span class="muted">سيتي مول -الدريبي</span>
+        <a class="nav-link" href="tel:${STORE_CONTACT_PHONE}">${STORE_CONTACT_PHONE}</a>
+        <span class="muted">${STORE_ADDRESS}</span>
       </div>
       <button type="button" id="btn-scan-qr" class="secondary full">${lucideIcon("scan")} مسح QR العميل</button>
 

@@ -205,7 +205,6 @@ export default {
     const brandName = env.BRAND_NAME || "نفائس الدار";
     const currency = env.CURRENCY || "د.ل";
     const pointsPerLyd = Number(env.POINTS_PER_LYD || "1");
-    const lydPerPoint = Number(env.LYD_PER_POINT || "0.1");
 
     try {
 
@@ -794,13 +793,12 @@ export default {
         );
       }
 
-      const note = String(body.note || "").trim() || "استبدال نقاط";
+      const note = String(body.note || "").trim();
 
       try {
         const result = await applyRedeemTransaction(txRunner, {
           customerId: found.customer.id,
           pointsToRedeem,
-          lydPerPoint,
           note,
           operationId: body.operation_id,
         });
@@ -808,6 +806,8 @@ export default {
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
             redeemed_points: result.redeemedPoints,
+            voucher_count: result.voucherCount,
+            voucher_value_lyd: result.voucherValueLyd,
             duplicate: result.duplicate,
             discount_lyd: result.discountLyd,
             transaction: result.transaction,

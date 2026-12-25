@@ -79,15 +79,18 @@ export function roundMoney(value) {
   return centsToNumber(moneyToCents(value));
 }
 
-export function calculateEarnedPoints(amountLyd, pointsPerLyd, multiplier = 1) {
+export const ELIGIBLE_LYD_PER_POINT = 5;
+
+export function calculateEarnedPoints(amountLyd, _pointsPerLyd = null, multiplier = 1) {
   const amountCents = moneyToCents(amountLyd);
-  const rateScaled = decimalToScaled(pointsPerLyd, 8, "pointsPerLyd");
-  if (amountCents <= 0n || rateScaled <= 0n) {
-    throw Object.assign(new Error("قيمة الفاتورة أو إعداد احتساب النقاط غير صالح."), { status: 400 });
+  if (amountCents < 0n) {
+    throw Object.assign(new Error("قيمة الشراء لا يمكن أن تكون سالبة."), { status: 400 });
   }
-  const mult = Number(multiplier) === 2 ? 2n : 1n;
-  const calculated = roundedRatio(amountCents * rateScaled * mult, 100n * RATE_SCALE);
-  return Math.max(1, safeInteger(calculated));
+  const multiplierValue = Number(multiplier) === 2 ? 2n : 1n;
+  // Only complete 5 LYD blocks earn points. Fractions are discarded per invoice;
+  // no cross-invoice remainder is carried forward.
+  const completeBlocks = amountCents / 500n;
+  return safeInteger(completeBlocks * multiplierValue);
 }
 
 async function runTx(txRunner, fn) {
@@ -180,6 +183,11 @@ export async function applyEarnTransaction(txRunner, {
   });
 }
 
+function newVoucherCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return "NFD-" + Array.from(bytes).map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
 export async function applyRedeemTransaction(txRunner, {
   customerId, pointsToRedeem, note, operationId,
 }) {
@@ -198,11 +206,11 @@ export async function applyRedeemTransaction(txRunner, {
   let discountCents, cleanNote, cleanOperationId;
   try {
     discountCents = BigInt(voucherCount) * BigInt(SHOPPING_VOUCHER_VALUE_LYD) * MONEY_SCALE;
-    if (discountCents < 0n || discountCents > MAX_MONEY_CENTS) throw new Error("voucher value outside NUMERIC(14,2)");
+    if (discountCents <= 0n || discountCents > MAX_MONEY_CENTS) throw new Error("voucher value outside NUMERIC(14,2)");
     const providedNote = String(note || "").trim();
     cleanNote = providedNote
-      ? "قسيمة مشتريات: " + providedNote
-      : "قسيمة مشتريات (" + voucherCount + " × " + SHOPPING_VOUCHER_VALUE_LYD + " د.ل)";
+      ? "إصدار قسائم مشتريات: " + providedNote
+      : "إصدار قسائم مشتريات (" + voucherCount + " × " + SHOPPING_VOUCHER_VALUE_LYD + " د.ل)";
     cleanOperationId = validateOperationId(operationId);
   } catch (err) {
     if (err.status) throw err;
@@ -210,10 +218,7 @@ export async function applyRedeemTransaction(txRunner, {
   }
 
   return runTx(txRunner, async (query) => {
-    const locked = await query(
-      "SELECT * FROM customers WHERE id = $1 FOR UPDATE",
-      [customerId]
-    );
+    const locked = await query("SELECT * FROM customers WHERE id = $1 FOR UPDATE", [customerId]);
     if (locked.rows.length === 0) throw Object.assign(new Error("العميل غير موجود."), { status: 404 });
 
     const existing = await findOperation(query, cleanOperationId);
@@ -221,6 +226,11 @@ export async function applyRedeemTransaction(txRunner, {
       if (!matchesOperation(existing, {
         customerId, txType: "REDEEM", amountCents: discountCents, pointsDelta: -pts, note: cleanNote,
       })) throw operationConflict();
+      const priorVouchers = await query(
+        "SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status FROM vouchers " +
+        "WHERE issue_operation_id=$1 ORDER BY issue_ordinal",
+        [cleanOperationId]
+      );
       return {
         customer: locked.rows[0],
         redeemedPoints: -Number(existing.points_delta),
@@ -228,6 +238,7 @@ export async function applyRedeemTransaction(txRunner, {
         voucherValueLyd: SHOPPING_VOUCHER_VALUE_LYD,
         discountLyd: centsToNumber(moneyToCents(existing.amount_lyd)),
         transaction: existing,
+        vouchers: priorVouchers.rows,
         duplicate: true,
       };
     }
@@ -250,6 +261,26 @@ export async function applyRedeemTransaction(txRunner, {
     );
     if (inserted.rows.length === 0) throw operationConflict();
 
+    const issued = [];
+    for (let ordinal = 1; ordinal <= voucherCount; ordinal++) {
+      const voucherId = crypto.randomUUID();
+      const code = newVoucherCode();
+      const voucher = await query(
+        "INSERT INTO vouchers (id,voucher_code,customer_id,source_transaction_id,issue_operation_id,issue_ordinal," +
+        "points_converted,face_value_lyd,remaining_value_lyd,status,issued_by) " +
+        "VALUES ($1,$2,$3,$4,$5,$6,200,100,100,'AVAILABLE','CASHIER') " +
+        "RETURNING id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at",
+        [voucherId, code, customerId, inserted.rows[0].id, cleanOperationId, ordinal]
+      );
+      await query(
+        "INSERT INTO voucher_events (event_id,voucher_id,customer_id,event_type,amount_lyd," +
+        "previous_balance_lyd,new_balance_lyd,operation_id,actor_role) " +
+        "VALUES ($1,$2,$3,'ISSUED',100,0,100,$4,'CASHIER')",
+        [crypto.randomUUID(), voucherId, customerId, cleanOperationId + ":" + ordinal + ":ISSUED"]
+      );
+      issued.push(voucher.rows[0]);
+    }
+
     return {
       customer: updated.rows[0],
       redeemedPoints: pts,
@@ -257,6 +288,7 @@ export async function applyRedeemTransaction(txRunner, {
       voucherValueLyd: SHOPPING_VOUCHER_VALUE_LYD,
       discountLyd: centsToNumber(discountCents),
       transaction: inserted.rows[0],
+      vouchers: issued,
       duplicate: false,
     };
   });

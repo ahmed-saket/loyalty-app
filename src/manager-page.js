@@ -176,6 +176,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
       <select id="voucher-status"><option value="">كل الحالات</option><option value="AVAILABLE">متاحة</option><option value="PARTIALLY_USED">مستخدمة جزئياً</option><option value="REDEEMED">مستنفدة</option><option value="CANCELLED">ملغاة</option></select>
       <button id="voucher-apply" type="button">تطبيق الفلاتر</button>
     </div>
+    <div id="voucher-summary" class="integrity-summary"></div>
     <div class="wrap"><table id="voucher-table"></table></div>
     <div class="pager"><button id="voucher-prev" class="secondary" type="button">السابق</button><span id="voucher-info" class="muted"></span><button id="voucher-next" class="secondary" type="button">التالي</button></div>
   </section>
@@ -480,6 +481,17 @@ async function loadVouchers() {
   const params = new URLSearchParams({from: $("from").value, to: $("to").value, search: $("voucher-search").value.trim(), status: $("voucher-status").value, page: String(voucherPage), size: "50"});
   const data = await api("vouchers?" + params);
   if (seq !== voucherSeq) return;
+  const summary = data.summary || {};
+  $("voucher-summary").innerHTML = [
+    metricCard("القسائم الصادرة",summary.total_vouchers),
+    metricCard("متاحة",summary.available_vouchers),
+    metricCard("مستخدمة جزئياً",summary.partially_used_vouchers),
+    metricCard("مستنفدة",summary.redeemed_vouchers),
+    metricCard("ملغاة",summary.cancelled_vouchers),
+    metricCard("القيمة الاسمية الصادرة",summary.issued_face_value,true),
+    metricCard("الرصيد المستحق المتبقي",summary.outstanding_value,true),
+    metricCard("المستخدم أو الملغى",summary.consumed_or_cancelled_value,true)
+  ].join("");
   const rows = (data.rows || []).map((v) => "<tr>" + [
     tableCell(v.voucher_code),tableCell(v.full_name),tableCell(v.phone),tableCell(v.points_converted),
     tableCell(money(v.face_value_lyd),fullMoney(v.face_value_lyd)),

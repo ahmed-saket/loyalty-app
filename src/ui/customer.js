@@ -27,9 +27,11 @@ export function renderCustomerPage({ brandName, currency }) {
       </div>
 
       <div id="auth-section">
-        <label>رقم الهاتف لعرض البطاقة ورمز QR</label>
-        <input id="phone-input" type="tel" placeholder="091xxxxxxx" />
-        <button id="login-btn" class="full">${lucideIcon("qr")} عرض بطاقتي ورمز QR</button>
+        <label>رقم الهاتف</label>
+        <input id="phone-input" type="tel" placeholder="091xxxxxxx" autocomplete="tel" />
+        <label>رمز PIN (6 أرقام)</label>
+        <input id="pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" />
+        <button id="login-btn" class="full">دخول وعرض البطاقة</button>
         <div id="auth-msg" class="msg"></div>
       </div>
 
@@ -41,7 +43,7 @@ export function renderCustomerPage({ brandName, currency }) {
           </div>
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="c-member-no"></span></div>
           <div class="pts"><span id="c-points">0</span> نقطة</div>
-          <div class="muted" style="color:#efe6d8">إجمالي المشتريات: <span id="c-spent">0</span> ${safeCurrency}</div>
+          <div class="muted" style="color:#efe6d8">قيمة المشتريات المؤهلة للولاء: <span id="c-spent">0</span> ${safeCurrency}</div>
           <div id="c-voucher-status" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
           <div id="tier-progress-text" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
           <div class="bar-bg"><div id="tier-bar" class="bar-fill"></div></div>
@@ -58,7 +60,7 @@ export function renderCustomerPage({ brandName, currency }) {
           </div>
         </div>
 
-        <button type="button" id="logout-btn" class="ghost full no-print">تغيير رقم الهاتف</button>
+        <button type="button" id="logout-btn" class="ghost full no-print">تسجيل الخروج</button>
 
         <h3 style="margin:18px 0 8px;font-size:15px">سجل العمليات الأخيرة</h3>
         <div id="tx-list"></div>
@@ -72,7 +74,7 @@ export function renderCustomerPage({ brandName, currency }) {
     let currentCustomer = null;
     let currentQrSvg = "";
 
-    function renderCustomer(customer, txs) {
+    function renderCustomer(customer, txs, vouchers) {
       currentCustomer = customer;
       document.getElementById("auth-section").classList.add("hidden");
       document.getElementById("card-section").classList.remove("hidden");

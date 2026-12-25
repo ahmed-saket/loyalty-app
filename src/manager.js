@@ -38,12 +38,12 @@ const OVERVIEW = `WITH period_transactions AS (
   FROM period_transactions
 ), sales AS (
   SELECT
-    COALESCE(SUM(i.amount_collected_lyd),0) AS gross_cash_collected,
-    COALESCE((SELECT SUM(r.cash_refunded_lyd)
+    COALESCE(SUM(i.amount_collected_lyd),0) AS gross_amount_collected,
+    COALESCE((SELECT SUM(r.collected_refunded_lyd)
       FROM invoice_refunds r JOIN sales_invoices ri ON ri.id=r.invoice_id
       WHERE ri.status='REFUNDED'
         AND r.created_at >= ($1::date::timestamp AT TIME ZONE $3)
-        AND r.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS cash_refunded
+        AND r.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS amount_collected_refunded
   FROM sales_invoices i
   WHERE i.status IN ('COMPLETED','REFUNDED')
     AND i.created_at >= ($1::date::timestamp AT TIME ZONE $3)
@@ -62,9 +62,9 @@ SELECT activity.*,
   eligible_purchase_value - eligible_purchase_refunds AS net_eligible_purchase_value,
   COALESCE(eligible_purchase_value / NULLIF(purchase_count,0),0) AS average_eligible_purchase_value,
   gross_redemption_value - reversed_redemption_value AS net_redemption_value,
-  sales.gross_cash_collected,
-  sales.cash_refunded,
-  sales.gross_cash_collected - sales.cash_refunded AS actual_net_sales,
+  sales.gross_amount_collected,
+  sales.amount_collected_refunded,
+  sales.gross_amount_collected - sales.amount_collected_refunded AS actual_net_sales,
   voucher_activity.vouchers_issued,
   voucher_activity.voucher_face_value_issued,
   voucher_activity.voucher_value_applied,
@@ -112,7 +112,7 @@ WITH days AS (
   GROUP BY (created_at AT TIME ZONE $3)::date
 ), cash_sales AS (
   SELECT (created_at AT TIME ZONE $3)::date AS day,
-    COALESCE(SUM(amount_collected_lyd),0) AS cash_collected
+    COALESCE(SUM(amount_collected_lyd),0) AS amount_collected
   FROM sales_invoices
   WHERE status IN ('COMPLETED','REFUNDED')
     AND created_at >= ($1::date::timestamp AT TIME ZONE $3)
@@ -120,7 +120,7 @@ WITH days AS (
   GROUP BY (created_at AT TIME ZONE $3)::date
 ), cash_refunds AS (
   SELECT (r.created_at AT TIME ZONE $3)::date AS day,
-    COALESCE(SUM(r.cash_refunded_lyd),0) AS cash_refunded
+    COALESCE(SUM(r.collected_refunded_lyd),0) AS amount_collected_refunded
   FROM invoice_refunds r
   JOIN sales_invoices i ON i.id=r.invoice_id
   WHERE i.status='REFUNDED'
@@ -132,9 +132,9 @@ SELECT days.day::text AS day,
   COALESCE(tx.eligible_purchases,0) AS purchases,
   COALESCE(tx.eligible_purchase_refunds,0) AS purchase_refunds,
   COALESCE(tx.eligible_purchases,0)-COALESCE(tx.eligible_purchase_refunds,0) AS net_eligible_purchase_value,
-  COALESCE(cash_sales.cash_collected,0) AS cash_collected,
-  COALESCE(cash_refunds.cash_refunded,0) AS cash_refunded,
-  COALESCE(cash_sales.cash_collected,0)-COALESCE(cash_refunds.cash_refunded,0) AS actual_net_sales,
+  COALESCE(cash_sales.amount_collected,0) AS amount_collected,
+  COALESCE(cash_refunds.amount_collected_refunded,0) AS amount_collected_refunded,
+  COALESCE(cash_sales.amount_collected,0)-COALESCE(cash_refunds.amount_collected_refunded,0) AS actual_net_sales,
   COALESCE(tx.redemptions,0) AS redemptions,
   COALESCE(tx.redemption_refunds,0) AS redemption_refunds,
   COALESCE(tx.points_earned,0) AS points_earned,
@@ -352,7 +352,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     const [summary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
     if (reportType === "financial") {
       headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","النقد المحصل الإجمالي","المبالغ النقدية المرتجعة","صافي المبيعات الفعلية","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
-      rows = [[range.from,range.to,summary.eligible_purchase_value,summary.eligible_purchase_refunds,summary.net_eligible_purchase_value,summary.gross_cash_collected,summary.cash_refunded,summary.actual_net_sales,summary.purchase_count,summary.average_eligible_purchase_value,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
+      rows = [[range.from,range.to,summary.eligible_purchase_value,summary.eligible_purchase_refunds,summary.net_eligible_purchase_value,summary.gross_amount_collected,summary.amount_collected_refunded,summary.actual_net_sales,summary.purchase_count,summary.average_eligible_purchase_value,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
     } else {
       headers = ["الفترة من","الفترة إلى","النقاط المكتسبة من المشتريات","هدية التسجيل","النقاط المستبدلة","النقاط المستعادة","النقاط المكتسبة المعكوسة","صافي حركة النقاط","النقاط الحالية المحتفظ بها","عدد القسائم الصادرة","القيمة الاسمية للقسائم","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
       rows = [[range.from,range.to,summary.points_earned,summary.registration_bonus_points,summary.points_redeemed,summary.points_restored,summary.points_earned_reversed,summary.net_points_movement,summary.points_held,summary.vouchers_issued,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];

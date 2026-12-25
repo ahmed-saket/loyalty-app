@@ -217,7 +217,7 @@ export function renderCustomerPage({ brandName, currency }) {
       const phone = document.getElementById("phone-input").value.trim();
       const pin = document.getElementById("customer-new-pin").value;
       const pin_confirmation = document.getElementById("customer-new-pin-confirm").value;
-      const enrollment_code = document.getElementById("customer-enrollment-code").value.trim();
+      const enrollment_code = document.getElementById("customer-enrollment-code").value.trim().toLowerCase();
       if (!phone || !/^\d{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
         message.textContent = "تحقق من الهاتف ورمز التفعيل وتطابق رمزي PIN المكوّنين من 6 أرقام.";
         return;

@@ -141,6 +141,18 @@ CREATE TABLE IF NOT EXISTS registration_rate_limits (
 
 
 -- Manager reporting indexes and explicit export audit trail.
+ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_event_type_check;
+ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_event_type_check
+  CHECK (event_type IN ('CSV_EXPORT','REPORT_EXPORT','VOUCHER_CORRECTION'));
+ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_report_type_check;
+ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_report_type_check
+  CHECK (report_type IN ('customers','transactions','financial','loyalty','tiers','vouchers'));
+ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS export_format TEXT;
+ALTER TABLE manager_audit_events ADD COLUMN IF NOT EXISTS actor_role TEXT NOT NULL DEFAULT 'MANAGER';
+ALTER TABLE manager_audit_events DROP CONSTRAINT IF EXISTS manager_audit_events_export_format_check;
+ALTER TABLE manager_audit_events ADD CONSTRAINT manager_audit_events_export_format_check
+  CHECK (export_format IS NULL OR export_format IN ('CSV','XLSX','PDF'));
+
 CREATE INDEX IF NOT EXISTS idx_customers_created_at_id
   ON customers (created_at DESC, id DESC);
 
@@ -169,6 +181,18 @@ CREATE INDEX IF NOT EXISTS idx_manager_audit_events_created_at
   ON manager_audit_events (created_at DESC, id DESC);
 
 -- Canonical additions for complete 2027 loyalty and invoice support.
+
+ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_tx_type_check;
+ALTER TABLE transactions ADD CONSTRAINT transactions_tx_type_check
+  CHECK (tx_type IN ('EARN','REDEEM','BONUS','REFUND'));
+
+ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_points_direction_check;
+ALTER TABLE transactions ADD CONSTRAINT transactions_points_direction_check CHECK (
+  (tx_type = 'EARN' AND amount_lyd >= 0 AND points_delta >= 0) OR
+  (tx_type = 'REDEEM' AND amount_lyd > 0 AND points_delta < 0) OR
+  (tx_type = 'BONUS' AND amount_lyd = 0 AND points_delta > 0) OR
+  (tx_type = 'REFUND' AND amount_lyd >= 0)
+);
 
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_pin_hash TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_pin_salt TEXT;

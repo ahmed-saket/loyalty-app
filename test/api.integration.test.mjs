@@ -118,6 +118,79 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.equal(await txCount(), 3);
   });
 
+  test("voucher balances support partial invoice use and exact restoration across refunds", async () => {
+    const { data: reg } = await register_("Invoice Voucher Customer", "0910000098");
+    const headers = await cashier();
+    const qr_token = reg.customer.qr_token;
+
+    const earn = await call("/api/staff/earn", {
+      headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() },
+    });
+    assert.equal(earn.status, 200);
+    assert.equal(earn.data.earned_points, 200);
+
+    const redeem = await call("/api/staff/redeem", {
+      headers, body: { qr_token, points: "200", operation_id: randomUUID() },
+    });
+    assert.equal(redeem.status, 200);
+    assert.equal(redeem.data.vouchers.length, 1);
+    const voucherCode = redeem.data.vouchers[0].voucher_code;
+
+    const firstInvoice = await call("/api/staff/earn", {
+      headers, body: {
+        qr_token, amount_lyd: "40", voucher_code: voucherCode,
+        operation_id: randomUUID(), payment_method: "CASH",
+      },
+    });
+    assert.equal(firstInvoice.status, 200);
+    assert.equal(firstInvoice.data.invoice.amount_collected_lyd, "0.00");
+    assert.equal(firstInvoice.data.invoice.eligible_purchase_lyd, "0.00");
+    assert.equal(firstInvoice.data.voucher_applied_lyd, 40);
+    assert.equal(firstInvoice.data.voucher_remaining_lyd, 60);
+
+    const secondInvoice = await call("/api/staff/earn", {
+      headers, body: {
+        qr_token, amount_lyd: "80", voucher_code: voucherCode,
+        operation_id: randomUUID(), payment_method: "CASH",
+      },
+    });
+    assert.equal(secondInvoice.status, 200);
+    assert.equal(secondInvoice.data.invoice.amount_collected_lyd, "20.00");
+    assert.equal(secondInvoice.data.invoice.eligible_purchase_lyd, "20.00");
+    assert.equal(secondInvoice.data.earned_points, 4);
+    assert.equal(secondInvoice.data.voucher_remaining_lyd, 0);
+
+    const secondRefund = await call("/api/staff/refund", {
+      headers, body: { qr_token, transaction_id: secondInvoice.data.transaction.id },
+    });
+    assert.equal(secondRefund.status, 200);
+    assert.equal(secondRefund.data.restored_voucher_lyd, 60);
+    assert.equal(Number(secondRefund.data.vouchers[0].remaining_value_lyd), 60);
+
+    const firstRefund = await call("/api/staff/refund", {
+      headers, body: { qr_token, transaction_id: firstInvoice.data.transaction.id },
+    });
+    assert.equal(firstRefund.status, 200);
+    assert.equal(firstRefund.data.restored_voucher_lyd, 40);
+    assert.equal(Number(firstRefund.data.vouchers[0].remaining_value_lyd), 100);
+    assert.equal(firstRefund.data.vouchers[0].status, "AVAILABLE");
+  });
+
+  test("customer registration and login require a six-digit PIN and issue an HttpOnly session", async () => {
+    const response = await register_("PIN Customer", "0910000097");
+    assert.equal(response.status, 201);
+    const setCookie = response.headers.get("set-cookie") || "";
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Strict/);
+    assert.doesNotMatch(JSON.stringify(response.data), /customer_pin_hash|customer_pin_salt|246810/);
+
+    const wrongPin = await call("/api/login", { body: { phone: "0910000097", pin: "000000" } });
+    assert.equal(wrongPin.status, 401);
+    const correctPin = await call("/api/login", { body: { phone: "0910000097", pin: "246810" } });
+    assert.equal(correctPin.status, 200);
+    assert.match(correctPin.headers.get("set-cookie") || "", /HttpOnly/);
+  });
+
   test("money operations never select a customer by partial name", async () => {
     await register_("Mohamed Example", "0910000002");
     const headers = await cashier();

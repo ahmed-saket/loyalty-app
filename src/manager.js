@@ -25,7 +25,7 @@ const OVERVIEW = `WITH period_transactions AS (
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN' AND amount_lyd>0),0) AS eligible_purchase_value,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='EARN' AND amount_lyd>0),0) AS eligible_purchase_refunds,
     COUNT(*) FILTER (WHERE tx_type='EARN' AND amount_lyd>0) AS purchase_count,
-    COUNT(*) FILTER (WHERE tx_type='REFUND' AND original_type='EARN') AS purchase_refund_count,
+    COUNT(*) FILTER (WHERE tx_type='REFUND' AND original_type='EARN' AND amount_lyd>0) AS purchase_refund_count,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REDEEM'),0) AS gross_redemption_value,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='REDEEM'),0) AS reversed_redemption_value,
     COALESCE(SUM(points_delta) FILTER (WHERE tx_type='EARN'),0) AS points_earned,
@@ -34,7 +34,7 @@ const OVERVIEW = `WITH period_transactions AS (
     COALESCE(SUM(points_delta) FILTER (WHERE tx_type='REFUND' AND original_type='REDEEM'),0) AS points_restored,
     COALESCE(-SUM(points_delta) FILTER (WHERE tx_type='REFUND' AND original_type='EARN'),0) AS points_earned_reversed,
     COALESCE(SUM(points_delta),0) AS net_points_movement,
-    COUNT(DISTINCT customer_id) FILTER (WHERE tx_type='EARN') AS buyers
+    COUNT(DISTINCT customer_id) FILTER (WHERE tx_type='EARN' AND amount_lyd>0) AS buyers
   FROM period_transactions
 ), sales AS (
   SELECT
@@ -343,7 +343,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
       "ORDER BY " + sort + " DESC NULLS LAST,c.id DESC LIMIT $6",
       [search,tier,range.from,range.to,timeZone,MAX_EXPORT_ROWS]
     );
-    headers = ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","الإنفاق المسجل","حالة QR"];
+    headers = ["رقم العميل","الاسم","تاريخ التسجيل","المستوى","النقاط الحالية","المشتريات المؤهلة للولاء المسجلة","حالة QR"];
     rows = customerRows.map((item) => [item.id,item.full_name,item.created_at,item.tier,item.points,item.total_spent_lyd,item.qr_status]);
     auditFilters = { from: range.from, to: range.to, has_search: Boolean(search), tier, sort: query.get("sort") || "created" };
   } else if (["financial","loyalty"].includes(reportType)) {
@@ -431,10 +431,11 @@ async function integrityReport(sql) {
     sql(`
       SELECT t.id AS transaction_id,t.customer_id,t.tx_type,t.amount_lyd,t.points_delta,t.reference_tx_id,
         CASE
-          WHEN t.tx_type NOT IN ('EARN','REDEEM','REFUND') THEN 'Unknown transaction type'
+          WHEN t.tx_type NOT IN ('EARN','REDEEM','BONUS','REFUND') THEN 'Unknown transaction type'
           WHEN t.amount_lyd<0 THEN 'Negative transaction amount'
-          WHEN t.tx_type='EARN' AND (t.amount_lyd<=0 OR t.points_delta<=0) THEN 'Invalid EARN amount or points direction'
-          WHEN t.tx_type='REDEEM' AND t.points_delta>=0 THEN 'Invalid REDEEM points direction'
+          WHEN t.tx_type='EARN' AND (t.amount_lyd<0 OR t.points_delta<0) THEN 'Invalid EARN amount or points direction'
+          WHEN t.tx_type='BONUS' AND (t.amount_lyd<>0 OR t.points_delta<=0) THEN 'Invalid BONUS amount or points direction'
+          WHEN t.tx_type='REDEEM' AND (t.amount_lyd<=0 OR t.points_delta>=0) THEN 'Invalid REDEEM amount or points direction'
           WHEN t.tx_type='REFUND' AND (original.id IS NULL OR original.customer_id<>t.customer_id
             OR original.tx_type NOT IN ('EARN','REDEEM') OR original.amount_lyd<>t.amount_lyd
             OR original.points_delta<>-t.points_delta) THEN 'REFUND does not exactly reverse an eligible transaction'
@@ -442,9 +443,10 @@ async function integrityReport(sql) {
           ELSE 'Unknown transaction invariant violation'
         END AS issue
       FROM transactions t LEFT JOIN transactions original ON original.id=t.reference_tx_id
-      WHERE t.tx_type NOT IN ('EARN','REDEEM','REFUND') OR t.amount_lyd<0
-        OR (t.tx_type='EARN' AND (t.amount_lyd<=0 OR t.points_delta<=0))
-        OR (t.tx_type='REDEEM' AND t.points_delta>=0)
+      WHERE t.tx_type NOT IN ('EARN','REDEEM','BONUS','REFUND') OR t.amount_lyd<0
+        OR (t.tx_type='EARN' AND t.points_delta<0)
+        OR (t.tx_type='BONUS' AND (t.amount_lyd<>0 OR t.points_delta<=0))
+        OR (t.tx_type='REDEEM' AND (t.amount_lyd<=0 OR t.points_delta>=0))
         OR (t.tx_type='REFUND' AND (t.reference_tx_id IS NULL OR original.id IS NULL
           OR original.customer_id<>t.customer_id OR original.tx_type NOT IN ('EARN','REDEEM')
           OR original.amount_lyd<>t.amount_lyd OR original.points_delta<>-t.points_delta))

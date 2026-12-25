@@ -40,10 +40,12 @@ const OVERVIEW = `WITH period_transactions AS (
     COALESCE(SUM(i.amount_collected_lyd),0) AS gross_cash_collected,
     COALESCE((SELECT SUM(r.cash_refunded_lyd)
       FROM invoice_refunds r JOIN sales_invoices ri ON ri.id=r.invoice_id
-      WHERE ri.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+      WHERE ri.status='REFUNDED'
+        AND ri.created_at >= ($1::date::timestamp AT TIME ZONE $3)
         AND ri.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS cash_refunded
   FROM sales_invoices i
-  WHERE i.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+  WHERE i.status IN ('COMPLETED','REFUNDED')
+    AND i.created_at >= ($1::date::timestamp AT TIME ZONE $3)
     AND i.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
 ), voucher_activity AS (
   SELECT

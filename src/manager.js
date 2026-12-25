@@ -14,16 +14,16 @@ const readToken = (request) =>
 const PERIOD = `t.created_at >= ($1::date::timestamp AT TIME ZONE $3)
   AND t.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)`;
 
-const OVERVIEW = `
-WITH period_transactions AS (
+const OVERVIEW = `WITH period_transactions AS (
   SELECT t.*, original.tx_type AS original_type
   FROM transactions t
   LEFT JOIN transactions original ON original.id = t.reference_tx_id
-  WHERE ${PERIOD}
+  WHERE t.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+    AND t.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
 ), activity AS (
   SELECT
-    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN'),0) AS gross_purchase_value,
-    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='EARN'),0) AS purchase_refund_value,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='EARN'),0) AS eligible_purchase_value,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REFUND' AND original_type='EARN'),0) AS eligible_purchase_refunds,
     COUNT(*) FILTER (WHERE tx_type='EARN') AS purchase_count,
     COUNT(*) FILTER (WHERE tx_type='REFUND' AND original_type='EARN') AS purchase_refund_count,
     COALESCE(SUM(amount_lyd) FILTER (WHERE tx_type='REDEEM'),0) AS gross_redemption_value,
@@ -35,11 +35,37 @@ WITH period_transactions AS (
     COALESCE(SUM(points_delta),0) AS net_points_movement,
     COUNT(DISTINCT customer_id) FILTER (WHERE tx_type='EARN') AS buyers
   FROM period_transactions
+), sales AS (
+  SELECT
+    COALESCE(SUM(i.amount_collected_lyd),0) AS gross_cash_collected,
+    COALESCE((SELECT SUM(r.cash_refunded_lyd)
+      FROM invoice_refunds r JOIN sales_invoices ri ON ri.id=r.invoice_id
+      WHERE ri.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+        AND ri.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)),0) AS cash_refunded
+  FROM sales_invoices i
+  WHERE i.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+    AND i.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+), voucher_activity AS (
+  SELECT
+    COUNT(*) FILTER (WHERE event_type='ISSUED') AS vouchers_issued,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE event_type='ISSUED'),0) AS voucher_face_value_issued,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE event_type='APPLIED'),0) AS voucher_value_applied,
+    COALESCE(SUM(amount_lyd) FILTER (WHERE event_type='REFUNDED'),0) AS voucher_value_restored
+  FROM voucher_events
+  WHERE created_at >= ($1::date::timestamp AT TIME ZONE $3)
+    AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
 )
 SELECT activity.*,
-  gross_purchase_value - purchase_refund_value AS net_purchase_value,
-  COALESCE(gross_purchase_value / NULLIF(purchase_count,0),0) AS average_purchase_value,
+  eligible_purchase_value - eligible_purchase_refunds AS net_eligible_purchase_value,
+  COALESCE(eligible_purchase_value / NULLIF(purchase_count,0),0) AS average_eligible_purchase_value,
   gross_redemption_value - reversed_redemption_value AS net_redemption_value,
+  sales.gross_cash_collected,
+  sales.cash_refunded,
+  sales.gross_cash_collected - sales.cash_refunded AS actual_net_sales,
+  voucher_activity.vouchers_issued,
+  voucher_activity.voucher_face_value_issued,
+  voucher_activity.voucher_value_applied,
+  voucher_activity.voucher_value_restored,
   (SELECT COUNT(*) FROM (
     SELECT customer_id FROM period_transactions
     WHERE tx_type='EARN' GROUP BY customer_id HAVING COUNT(*) >= 2
@@ -53,7 +79,7 @@ SELECT activity.*,
   (SELECT COUNT(*) FROM customers WHERE tier='برونزي') AS bronze,
   (SELECT COUNT(*) FROM customers WHERE tier='فضي') AS silver,
   (SELECT COUNT(*) FROM customers WHERE tier='ذهبي') AS gold
-FROM activity`;
+FROM activity CROSS JOIN sales CROSS JOIN voucher_activity`;
 
 const ANALYTICS = `
 WITH days AS (
@@ -99,7 +125,7 @@ ORDER BY days.day`;
 const FIELDS = `c.id, c.full_name, c.phone, c.email, c.date_of_birth, c.created_at, c.tier, c.points, c.total_spent_lyd, c.qr_status`;
 const SORTS = { created: "c.created_at", spent: "c.total_spent_lyd", points: "c.points", activity: "last_activity" };
 const CUSTOMER_TIERS = new Set(["برونزي", "فضي", "ذهبي"]);
-const TRANSACTION_TYPES = new Set(["EARN", "REDEEM", "REFUND"]);
+const TRANSACTION_TYPES = new Set(["EARN", "REDEEM", "BONUS", "REFUND"]);
 
 function getBusinessTimeZone(value) {
   const candidate = String(value || "Africa/Tripoli").trim();
@@ -314,9 +340,11 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
   }
 
   auditFilters.export_format = format;
+  const exportFormat = String(format || "csv").toUpperCase();
   await sql(
-    "INSERT INTO manager_audit_events (event_type,report_type,filter_summary,row_count) VALUES ('CSV_EXPORT',$1,$2::jsonb,$3)",
-    [reportType,JSON.stringify(auditFilters),rows.length]
+    "INSERT INTO manager_audit_events (event_type,report_type,filter_summary,row_count,export_format,actor_role) " +
+    "VALUES ('REPORT_EXPORT',$1,$2::jsonb,$3,$4,'MANAGER')",
+    [reportType,JSON.stringify(auditFilters),rows.length,exportFormat]
   );
   return { headers, rows, rowCount: rows.length };
 }

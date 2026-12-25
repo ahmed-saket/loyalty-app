@@ -26,6 +26,15 @@ export function renderCustomerPage({ brandName, currency }) {
         </div>
       </div>
 
+      <div id="customer-pin-enrollment" class="hidden" style="margin-top:14px;padding:12px;border:1px solid #e8dfd1;border-radius:12px">
+        <strong>تفعيل PIN للحساب القديم</strong>
+        <p class="muted">اطلب رمز تفعيل لمرة واحدة من الكاشير، ثم أدخله هنا لإنشاء أو إعادة ضبط رمز PIN.</p>
+        <label>رمز التفعيل</label><input id="customer-enrollment-code" type="text" autocomplete="one-time-code" />
+        <label>رمز PIN جديد (6 أرقام)</label><input id="customer-new-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" />
+        <label>تأكيد رمز PIN</label><input id="customer-new-pin-confirm" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" />
+        <button type="button" id="customer-pin-enroll-btn" class="full">تفعيل رمز PIN</button>
+        <div id="customer-pin-enroll-message" class="msg"></div>
+      </div>
       <div id="auth-section">
         <label>رقم الهاتف</label>
         <input id="phone-input" type="tel" placeholder="091xxxxxxx" autocomplete="tel" />
@@ -182,7 +191,12 @@ export function renderCustomerPage({ brandName, currency }) {
           body: JSON.stringify({ phone, pin })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { authMsg.textContent = data.error || "تعذر الدخول"; return; }
+        if (!res.ok) {
+          authMsg.textContent = data.error || "تعذر الدخول";
+          document.getElementById("customer-pin-enrollment").classList.toggle("hidden", data.requires_pin_enrollment !== true);
+          return;
+        }
+        document.getElementById("customer-pin-enrollment").classList.add("hidden");
         await renderAuthenticatedCustomer(data);
       } catch (_) {
         authMsg.textContent = "تعذر الاتصال بالخادم. يرجى المحاولة مجدداً.";
@@ -195,6 +209,31 @@ export function renderCustomerPage({ brandName, currency }) {
     });
     document.getElementById("pin-input").addEventListener("keydown", function(e) {
       if (e.key === "Enter") { e.preventDefault(); doCustomerLogin(); }
+    });
+    document.getElementById("customer-pin-enroll-btn").addEventListener("click", async function() {
+      const message = document.getElementById("customer-pin-enroll-message");
+      message.textContent = "";
+      const phone = document.getElementById("phone-input").value.trim();
+      const pin = document.getElementById("customer-new-pin").value;
+      const pin_confirmation = document.getElementById("customer-new-pin-confirm").value;
+      const enrollment_code = document.getElementById("customer-enrollment-code").value.trim();
+      if (!phone || !/^\d{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
+        message.textContent = "تحقق من الهاتف ورمز التفعيل وتطابق رمزي PIN المكوّنين من 6 أرقام.";
+        return;
+      }
+      try {
+        const response = await fetch("/api/customer/pin/enroll", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({phone,pin,pin_confirmation,enrollment_code})
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) { message.textContent = data.error || "تعذر تفعيل PIN."; return; }
+        document.getElementById("customer-pin-enrollment").classList.add("hidden");
+        const sessionResponse = await fetch("/api/customer/session", {credentials:"same-origin"});
+        if (sessionResponse.ok) await renderAuthenticatedCustomer(await sessionResponse.json());
+        else message.textContent = data.message || "تم إعداد PIN. أعد تسجيل الدخول.";
+      } catch (_) { message.textContent = "تعذر الاتصال بالخادم. حاول مجدداً."; }
     });
 
     document.getElementById("logout-btn").addEventListener("click", async function() {

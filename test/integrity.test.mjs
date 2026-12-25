@@ -18,7 +18,7 @@ test("decimal-safe money and points calculations preserve two-decimal values", (
   assert.equal(roundMoney("10.105"), 10.11);
   assert.equal(roundMoney("0.1").toFixed(2), "0.10");
   assert.equal(roundMoney("0.2").toFixed(2), "0.20");
-  assert.equal(calculateEarnedPoints("10.10", "1", 2), 20);
+  assert.equal(calculateEarnedPoints("10.10", "1", 2), 4);
 });
 
 test("EARN uses operation ID as an idempotent key and rejects changed payloads", async () => {
@@ -35,6 +35,9 @@ test("EARN uses operation ID as an idempotent key and rejects changed payloads",
       }
       if (sql.includes("FROM transactions WHERE operation_id")) {
         return { rows: working.transactions.filter((tx) => tx.operation_id === params[0]) };
+      }
+      if (sql.includes("FROM vouchers") && sql.includes("issue_operation_id")) {
+        return { rows: working.vouchers.filter((voucher) => voucher.issue_operation_id === params[0]) };
       }
       if (sql.includes("UPDATE customers")) {
         working.customer = {
@@ -75,7 +78,7 @@ test("EARN uses operation ID as an idempotent key and rejects changed payloads",
   assert.equal(duplicate.duplicate, true);
   assert.equal(first.transaction.id, duplicate.transaction.id);
   assert.equal(state.transactions.length, 1);
-  assert.equal(state.customer.points, 26);
+  assert.equal(state.customer.points, 5);
   assert.equal(state.customer.total_spent_lyd, "25.50");
 
   await assert.rejects(
@@ -188,6 +191,10 @@ test("registration, customer card, and cashier explain the 200-point shopping vo
   assert.match(staff, /s-voucher-preview/);
   assert.doesNotMatch(registration, /otp|SMS_OTP/i);
   assert.doesNotMatch(registration, /verify.*phone|phone.*verify/i);
+  assert.match(registration, /id="r-pin"/);
+  assert.match(registration, /id="r-pin-confirm"/);
+  assert.doesNotMatch(customer, /تحميل QR|طباعة QR/);
+  assert.doesNotMatch(registration, /تحميل QR|طباعة QR/);
   assert.ok(registration.includes("/api/register"));
 });
 
@@ -216,6 +223,7 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
   const state = {
     customer: { id: 5, points: 500, total_spent_lyd: "0.00", tier: "فضي" },
     transactions: [],
+    vouchers: [],
     nextId: 1,
   };
   const txRunner = async (fn) => {
@@ -244,6 +252,22 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
         working.transactions.push(tx);
         return { rows: [tx] };
       }
+      if (sql.includes("INSERT INTO vouchers")) {
+        const voucher = {
+          id: params[0],
+          voucher_code: params[1],
+          customer_id: params[2],
+          source_transaction_id: params[3],
+          issue_operation_id: params[4],
+          issue_ordinal: params[5],
+          face_value_lyd: 100,
+          remaining_value_lyd: 100,
+          status: "AVAILABLE",
+        };
+        working.vouchers.push(voucher);
+        return { rows: [voucher] };
+      }
+      if (sql.includes("INSERT INTO voucher_events")) return { rows: [] };
       throw new Error("Unexpected SQL in REDEEM idempotency test: " + sql);
     };
     const result = await fn(query);

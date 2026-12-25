@@ -1,5 +1,6 @@
 import { escapeHtml, sharedStyles, brandLogoImage, lucideIcon } from "./common.js";
 import { qrEncoderScriptBlock } from "./qr-renderer.js";
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "../store.js";
 
 export function renderRegistrationPage({ brandName, currency }) {
   const safeBrand = escapeHtml(brandName);
@@ -73,6 +74,11 @@ export function renderRegistrationPage({ brandName, currency }) {
             اعرض رمز QR للكاشير عند الشراء. يتم حفظ البطاقة في حسابك المحمي برمز PIN.
         </div>
       </div>
+      <div class="nav-row">
+        <a class="nav-link" href="tel:${STORE_CONTACT_PHONE}">${STORE_CONTACT_PHONE}</a>
+        <span class="muted">${STORE_ADDRESS}</span>
+      </div>
+
     </div>
   </div>
 

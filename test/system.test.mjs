@@ -364,15 +364,15 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
     note: "شراء",
     operationId: "11111111-1111-4111-8111-111111111111",
   });
-  assert.equal(earnRes.customer.points, 300);
-  assert.equal(earnRes.customer.tier, "فضي");
+  assert.equal(earnRes.customer.points, 140);
+  assert.equal(earnRes.customer.tier, "برونزي");
   assert.equal(calls[0], "BEGIN");
   assert.equal(calls[1], "FOR_UPDATE");
   assert.equal(calls[2], "COMMIT");
 
   const refund1 = await applyRefundReversal(txRunner, { customerId: 1, transactionId: 7, note: "مرتجع" });
   assert.equal(refund1.reversedPoints, -50);
-  assert.equal(refund1.customer.points, 250);
+  assert.equal(refund1.customer.points, 90);
 
   await assert.rejects(
     () => applyRefundReversal(txRunner, { customerId: 1, transactionId: 7, note: "مرتجع مكرر" }),

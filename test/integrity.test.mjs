@@ -7,6 +7,8 @@ import {
   applyRedeemTransaction,
   applyRefundReversal,
   calculateEarnedPoints,
+  isJanuary2027RegistrationBonusEligible,
+  JANUARY_2027_REGISTRATION_BONUS_POINTS,
   roundMoney,
 } from "../src/loyalty.js";
 import { ensureCustomerQr, identifyCustomer } from "../src/qr.js";
@@ -14,11 +16,25 @@ import { renderCustomerPage, renderRegistrationPage, renderStaffPage } from "../
 
 const operationId = "22222222-2222-4222-8222-222222222222";
 
+test("January 2027 registration bonus has inclusive January dates only", () => {
+  assert.equal(JANUARY_2027_REGISTRATION_BONUS_POINTS, 25);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-01"), true);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-31"), true);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2026-12-31"), false);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-02-01"), false);
+  assert.equal(isJanuary2027RegistrationBonusEligible("2027-01-00"), false);
+});
+
 test("decimal-safe money and points calculations preserve two-decimal values", () => {
   assert.equal(roundMoney("10.105"), 10.11);
   assert.equal(roundMoney("0.1").toFixed(2), "0.10");
   assert.equal(roundMoney("0.2").toFixed(2), "0.20");
-  assert.equal(calculateEarnedPoints("10.10", "1", 2), 20);
+  assert.equal(calculateEarnedPoints("4.99", "1", 1), 0);
+  assert.equal(calculateEarnedPoints("5.00", "1", 1), 1);
+  assert.equal(calculateEarnedPoints("9.99", "1", 1), 1);
+  assert.equal(calculateEarnedPoints("10.00", "1", 1), 2);
+  assert.equal(calculateEarnedPoints("10.10", "1", 2), 4);
+  assert.equal(calculateEarnedPoints("14.99", "1", 2), 4);
 });
 
 test("EARN uses operation ID as an idempotent key and rejects changed payloads", async () => {
@@ -35,6 +51,9 @@ test("EARN uses operation ID as an idempotent key and rejects changed payloads",
       }
       if (sql.includes("FROM transactions WHERE operation_id")) {
         return { rows: working.transactions.filter((tx) => tx.operation_id === params[0]) };
+      }
+      if (sql.includes("FROM vouchers") && sql.includes("issue_operation_id")) {
+        return { rows: working.vouchers.filter((voucher) => voucher.issue_operation_id === params[0]) };
       }
       if (sql.includes("UPDATE customers")) {
         working.customer = {
@@ -75,7 +94,7 @@ test("EARN uses operation ID as an idempotent key and rejects changed payloads",
   assert.equal(duplicate.duplicate, true);
   assert.equal(first.transaction.id, duplicate.transaction.id);
   assert.equal(state.transactions.length, 1);
-  assert.equal(state.customer.points, 26);
+  assert.equal(state.customer.points, 5);
   assert.equal(state.customer.total_spent_lyd, "25.50");
 
   await assert.rejects(
@@ -115,6 +134,7 @@ test("REFUND of REDEEM restores points without changing lifetime purchase spendi
       return { rows: [{ id: 9, customer_id: 3, tx_type: "REDEEM", amount_lyd: "20.00", points_delta: -200 }] };
     }
     if (sql.includes("WHERE reference_tx_id")) return { rows: [] };
+    if (sql.includes("FROM vouchers") && sql.includes("source_transaction_id")) return { rows: [] };
     if (sql.includes("UPDATE customers")) {
       customer = { ...customer, points: params[0], total_spent_lyd: params[1], tier: params[2] };
       return { rows: [{ ...customer }] };
@@ -187,7 +207,19 @@ test("registration, customer card, and cashier explain the 200-point shopping vo
   assert.match(staff, /step="200"/);
   assert.match(staff, /s-voucher-preview/);
   assert.doesNotMatch(registration, /otp|SMS_OTP/i);
+  assert.match(registration,/0915951442/);
+  assert.match(registration,/سيتي مول -الدريبي/);
+  assert.match(staff,/0915951442/);
+  assert.match(staff,/سيتي مول -الدريبي/);
+  assert.match(customer,/0915951442/);
+  assert.match(customer,/سيتي مول -الدريبي/);
   assert.doesNotMatch(registration, /verify.*phone|phone.*verify/i);
+  assert.match(registration, /id="r-pin"/);
+  assert.match(registration, /id="r-pin-confirm"/);
+  assert.match(registration,/registration-bonus-message/);
+  assert.match(registration,/25 نقطة/);
+  assert.doesNotMatch(customer, /تحميل QR|طباعة QR/);
+  assert.doesNotMatch(registration, /تحميل QR|طباعة QR/);
   assert.ok(registration.includes("/api/register"));
 });
 
@@ -216,6 +248,7 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
   const state = {
     customer: { id: 5, points: 500, total_spent_lyd: "0.00", tier: "فضي" },
     transactions: [],
+    vouchers: [],
     nextId: 1,
   };
   const txRunner = async (fn) => {
@@ -226,6 +259,9 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
       }
       if (sql.includes("FROM transactions WHERE operation_id")) {
         return { rows: working.transactions.filter((tx) => tx.operation_id === params[0]) };
+      }
+      if (sql.includes("FROM vouchers") && sql.includes("issue_operation_id")) {
+        return { rows: working.vouchers.filter((voucher) => voucher.issue_operation_id === params[0]) };
       }
       if (sql.includes("UPDATE customers")) {
         working.customer = { ...working.customer, points: params[0], tier: params[1] };
@@ -244,6 +280,22 @@ test("REDEEM is idempotent and rejects an operation ID reused with changed point
         working.transactions.push(tx);
         return { rows: [tx] };
       }
+      if (sql.includes("INSERT INTO vouchers")) {
+        const voucher = {
+          id: params[0],
+          voucher_code: params[1],
+          customer_id: params[2],
+          source_transaction_id: params[3],
+          issue_operation_id: params[4],
+          issue_ordinal: params[5],
+          face_value_lyd: 100,
+          remaining_value_lyd: 100,
+          status: "AVAILABLE",
+        };
+        working.vouchers.push(voucher);
+        return { rows: [voucher] };
+      }
+      if (sql.includes("INSERT INTO voucher_events")) return { rows: [] };
       throw new Error("Unexpected SQL in REDEEM idempotency test: " + sql);
     };
     const result = await fn(query);

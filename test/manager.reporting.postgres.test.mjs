@@ -78,6 +78,90 @@ test("migration 004 is repeatable and preserves the existing customer and transa
 });
 
 
+test("migration 005 is repeatable, preserves old rows, and permits zero-point voucher-paid invoice refunds", {
+  skip: !databaseUrl,
+}, async () => {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  const schema = "loyalty_2027_migration_" + randomUUID().replace(/-/g, "");
+  await client.connect();
+  try {
+    await client.query('CREATE SCHEMA "' + schema + '"');
+    await client.query('SET search_path TO "' + schema + '"');
+    const canonical = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+    const reportingMarker = "-- Manager reporting indexes and explicit export audit trail.";
+    const markerIndex = canonical.indexOf(reportingMarker);
+    assert.ok(markerIndex > 0);
+    await client.query(canonical.slice(0, markerIndex));
+
+    const customer = await client.query(
+      "INSERT INTO customers(full_name,phone,points,total_spent_lyd,tier) " +
+      "VALUES ('Legacy ledger','0910000010',0,0,'برونزي') RETURNING id"
+    );
+    const customerId = Number(customer.rows[0].id);
+    const oldTx = await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note) " +
+      "VALUES ($1,'EARN',5,1,'Historical earning') RETURNING id",
+      [customerId]
+    );
+
+    const migration004 = await readFile(new URL("../migrations/004_manager_reporting.sql", import.meta.url), "utf8");
+    await client.query(migration004);
+    const migration005 = await readFile(new URL("../migrations/005_full_loyalty_requirements.sql", import.meta.url), "utf8");
+    await client.query(migration005);
+    await client.query(migration005);
+
+    const preserved = await client.query(
+      "SELECT c.points,c.total_spent_lyd,t.id AS old_transaction_id,t.points_delta " +
+      "FROM customers c JOIN transactions t ON t.customer_id=c.id WHERE c.id=$1",
+      [customerId]
+    );
+    assert.equal(Number(preserved.rows[0].points),0);
+    assert.equal(Number(preserved.rows[0].total_spent_lyd),0);
+    assert.equal(Number(preserved.rows[0].old_transaction_id),Number(oldTx.rows[0].id));
+    assert.equal(Number(preserved.rows[0].points_delta),1);
+
+    const bonus = await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note) " +
+      "VALUES ($1,'BONUS',0,25,'January 2027 registration gift') RETURNING id",
+      [customerId]
+    );
+    const invoice = await client.query(
+      "INSERT INTO sales_invoices(invoice_number,operation_id,customer_id,subtotal_lyd,discount_lyd," +
+      "voucher_discount_lyd,eligible_purchase_lyd,amount_due_lyd,amount_collected_lyd,payment_method) " +
+      "VALUES ('ND-TEST-1',$2,$1,40,0,40,0,0,0,'CASH') RETURNING id",
+      [customerId,randomUUID()]
+    );
+    const zeroEarn = await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,invoice_id) " +
+      "VALUES ($1,'EARN',0,0,'Fully voucher paid invoice',$2) RETURNING id",
+      [customerId,invoice.rows[0].id]
+    );
+    await client.query(
+      "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,reference_tx_id,invoice_id) " +
+      "VALUES ($1,'REFUND',0,0,'Reverse fully voucher paid invoice',$2,$3)",
+      [customerId,zeroEarn.rows[0].id,invoice.rows[0].id]
+    );
+
+    const constraints = await client.query(
+      "SELECT COUNT(*)::int AS count FROM information_schema.columns " +
+      "WHERE table_schema=$1 AND table_name='customers' AND column_name='customer_pin_hash'",
+      [schema]
+    );
+    assert.equal(constraints.rows[0].count,1);
+    const tables = await client.query(
+      "SELECT COUNT(*)::int AS count FROM information_schema.tables WHERE table_schema=$1 " +
+      "AND table_name IN ('vouchers','voucher_events','voucher_applications','sales_invoices','invoice_payments'," +
+      "'invoice_refunds','customer_sessions','customer_pin_attempts','customer_pin_enrollments','customer_pin_audit')",
+      [schema]
+    );
+    assert.equal(tables.rows[0].count,10);
+    assert.ok(Number(bonus.rows[0].id)>0);
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
+    await client.end();
+  }
+});
+
 test("overview classifies purchase refunds and redemption reversals by original transaction", {
   skip: !databaseUrl,
 }, async () => {
@@ -141,12 +225,16 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(response.status,200);
     const report = await response.json();
 
-    assert.equal(Number(report.gross_purchase_value),150);
-    assert.equal(Number(report.purchase_refund_value),100);
-    assert.equal(Number(report.net_purchase_value),50);
+    assert.equal(Number(report.eligible_purchase_value),150);
+    assert.equal(Number(report.eligible_purchase_refunds),100);
+    assert.equal(Number(report.net_eligible_purchase_value),50);
+    assert.equal(Number(report.gross_amount_collected),0);
+    assert.equal(Number(report.amount_collected_refunded),0);
+    assert.equal(Number(report.actual_net_sales),0);
+    assert.equal(Number(report.registration_bonus_points),0);
     assert.equal(Number(report.purchase_count),2);
     assert.equal(Number(report.purchase_refund_count),1);
-    assert.equal(Number(report.average_purchase_value),75);
+    assert.equal(Number(report.average_eligible_purchase_value),75);
     assert.equal(Number(report.gross_redemption_value),6);
     assert.equal(Number(report.reversed_redemption_value),6);
     assert.equal(Number(report.net_redemption_value),0);
@@ -174,6 +262,10 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(analytics.rows[0].day,"2026-12-15");
     assert.equal(Number(analytics.rows[0].purchases),150);
     assert.equal(Number(analytics.rows[0].purchase_refunds),100);
+    assert.equal(Number(analytics.rows[0].net_eligible_purchase_value),50);
+    assert.equal(Number(analytics.rows[0].amount_collected),0);
+    assert.equal(Number(analytics.rows[0].actual_net_sales),0);
+    assert.equal(Number(analytics.rows[0].registration_bonus_points),0);
     assert.equal(Number(analytics.rows[0].new_customers),1);
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
@@ -239,8 +331,8 @@ test("transaction ledger applies one-sided date filters and returns refund refer
       originalId,
     ]);
     assert.equal(fromReport.rows[1].original_tx_type,"EARN");
-    assert.equal(Number(fromReport.totals.gross_purchases),65);
-    assert.equal(Number(fromReport.totals.purchase_refunds),15);
+    assert.equal(Number(fromReport.totals.eligible_purchases),65);
+    assert.equal(Number(fromReport.totals.eligible_purchase_refunds),15);
 
     const toResponse = await handleManager(request("to=2026-12-15"),deps);
     assert.equal(toResponse.status,200);
@@ -248,8 +340,8 @@ test("transaction ledger applies one-sided date filters and returns refund refer
     assert.equal(toReport.total,3);
     assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 20),true);
     assert.equal(toReport.rows.some((row) => row.tx_type === "EARN" && Number(row.amount_lyd) === 50),false);
-    assert.equal(Number(toReport.totals.gross_purchases),35);
-    assert.equal(Number(toReport.totals.purchase_refunds),15);
+    assert.equal(Number(toReport.totals.eligible_purchases),35);
+    assert.equal(Number(toReport.totals.eligible_purchase_refunds),15);
 
     const refundOnly = await handleManager(request("original_transaction_id=" + originalId),deps);
     assert.equal(refundOnly.status,200);

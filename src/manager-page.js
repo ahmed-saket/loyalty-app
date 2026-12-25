@@ -1,3 +1,4 @@
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "./store.js";
 export function renderManagerPage(currency, timeZone) {
   const safeCurrency = JSON.stringify(String(currency || "د.ل")).replace(/</g, "\\u003c");
   const safeTimeZone = JSON.stringify(String(timeZone || "Africa/Tripoli")).replace(/</g, "\\u003c");
@@ -101,7 +102,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 </style>
 </head>
 <body class="manager-page">
-<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><button id="out" class="secondary" hidden>خروج</button></header>
+<header><img src="/logo.jpg" alt="" width="48" height="48" decoding="async"><b>نفائس الدار – لوحة المدير</b><span style="margin-inline-start:12px;font-size:12px;color:#f0d99f">${STORE_CONTACT_PHONE} · ${STORE_ADDRESS}</span><button id="out" class="secondary" hidden>خروج</button></header>
 <form id="login"><input id="pw" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password" required><button id="login-submit">دخول</button></form>
 <p id="msg" role="alert" aria-live="polite" style="text-align:center"></p>
 <main id="app" hidden>
@@ -121,13 +122,14 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <button type="button" role="tab" data-tab="overview" aria-selected="true">نظرة عامة</button>
     <button type="button" role="tab" data-tab="transactions" aria-selected="false">سجل العمليات</button>
     <button type="button" role="tab" data-tab="customers" aria-selected="false">العملاء</button>
+    <button type="button" role="tab" data-tab="vouchers" aria-selected="false">قسائم المشتريات</button>
     <button type="button" role="tab" data-tab="integrity" aria-selected="false">سلامة البيانات</button>
     <button type="button" role="tab" data-tab="reports" aria-selected="false">التقارير والتصدير</button>
   </nav>
 
   <section id="section-overview" class="manager-section">
     <h2>ملخص النشاط التجاري والولاء</h2>
-    <p class="section-note">تُعرض مؤشرات المشتريات والاستبدال خلال الفترة المحددة. إجمالي العملاء والنقاط الحالية ومتوسط الإنفاق وتوزيع الفئات هي لقطات حالية لجميع السجلات.</p>
+    <p class="section-note">قيمة المشتريات المؤهلة للولاء مستمدة من معاملات EARN ولا تعني المبلغ المحصل. صافي المبيعات الفعلية = مبالغ الفواتير المحصلة ناقص المبالغ المعادة. هذا المؤشر يعتمد على الفواتير المسجلة فقط؛ معاملات EARN التاريخية السابقة للفواتير لا تحتوي معلومات تحصيل موثوقة ولا تدخل في صافي المبيعات الفعلية.</p>
     <div id="overview-empty" class="onboarding-card" hidden aria-live="polite"></div>
     <div id="overview-content">
       <div class="kpis" id="kpis" aria-live="polite"></div>
@@ -167,6 +169,18 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <div class="pager"><button id="prev" class="secondary" type="button">السابق</button><span id="info" class="muted"></span><button id="next" class="secondary" type="button">التالي</button></div>
   </section>
 
+  <section id="section-vouchers" class="manager-section" hidden>
+    <h2>إدارة قسائم المشتريات</h2>
+    <p class="section-note">يعرض هذا السجل القسائم الصادرة وأرصدة استخدامها. إلغاء الرصيد المتبقي يتطلب سبباً ويسجل حدثاً مستقلاً في سجل التدقيق.</p>
+    <div class="bar">
+      <input id="voucher-search" placeholder="رمز القسيمة أو اسم العميل أو الهاتف">
+      <select id="voucher-status"><option value="">كل الحالات</option><option value="AVAILABLE">متاحة</option><option value="PARTIALLY_USED">مستخدمة جزئياً</option><option value="REDEEMED">مستنفدة</option><option value="CANCELLED">ملغاة</option></select>
+      <button id="voucher-apply" type="button">تطبيق الفلاتر</button>
+    </div>
+    <div id="voucher-summary" class="integrity-summary"></div>
+    <div class="wrap"><table id="voucher-table"></table></div>
+    <div class="pager"><button id="voucher-prev" class="secondary" type="button">السابق</button><span id="voucher-info" class="muted"></span><button id="voucher-next" class="secondary" type="button">التالي</button></div>
+  </section>
   <section id="section-integrity" class="manager-section" hidden>
     <h2>مراقبة سلامة البيانات</h2>
     <p class="section-note">الفحص ينفّذ استعلامات قراءة فقط عند طلب المدير. لا يتم تعديل النقاط أو الإنفاق أو مستوى الولاء أو سجل العمليات تلقائياً.</p>
@@ -194,6 +208,9 @@ dialog h3{margin:6px 0 12px;font-size:19px}
       <div class="report-card"><strong>توزيع مستويات العملاء</strong><div class="report-formats">
         <button type="button" data-export="tiers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="tiers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="tiers" data-format="csv">CSV</button>
       </div></div>
+      <div class="report-card"><strong>سجل قسائم المشتريات</strong><div class="report-formats">
+        <button type="button" data-export="vouchers" data-format="xlsx">Excel XLSX</button><button type="button" data-export="vouchers" data-format="pdf">تنزيل PDF</button><button type="button" data-export="vouchers" data-format="csv">CSV</button>
+      </div></div>
     </div>
     <p id="export-status" class="section-note" aria-live="polite"></p>
   </section>
@@ -204,6 +221,11 @@ dialog h3{margin:6px 0 12px;font-size:19px}
   <div id="detail"></div>
 </dialog>
 
+<dialog id="voucher-events-dialog">
+  <div class="bar"><button id="voucher-events-close" class="secondary" type="button">إغلاق</button></div>
+  <h3>سجل أحداث القسيمة</h3>
+  <div id="voucher-events-content"></div>
+</dialog>
 <script src="/report-export.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -234,7 +256,7 @@ const validDateInput = (value) => {
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };
-let customerPage = 1, customerSeq = 0, overviewSeq = 0, ledgerPage = 1, ledgerSeq = 0, profileSeq = 0, integritySeq = 0;
+let voucherPage = 1, voucherSeq = 0, customerPage = 1, customerSeq = 0, overviewSeq = 0, ledgerPage = 1, ledgerSeq = 0, profileSeq = 0, integritySeq = 0;
 let activeCustomerId = null, transactionPage = 1, currentTab = "overview", searchTimer = null;
 
 function setMessage(message) { $("msg").textContent = message || ""; }
@@ -292,6 +314,7 @@ function setTab(name, load = true) {
   if (name === "overview") loadOverview().catch(() => {});
   if (name === "transactions") loadLedger().catch(() => {});
   if (name === "customers") loadCustomers().catch(() => {});
+  if (name === "vouchers") loadVouchers().catch(() => {});
 }
 function dateRange() { return { from: $("from").value, to: $("to").value }; }
 function applyPreset(value) {
@@ -310,29 +333,33 @@ function updatePeriodLabel() { const r = dateRange(); $("period").textContent = 
 function selectedRangeValid() { const r = dateRange(); return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.from) && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.to) && r.from <= r.to; }
 function makeKpis(data) {
   const groups = [
-    ["المشتريات الإجمالية", data.gross_purchase_value, "money", "قيمة EARN قبل المرتجعات"],
-    ["مرتجعات المشتريات", data.purchase_refund_value, "money", "قيمة REFUND المرتبطة بعملية شراء"],
-    ["صافي نشاط المشتريات", data.net_purchase_value, "money", "المشتريات ناقص مرتجعاتها"],
-    ["عدد المشتريات", data.purchase_count, "number", "عدد عمليات EARN"],
-    ["عدد مرتجعات المشتريات", data.purchase_refund_count, "number", "مرتجعات مرتبطة بعملية EARN"],
-    ["متوسط قيمة الشراء", data.average_purchase_value, "money", "إجمالي الشراء ÷ عدد عمليات EARN"],
-    ["قيمة الاستبدال الإجمالية", data.gross_redemption_value, "money", "قيمة عمليات REDEEM"],
-    ["قيمة الاستبدال المعكوسة", data.reversed_redemption_value, "money", "قيمة REFUND المرتبط بعملية REDEEM"],
-    ["صافي قيمة الاستبدال", data.net_redemption_value, "money", "الاستبدال ناقص الاستبدال المعكوس"],
-    ["النقاط المكتسبة", data.points_earned, "number", "عمليات EARN خلال الفترة"],
-    ["النقاط المستبدلة", data.points_redeemed, "number", "عمليات REDEEM خلال الفترة"],
-    ["نقاط مستعادة", data.points_restored, "number", "عكس استبدال سابق عبر REFUND"],
-    ["نقاط مكتسبة معكوسة", data.points_earned_reversed, "number", "إزالة نقاط EARN عبر REFUND"],
-    ["صافي حركة النقاط", data.net_points_movement, "number", "مجموع points_delta الموقّع"],
-    ["عملاء اشتروا", data.buyers, "number", "عملاء مميزون لديهم EARN خلال الفترة"],
-    ["عملاء متكررون", data.repeat_customers, "number", "عميل لديه عمليتا EARN أو أكثر خلال الفترة"],
-    ["عملاء جدد", data.new_customers, "number", "تاريخ التسجيل ضمن الفترة"],
-    ["إجمالي العملاء الحالي", data.customers, "number", "لقطة حالية لجميع العملاء"],
-    ["متوسط الإنفاق مدى الحياة", data.avg_lifetime, "money", "متوسط total_spent_lyd الحالي لكل العملاء"],
-    ["النقاط الحالية المحتفظ بها", data.points_held, "number", "لقطة حالية لجميع أرصدة العملاء"],
-    ["الفئة البرونزية", data.bronze, "number", "توزيع حالي لجميع العملاء"],
-    ["الفئة الفضية", data.silver, "number", "توزيع حالي لجميع العملاء"],
-    ["الفئة الذهبية", data.gold, "number", "توزيع حالي لجميع العملاء"]
+    ["مشتريات مؤهلة للولاء", data.eligible_purchase_value, "money", "قيمة معاملات EARN؛ ليست مبيعات نقدية."],
+    ["مرتجعات مشتريات مؤهلة", data.eligible_purchase_refunds, "money", "عكس معاملات EARN."],
+    ["صافي قيمة مشتريات الولاء", data.net_eligible_purchase_value, "money", "القيمة المؤهلة ناقص مرتجعاتها."],
+    ["إجمالي المبلغ المحصل", data.gross_amount_collected, "money", "المبلغ المدفوع فعلياً على الفواتير."],
+    ["المبالغ المحصلة المرتجعة", data.amount_collected_refunded, "money", "المبلغ المعاد على الفواتير."],
+    ["صافي المبيعات الفعلية", data.actual_net_sales, "money", "المبلغ المحصل ناقص المبلغ المعاد."],
+    ["عمليات الشراء", data.purchase_count, "number", "عدد معاملات EARN."],
+    ["متوسط قيمة الشراء المؤهلة", data.average_eligible_purchase_value, "money", "قيمة EARN ÷ عدد معاملاته."],
+    ["إجمالي الاستبدالات", data.gross_redemption_value, "money", "قيمة إصدار القسائم من النقاط."],
+    ["الاستبدالات المعكوسة", data.reversed_redemption_value, "money", "قيمة إصدار القسائم المعكوسة."],
+    ["صافي الاستبدالات", data.net_redemption_value, "money", "بعد عكس إصدار القسائم."],
+    ["النقاط المكتسبة من المشتريات", data.points_earned, "number", "لا تشمل هدية التسجيل."],
+    ["هدية التسجيل", data.registration_bonus_points, "number", "نقاط BONUS منفصلة عن المشتريات."],
+    ["النقاط المستبدلة", data.points_redeemed, "number", "نقاط محولة إلى قسائم."],
+    ["نقاط مستعادة", data.points_restored, "number", "نقاط مستعادة عند عكس إصدار قسيمة."],
+    ["صافي حركة النقاط", data.net_points_movement, "number", "يشمل مكافآت التسجيل والحركات المسجلة."],
+    ["عدد القسائم الصادرة", data.vouchers_issued, "number", "عدد أحداث الإصدار خلال الفترة."],
+    ["القيمة الاسمية للقسائم", data.voucher_face_value_issued, "money", "القيمة عند الإصدار."],
+    ["قيمة القسائم المستخدمة", data.voucher_value_applied, "money", "مجموع الاستخدام المسجل."],
+    ["قيمة القسائم المعادة", data.voucher_value_restored, "money", "الرصيد المعاد بسبب مرتجع فاتورة."],
+    ["النقاط الحالية المحتفظ بها", data.points_held, "number", "لقطة حالية لجميع العملاء."],
+    ["إجمالي العملاء الحالي", data.customers, "number", "لقطة حالية لجميع العملاء."],
+    ["عملاء جدد", data.new_customers, "number", "تسجيلهم ضمن الفترة المحددة."],
+    ["متوسط الإنفاق مدى الحياة", data.avg_lifetime, "money", "متوسط قيمة المشتريات المؤهلة المسجلة."],
+    ["الفئة البرونزية", data.bronze, "number", "توزيع حالي لجميع العملاء."],
+    ["الفئة الفضية", data.silver, "number", "توزيع حالي لجميع العملاء."],
+    ["الفئة الذهبية", data.gold, "number", "توزيع حالي لجميع العملاء."]
   ];
   $("kpis").innerHTML = groups.map((item) => {
     const isMoney = item[2] === "money";
@@ -370,8 +397,11 @@ function chartCard(title, rows, series) {
 }
 function renderCharts(rows, overviewData) {
   const charts = [
-    chartCard("اتجاه المشتريات اليومية", rows, [{key:"purchases",label:"المشتريات",color:"#8b6234"}]),
-    chartCard("المشتريات الإجمالية مقابل المرتجعات", rows, [{key:"purchases",label:"المشتريات",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات الشراء",color:"#b65b4a"}]),
+    chartCard("اتجاه قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"القيمة المؤهلة للولاء",color:"#8b6234"}]),
+    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
+    chartCard("صافي المبالغ المحصلة بعد المرتجعات", rows, [{key:"amount_collected",label:"المبلغ المحصل",color:"#607d5b"},{key:"amount_collected_refunded",label:"المبلغ المعاد",color:"#b65b4a"}]),
+    chartCard("اتجاه صافي المبيعات الفعلية", rows, [{key:"actual_net_sales",label:"صافي المبيعات الفعلية",color:"#8b6234"}]),
+    chartCard("هدية التسجيل خلال الفترة", rows, [{key:"registration_bonus_points",label:"نقاط هدية التسجيل",color:"#78906b"}]),
     chartCard("اتجاه الاستبدال اليومي", rows, [{key:"redemptions",label:"قيمة الاستبدال",color:"#b9874b"},{key:"redemption_refunds",label:"الاستبدال المعكوس",color:"#78906b"}]),
     chartCard("تسجيل العملاء الجدد يومياً", rows, [{key:"new_customers",label:"عملاء جدد",color:"#607d5b"}]),
     chartCard("النقاط المكتسبة والمستبدلة والمعكوسة", rows, [{key:"points_earned",label:"مكتسبة",color:"#8b6234"},{key:"points_redeemed",label:"مستبدلة",color:"#b9874b"},{key:"points_reversed",label:"معكوسة (EARN)",color:"#b65b4a"},{key:"points_restored",label:"مستعادة (REDEEM)",color:"#607d5b"}]),
@@ -447,6 +477,59 @@ async function loadCustomers() {
   $("info").title = fullNum(data.total);
   $("prev").disabled = customerPage <= 1; $("next").disabled = customerPage * data.size >= data.total;
 }
+async function loadVouchers() {
+  const seq = ++voucherSeq;
+  const params = new URLSearchParams({from: $("from").value, to: $("to").value, search: $("voucher-search").value.trim(), status: $("voucher-status").value, page: String(voucherPage), size: "50"});
+  const data = await api("vouchers?" + params);
+  if (seq !== voucherSeq) return;
+  const summary = data.summary || {};
+  $("voucher-summary").innerHTML = [
+    metricCard("القسائم الصادرة",summary.total_vouchers),
+    metricCard("متاحة",summary.available_vouchers),
+    metricCard("مستخدمة جزئياً",summary.partially_used_vouchers),
+    metricCard("مستنفدة",summary.redeemed_vouchers),
+    metricCard("ملغاة",summary.cancelled_vouchers),
+    metricCard("القيمة الاسمية الصادرة",summary.issued_face_value,true),
+    metricCard("الرصيد المستحق المتبقي",summary.outstanding_value,true),
+    metricCard("المستخدم أو الملغى",summary.consumed_or_cancelled_value,true)
+  ].join("");
+  const rows = (data.rows || []).map((v) => "<tr>" + [
+    tableCell(v.voucher_code),tableCell(v.full_name),tableCell(v.phone),tableCell(v.points_converted),
+    tableCell(money(v.face_value_lyd),fullMoney(v.face_value_lyd)),
+    tableCell(money(v.remaining_value_lyd),fullMoney(v.remaining_value_lyd)),
+    tableCell({AVAILABLE:"متاحة",PARTIALLY_USED:"مستخدمة جزئياً",REDEEMED:"مستنفدة",CANCELLED:"ملغاة"}[v.status] || v.status),
+    tableCell(day(v.issued_at)),tableCell(v.event_count),
+    "<td><button type='button' data-voucher-events='" + esc(v.id) + "'>الأحداث</button> " +
+    (["AVAILABLE","PARTIALLY_USED"].includes(v.status) && numeric(v.remaining_value_lyd)>0
+      ? "<button type='button' data-voucher-cancel='" + esc(v.id) + "'>تصحيح / إلغاء الرصيد</button>" : "—") + "</td>"
+  ].join("") + "</tr>");
+  $("voucher-table").innerHTML = table(["رمز القسيمة","العميل","الهاتف","النقاط","القيمة الأصلية","المتبقي","الحالة","تاريخ الإصدار","الأحداث","إجراء"],rows,"لا توجد قسائم لهذه الفلاتر.");
+  $("voucher-info").textContent = "صفحة " + voucherPage + " — " + num(data.total) + " قسيمة";
+  $("voucher-prev").disabled = voucherPage<=1;
+  $("voucher-next").disabled = voucherPage*data.size>=data.total;
+  $("voucher-table").querySelectorAll("[data-voucher-events]").forEach((button)=>button.addEventListener("click",()=>showVoucherEvents(button.dataset.voucherEvents)));
+  $("voucher-table").querySelectorAll("[data-voucher-cancel]").forEach((button)=>button.addEventListener("click",()=>cancelVoucher(button.dataset.voucherCancel)));
+}
+async function showVoucherEvents(id) {
+  const data = await api("vouchers/" + encodeURIComponent(id) + "/events");
+  const rows = (data.events || []).map((e) => "<tr>" + [
+    tableCell(day(e.created_at)),tableCell({ISSUED:"إصدار",APPLIED:"استخدام",REFUNDED:"إعادة رصيد",CANCELLED:"إلغاء"}[e.event_type] || e.event_type),
+    tableCell(money(e.amount_lyd),fullMoney(e.amount_lyd)),tableCell(money(e.previous_balance_lyd),fullMoney(e.previous_balance_lyd)),
+    tableCell(money(e.new_balance_lyd),fullMoney(e.new_balance_lyd)),tableCell(e.invoice_id || "—"),tableCell(e.actor_role),tableCell(e.reason || "—")
+  ].join("") + "</tr>");
+  $("voucher-events-content").innerHTML = "<div class='wrap'><table>" + table(["التاريخ","الحدث","القيمة","الرصيد السابق","الرصيد الجديد","الفاتورة","المنفذ","السبب"],rows,"لا توجد أحداث.") + "</table></div>";
+  $("voucher-events-dialog").showModal();
+}
+async function cancelVoucher(id) {
+  const reason = window.prompt("اكتب سبب تصحيح القسيمة (8 أحرف على الأقل):");
+  if (reason === null) return;
+  try {
+    const result = await api("vouchers/" + encodeURIComponent(id) + "/cancel",{method:"POST",body:JSON.stringify({reason})});
+    setMessage(result.message || "تم تحديث القسيمة.");
+    await loadVouchers();
+  } catch (error) { setMessage(error.message || "تعذر تصحيح القسيمة."); }
+}
+
 async function openCustomer(id) {
   const seq = ++profileSeq; activeCustomerId = id; transactionPage = 1;
   const params = new URLSearchParams({ page: "1", size: "50" });
@@ -456,9 +539,9 @@ async function openCustomer(id) {
   $("detail").innerHTML = "<h3>" + esc(c.full_name) + " (#" + Number(c.id) + ")</h3><div class='profile-grid'>" +
     [
       ["الهاتف",c.phone],["البريد",c.email],["تاريخ الميلاد",dateOnly(c.date_of_birth)],["تاريخ التسجيل",day(c.created_at)],
-      ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["الإنفاق المسجل",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
-      ["حالة QR",c.qr_status],["إجمالي المشتريات",money(a.gross_purchases),fullMoney(a.gross_purchases)],
-      ["مرتجعات المشتريات",money(a.purchase_refunds),fullMoney(a.purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
+      ["المستوى",c.tier],["النقاط الحالية",num(c.points),fullNum(c.points)],["المشتريات المؤهلة المسجلة",money(c.total_spent_lyd),fullMoney(c.total_spent_lyd)],
+      ["حالة QR",c.qr_status],["قيمة المشتريات المؤهلة للولاء",money(a.eligible_purchases),fullMoney(a.eligible_purchases)],
+      ["مرتجعات المشتريات",money(a.eligible_purchase_refunds),fullMoney(a.eligible_purchase_refunds)],["صافي المشتريات",money(a.net_purchases),fullMoney(a.net_purchases)],
       ["الاستبدالات",money(a.redemptions),fullMoney(a.redemptions)],["آخر نشاط",day(a.last_activity)]
     ].map((pair) => profileField(pair[0],pair[1],pair[2])).join("") + "</div>" +
     "<h3>سجل عمليات العميل</h3><div class='wrap'><table id='profile-transactions'></table></div>" +
@@ -468,7 +551,7 @@ async function openCustomer(id) {
 }
 function renderProfileTransactions(data, append) {
   const rows = (data.transactions || []).map((x) => "<tr>" + [
-    tableCell(x.id),tableCell(day(x.created_at)),tableCell({EARN:"شراء (EARN)",REDEEM:"استبدال (REDEEM)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type),
+    tableCell(x.id),tableCell(day(x.created_at)),tableCell({EARN:"شراء مؤهل (EARN)",REDEEM:"إصدار قسيمة (REDEEM)",BONUS:"هدية التسجيل (BONUS)",REFUND:"مرتجع (REFUND)"}[x.tx_type] || x.tx_type),
     tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
     tableCell(x.note),tableCell(x.reference_tx_id || "—")
   ].join("") + "</tr>").join("");
@@ -512,15 +595,15 @@ async function loadLedger() {
   $("transactions").innerHTML = table(["رقم العملية","التاريخ","العميل","رقم العميل","النوع","المبلغ","تغير النقاط","معرّف العملية","العملية الأصلية","ملاحظة"],
     data.rows.map((x) => "<tr>" + [
       tableCell(x.id),tableCell(day(x.created_at)),tableCell(x.customer_name),tableCell(x.customer_id),
-      tableCell(x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس استبدال") : (x.tx_type === "EARN" ? "شراء" : "استبدال")),
+      tableCell(x.tx_type === "REFUND" ? (x.original_tx_type === "EARN" ? "مرتجع شراء" : "عكس إصدار قسيمة") : (x.tx_type === "EARN" ? "شراء مؤهل للولاء" : (x.tx_type === "BONUS" ? "هدية التسجيل" : "إصدار قسيمة"))),
       tableCell(money(x.amount_lyd),fullMoney(x.amount_lyd)),tableCell(num(x.points_delta),fullNum(x.points_delta)),
       tableCell(x.operation_id || "—"),tableCell(x.reference_tx_id || "—"),tableCell(x.note)
     ].join("") + "</tr>"), "لا توجد عمليات تطابق الفلاتر المحددة.");
   const t = data.totals || {};
   $("tx-totals").innerHTML = [
-    metricCard("عدد النتائج",data.total),metricCard("مشتريات",t.gross_purchases,true),metricCard("مرتجعات مشتريات",t.purchase_refunds,true),
+    metricCard("عدد النتائج",data.total),metricCard("مشتريات مؤهلة للولاء",t.eligible_purchases,true),metricCard("مرتجعات مشتريات مؤهلة",t.eligible_purchase_refunds,true),
     metricCard("استبدالات",t.redemptions,true),metricCard("استبدالات معكوسة",t.reversed_redemptions,true),
-    metricCard("صافي المشتريات",numeric(t.gross_purchases)-numeric(t.purchase_refunds),true)
+    metricCard("صافي المشتريات",numeric(t.eligible_purchases)-numeric(t.eligible_purchase_refunds),true)
   ].join("");
   $("tx-info").textContent = "صفحة " + ledgerPage + " — " + num(data.total) + " عملية";
   $("tx-info").title = fullNum(data.total);
@@ -739,8 +822,8 @@ $("login").onsubmit = async (event) => {
 };
 $("out").onclick = async () => { $("out").disabled = true; try { await api("logout", { method: "POST" }); show(false); } catch {} finally { $("out").disabled = false; } };
 document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
-$("preset").onchange = () => { applyPreset($("preset").value); updatePeriodLabel(); loadOverview().catch(() => {}); };
-$("from").onchange = $("to").onchange = () => { $("preset").value = "custom"; $("tx-from").value = $("from").value; $("tx-to").value = $("to").value; updatePeriodLabel(); loadOverview().catch(() => {}); };
+$("preset").onchange = () => { applyPreset($("preset").value); updatePeriodLabel(); loadOverview().catch(() => {}); loadVouchers().catch(() => {}); };
+$("from").onchange = $("to").onchange = () => { $("preset").value = "custom"; $("tx-from").value = $("from").value; $("tx-to").value = $("to").value; updatePeriodLabel(); loadOverview().catch(() => {}); loadVouchers().catch(() => {}); };
 $("customer-apply").onclick = () => { customerPage = 1; loadCustomers().catch(() => {}); };
 $("search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { customerPage = 1; loadCustomers().catch(() => {}); }, 300); };
 $("tier").onchange = $("sort").onchange = () => { customerPage = 1; loadCustomers().catch(() => {}); };
@@ -753,6 +836,11 @@ $("tx-apply").onclick = () => { ledgerPage = 1; loadLedger().catch(() => {}); };
 $("tx-prev").onclick = () => { if (ledgerPage > 1) { ledgerPage--; loadLedger().catch(() => {}); } };
 $("tx-next").onclick = () => { ledgerPage++; loadLedger().catch(() => {}); };
 $("run-integrity").onclick = runIntegrity;
+$("voucher-apply").onclick = () => { voucherPage=1; loadVouchers().catch(()=>{}); };
+$("voucher-prev").onclick = () => { if(voucherPage>1){voucherPage--;loadVouchers().catch(()=>{});} };
+$("voucher-next").onclick = () => { voucherPage++;loadVouchers().catch(()=>{}); };
+$("voucher-events-close").onclick = () => $("voucher-events-dialog").close();
+$("voucher-search").onkeydown = (event) => { if(event.key==="Enter"){event.preventDefault();voucherPage=1;loadVouchers().catch(()=>{});} };
 document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => downloadReport(button.dataset.export, button.dataset.format || "csv", button)));
 const today = datePartsInShop(); $("to").value = today; $("from").value = monthStart(today); $("preset").value = "month";
 api("session").then(start).catch((error) => { if (error.status === 401) setMessage(""); });

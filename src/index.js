@@ -12,6 +12,7 @@ import {
   getSecurityConfig,
   hashPin,
   isValidPinFormat,
+  sha256Hex,
   recordFailedAttempt,
   reserveAttempt,
   validateStaffRequest,
@@ -33,12 +34,19 @@ import {
   serializeCustomer,
 } from "./qr.js";
 import {
-  applyEarnTransaction,
   applyRedeemTransaction,
   applyRefundReversal,
+  isJanuary2027RegistrationBonusEligible,
+  JANUARY_2027_REGISTRATION_BONUS_POINTS,
 } from "./loyalty.js";
 import { handleManager } from "./manager.js";
 import { handleAppUpdate } from "./app-update.js";
+import {
+  clearCustomerPinAttempts, clearCustomerSessionCookie, createCustomerSession,
+  customerPinAttemptKey, destroyCustomerSession, isCustomerPinValid, newCustomerSecret,
+  recordCustomerPinFailure, reserveCustomerPinAttempt, validateCustomerSession,
+} from "./customer-security.js";
+import { createSaleInvoice } from "./sales.js";
 
 function createPoolTxRunner(databaseUrl) {
   return async (fn) => {
@@ -215,7 +223,6 @@ export default {
 
     const sql = neon(env.DATABASE_URL);
     const txRunner = createPoolTxRunner(env.DATABASE_URL);
-    const pointsPerLyd = Number(env.POINTS_PER_LYD || "1");
 
     try {
 
@@ -513,7 +520,7 @@ export default {
       }
     }
 
-    // API: Register new customer (Public self-service; no verification step)
+    // API: Register new customer with a six-digit customer PIN (no SMS/OTP).
     if (request.method === "POST" && pathname === "/api/register") {
       const ipKey = getClientIp(request);
       const rate = await checkAndIncrementRegRateLimit(sql, ipKey);
@@ -528,6 +535,8 @@ export default {
       const phone = normalizePhone(body.phone);
       const email = String(body.email || "").trim().toLowerCase() || null;
       const dobRaw = String(body.date_of_birth || "").trim() || null;
+      const pin = String(body.pin || "");
+      const pinConfirmation = String(body.pin_confirmation || "");
       const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
 
       if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
@@ -535,15 +544,19 @@ export default {
       }
       if (!isValidEmail(email)) return jsonResponse({ error: "صيغة البريد الإلكتروني غير صحيحة." }, 400);
       if (!isValidDob(dobRaw)) return jsonResponse({ error: "تاريخ الميلاد غير صحيح." }, 400);
+      if (!isCustomerPinValid(pin) || pin !== pinConfirmation) {
+        return jsonResponse({ error: "أنشئ رمز PIN من 6 أرقام وأعد إدخاله بصورة متطابقة." }, 400);
+      }
       if (!acceptedTerms) {
         return jsonResponse({ error: "يرجى الموافقة على سياسة الخصوصية وشروط برنامج الولاء." }, 400);
       }
 
+      const { saltHex, hashHex } = await hashPin(pin);
       const candidates = phoneCandidates(phone);
       try {
         const result = await txRunner(async (query) => {
           const matches = await query(
-            "SELECT * FROM customers WHERE phone = ANY($1) ORDER BY id LIMIT 3 FOR UPDATE",
+            "SELECT id FROM customers WHERE phone = ANY($1) ORDER BY id LIMIT 3 FOR UPDATE",
             [candidates]
           );
           if (matches.rows.length > 1) {
@@ -553,115 +566,244 @@ export default {
             );
           }
           if (matches.rows.length === 1) {
-            let customer = matches.rows[0];
-            if (!customer.qr_token) {
-              const token = generateQrToken();
-              const updated = await query(
-                "UPDATE customers SET qr_token=$1, qr_status='ACTIVE', " +
-                "qr_created_at=COALESCE(qr_created_at,NOW()), qr_revoked_at=NULL " +
-                "WHERE id=$2 AND qr_token IS NULL RETURNING *",
-                [token, customer.id]
-              );
-              if (updated.rows.length) {
-                customer = updated.rows[0];
-                await query(
-                  "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
-                  "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
-                  [customer.id, token]
-                );
-              } else {
-                const reread = await query("SELECT * FROM customers WHERE id=$1 FOR UPDATE", [customer.id]);
-                customer = reread.rows[0];
-              }
-            }
-            return { customer, duplicate: true };
+            throw Object.assign(
+              new Error("هذا الرقم مسجل مسبقاً. سجّل الدخول باستخدام PIN أو اطلب رمز تفعيل آمن من الكاشير."),
+              { status: 409 }
+            );
           }
 
           const qrToken = generateQrToken();
           const inserted = await query(
             "INSERT INTO customers (full_name,phone,email,date_of_birth,terms_accepted_at,points," +
-            "total_spent_lyd,tier,qr_token,qr_status,qr_created_at) " +
-            "VALUES ($1,$2,$3,$4,NOW(),0,0,'برونزي',$5,'ACTIVE',NOW()) " +
+            "total_spent_lyd,tier,qr_token,qr_status,qr_created_at,customer_pin_hash,customer_pin_salt,customer_pin_version) " +
+            "VALUES ($1,$2,$3,$4,NOW(),0,0,'برونزي',$5,'ACTIVE',NOW(),$6,$7,'PBKDF2-SHA256-100000-v1') " +
             "ON CONFLICT (phone) DO NOTHING RETURNING *",
-            [fullName, phone, email, dobRaw, qrToken]
+            [fullName,phone,email,dobRaw,qrToken,hashHex,saltHex]
           );
           if (!inserted.rows.length) {
-            const concurrent = await query(
-              "SELECT * FROM customers WHERE phone=$1 FOR UPDATE",
-              [phone]
-            );
-            if (!concurrent.rows.length) {
-              throw Object.assign(new Error("تعذر تأكيد نتيجة التسجيل المتزامن. يرجى إعادة المحاولة."), { status: 503 });
-            }
-            return { customer: concurrent.rows[0], duplicate: true };
+            throw Object.assign(new Error("هذا الرقم مسجل مسبقاً. استخدم تسجيل الدخول بدلاً من إنشاء سجل جديد."), { status: 409 });
           }
 
-          const customer = inserted.rows[0];
+          let customer = inserted.rows[0];
           await query(
             "INSERT INTO customer_qr_history (customer_id,qr_token,action,actor_role) " +
             "VALUES ($1,$2,'CREATED','SELF_SERVICE')",
-            [customer.id, qrToken]
+            [customer.id,qrToken]
           );
-          return { customer, duplicate: false };
+          await query(
+            "INSERT INTO customer_pin_audit(customer_id,action,actor_role) VALUES ($1,'CREATED','CUSTOMER')",
+            [customer.id]
+          );
+
+          const promo = await query(
+            "SELECT (NOW() AT TIME ZONE 'Africa/Tripoli')::date::text AS shop_date",
+            []
+          );
+          const bonusPoints = isJanuary2027RegistrationBonusEligible(promo.rows[0]?.shop_date)
+            ? JANUARY_2027_REGISTRATION_BONUS_POINTS
+            : 0;
+          if (bonusPoints > 0) {
+            const bonusUpdate = await query(
+              "UPDATE customers SET points=points+$1,tier='برونزي' WHERE id=$2 RETURNING *",
+              [bonusPoints,customer.id]
+            );
+            customer = bonusUpdate.rows[0];
+            await query(
+              "INSERT INTO transactions(customer_id,tx_type,amount_lyd,points_delta,note,operation_id) " +
+              "VALUES ($1,'BONUS',0,$2,'هدية التسجيل لشهر يناير 2027',$3)",
+              [customer.id,bonusPoints,"REG_JAN_2027_25_" + customer.id]
+            );
+          }
+          return { customer, bonusPoints };
         });
+
+        const session = await createCustomerSession(sql,result.customer.id,isHttps);
+        const txs = await sql`
+          SELECT id,tx_type,amount_lyd,points_delta,note,created_at
+          FROM transactions WHERE customer_id=${result.customer.id}
+          ORDER BY id DESC LIMIT 20
+        `;
         return jsonResponse({
-          ...(result.duplicate ? {
-            duplicate: true,
-            message: "هذا الرقم مسجل مسبقاً. تم استرجاع بطاقة العميل ورمز QR الخاص به."
-          } : {}),
-          customer: serializeCustomer(result.customer, { scope: "customer" })
-        }, result.duplicate ? 200 : 201);
+          customer: serializeCustomer(result.customer,{scope:"customer"}),
+          transactions: txs,
+          registration_bonus_points: result.bonusPoints,
+          message: result.bonusPoints
+            ? "تم التسجيل بنجاح وإضافة هدية التسجيل: 25 نقطة."
+            : "تم التسجيل بنجاح وإصدار بطاقة العضوية."
+        },201,{"Set-Cookie":session.cookie});
       } catch (err) {
-        if (err.status) return jsonResponse({ error: err.message }, err.status);
+        if (err.status) return jsonResponse({ error: err.message },err.status);
         if (err.code === "23505" && err.constraint === "customers_phone_key") {
-          return jsonResponse({ error: "هذا الرقم مسجل مسبقاً. يرجى تسجيل الدخول لاسترجاع البطاقة." }, 409);
+          return jsonResponse({ error: "هذا الرقم مسجل مسبقاً. استخدم تسجيل الدخول بدلاً من إنشاء سجل جديد." },409);
         }
-        console.error(JSON.stringify({ event: "customer_registration_error", message: err.message }));
-        return jsonResponse({ error: "تعذر إتمام التسجيل. يرجى المحاولة مجدداً." }, 500);
+        console.error(JSON.stringify({event:"customer_registration_error",message:err.message}));
+        return jsonResponse({error:"تعذر إتمام التسجيل. يرجى المحاولة مجدداً."},500);
       }
     }
 
-    // API: Phone-number-only login / QR recovery (no OTP)
+    // API: Customer PIN login. Existing PIN-less customers must enroll through a cashier-issued code.
     if (request.method === "POST" && pathname === "/api/login") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
       const candidates = phoneCandidates(body.phone);
-      if (!phone || candidates.length === 0) {
-        return jsonResponse({ error: "يرجى إدخال رقم الهاتف." }, 400);
+      const pin = String(body.pin || "");
+      if (!phone || !candidates.length || !isCustomerPinValid(pin)) {
+        return jsonResponse({error:"يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام."},400);
       }
 
-      const ip = getClientIp(request);
-      const rate = await reserveLoginLookup(sql, ip);
+      const attemptKey = await customerPinAttemptKey(getClientIp(request),phone);
+      const rate = await reserveCustomerPinAttempt(sql,attemptKey);
       if (!rate.allowed) {
         return jsonResponse(
-          { error: "تم تجاوز الحد المسموح. يرجى المحاولة بعد " + rate.retryAfterSeconds + " ثانية." },
+          {error:"تم قفل المحاولة مؤقتاً. يرجى المحاولة بعد "+rate.retryAfterSeconds+" ثانية."},
           429
         );
       }
 
-      const rows = await sql`SELECT * FROM customers WHERE phone = ANY(${candidates}) ORDER BY id LIMIT 2`;
-      if (rows.length === 0) {
-        return jsonResponse({ error: "لم يتم العثور على عميل بهذا الرقم." }, 404);
+      const rows = await sql`SELECT * FROM customers WHERE phone=ANY(${candidates}) ORDER BY id LIMIT 2`;
+      if (rows.length !== 1) {
+        await recordCustomerPinFailure(sql,attemptKey);
+        return jsonResponse({error:"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},401);
       }
-      if (rows.length > 1) {
-        return jsonResponse({ error: "توجد سجلات متعددة مرتبطة بصيغ رقم الهاتف. يرجى مراجعتها يدوياً." }, 409);
+      const existing = rows[0];
+      if (!existing.customer_pin_hash || !existing.customer_pin_salt) {
+        return jsonResponse({
+          error:"لم يتم إعداد PIN لهذا الحساب القديم. اطلب رمز تفعيل لمرة واحدة من الكاشير.",
+          requires_pin_enrollment:true
+        },428);
       }
-
-      await releaseLoginLookup(sql, ip);
-      const ensured = await ensureCustomerQr(txRunner, rows[0].id, "CUSTOMER_LOOKUP");
-      const customerRow = { ...rows[0], ...ensured };
+      if (existing.customer_pin_version !== "PBKDF2-SHA256-100000-v1") {
+        return jsonResponse({error:"إصدار حماية PIN غير مدعوم. يرجى مراجعة الكاشير لإعادة ضبط الرمز."},409);
+      }
+      const verified = await verifyPinHash(pin,existing.customer_pin_salt,existing.customer_pin_hash);
+      if (!verified) {
+        const failure = await recordCustomerPinFailure(sql,attemptKey);
+        const locked = failure?.locked_until && new Date(failure.locked_until).getTime()>Date.now();
+        return jsonResponse(
+          {error:locked?"تم قفل المحاولة مؤقتاً لمدة 5 دقائق.":"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},
+          locked?429:401
+        );
+      }
+      await clearCustomerPinAttempts(sql,attemptKey);
+      const ensured = await ensureCustomerQr(txRunner,existing.id,"CUSTOMER_LOGIN");
+      const customerRow = {...existing,...ensured};
+      const session = await createCustomerSession(sql,customerRow.id,isHttps);
       const txs = await sql`
-        SELECT id, tx_type, amount_lyd, points_delta, note, created_at
-        FROM transactions
-        WHERE customer_id = ${customerRow.id}
-        ORDER BY id DESC
-        LIMIT 20
+        SELECT id,tx_type,amount_lyd,points_delta,note,created_at
+        FROM transactions WHERE customer_id=${customerRow.id}
+        ORDER BY id DESC LIMIT 20
       `;
+      return jsonResponse(
+        {customer:serializeCustomer(customerRow,{scope:"customer"}),transactions:txs},
+        200,
+        {"Set-Cookie":session.cookie}
+      );
+    }
 
-      return jsonResponse({
-        customer: serializeCustomer(customerRow, { scope: "customer" }),
-        transactions: txs,
-      });
+    // API: Existing customers enroll or reset a PIN using a one-time code from an authenticated cashier.
+    if (request.method === "POST" && pathname === "/api/customer/pin/enroll") {
+      const body = await request.json().catch(() => ({}));
+      const phone = normalizePhone(body.phone);
+      const pin = String(body.pin || "");
+      const pinConfirmation = String(body.pin_confirmation || "");
+      const enrollmentCode = String(body.enrollment_code || "").trim().toLowerCase();
+      if (!phone || !/^[0-9a-f]{48}$/.test(enrollmentCode) ||
+          !isCustomerPinValid(pin) || pin !== pinConfirmation) {
+        return jsonResponse({error:"رقم الهاتف أو رمز التفعيل أو PIN غير صالح."},400);
+      }
+      const attemptKey = await customerPinAttemptKey(getClientIp(request),phone);
+      const rate = await reserveCustomerPinAttempt(sql,attemptKey);
+      if (!rate.allowed) return jsonResponse({error:"تم قفل المحاولة مؤقتاً."},429);
+      const candidates = phoneCandidates(phone);
+      const {saltHex:newSalt,hashHex:newHash} = await hashPin(pin);
+      try {
+        const customer = await txRunner(async (query) => {
+          const matches = await query(
+            "SELECT * FROM customers WHERE phone=ANY($1) ORDER BY id LIMIT 2 FOR UPDATE",
+            [candidates]
+          );
+          if (matches.rows.length!==1) throw Object.assign(new Error("تعذر العثور على حساب مطابق."),{status:404});
+          const row=matches.rows[0];
+          const tokenHash=await sha256Hex(enrollmentCode);
+          const enrollment=await query(
+            "SELECT token_hash FROM customer_pin_enrollments WHERE token_hash=$1 AND customer_id=$2 " +
+            "AND consumed_at IS NULL AND expires_at>NOW() FOR UPDATE",
+            [tokenHash,row.id]
+          );
+          if (!enrollment.rows.length) throw Object.assign(new Error("رمز التفعيل غير صالح أو انتهت صلاحيته."),{status:403});
+          const action=row.customer_pin_hash?"RESET":"FIRST_ENROLLMENT";
+          const updated=await query(
+            "UPDATE customers SET customer_pin_hash=$1,customer_pin_salt=$2,"+
+            "customer_pin_version='PBKDF2-SHA256-100000-v1' WHERE id=$3 RETURNING *",
+            [newHash,newSalt,row.id]
+          );
+          await query("UPDATE customer_pin_enrollments SET consumed_at=NOW() WHERE token_hash=$1",[tokenHash]);
+          await query(
+            "INSERT INTO customer_pin_audit(customer_id,action,actor_role) VALUES ($1,$2,'CUSTOMER_WITH_CASHIER_CODE')",
+            [row.id,action]
+          );
+          return updated.rows[0];
+        });
+        await clearCustomerPinAttempts(sql,attemptKey);
+        const session=await createCustomerSession(sql,customer.id,isHttps);
+        return jsonResponse(
+          {customer:serializeCustomer(customer,{scope:"customer"}),message:"تم إعداد رمز PIN وتفعيل حسابك بنجاح."},
+          200,{"Set-Cookie":session.cookie}
+        );
+      } catch(error) {
+        if(error.status) return jsonResponse({error:error.message},error.status);
+        console.error(JSON.stringify({event:"customer_pin_enrollment_error",message:error.message}));
+        return jsonResponse({error:"تعذر إعداد PIN. حاول مجدداً."},500);
+      }
+    }
+
+    // API: Restore the current authenticated customer account.
+    if (request.method === "GET" && pathname === "/api/customer/session") {
+      const session=await validateCustomerSession(sql,request);
+      if(!session.ok) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
+      const rows=await sql`SELECT * FROM customers WHERE id=${session.customerId}`;
+      if(!rows.length) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
+      const txs=await sql`
+        SELECT id,tx_type,amount_lyd,points_delta,note,created_at
+        FROM transactions WHERE customer_id=${session.customerId}
+        ORDER BY id DESC LIMIT 20
+      `;
+      return jsonResponse({authenticated:true,customer:serializeCustomer(rows[0],{scope:"customer"}),transactions:txs});
+    }
+
+    if (request.method === "POST" && pathname === "/api/customer/logout") {
+      await destroyCustomerSession(sql,request);
+      return jsonResponse({ok:true},200,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
+    }
+
+    if (request.method === "GET" && pathname === "/api/customer/vouchers") {
+      const session=await validateCustomerSession(sql,request);
+      if(!session.ok) return jsonResponse({error:"يرجى تسجيل الدخول."},401);
+      const vouchers=await sql`
+        SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at
+        FROM vouchers WHERE customer_id=${session.customerId}
+        ORDER BY issued_at DESC,id DESC
+      `;
+      return jsonResponse({vouchers});
+    }
+
+    // API: Issue a one-time customer PIN enrollment/reset code after in-person identification.
+    if (request.method === "POST" && pathname === "/api/staff/customer-pin/enrollment") {
+      const guard=await requireStaffAuth(request,sql,env,isHttps);
+      if(!guard.ok) return guard.response;
+      const body=await request.json().catch(()=>({}));
+      const found=await identifyCustomer(sql,{qrToken:body.qr_token,query:body.query,phone:body.phone,exact:true});
+      if(!found.ok) return jsonResponse({error:found.error,qr_status:found.qr_status},found.status,guard.sessionHeaders);
+      const enrollmentCode=newCustomerSecret();
+      const tokenHash=await sha256Hex(enrollmentCode);
+      await sql`
+        INSERT INTO customer_pin_enrollments(token_hash,customer_id,created_by,expires_at)
+        VALUES (${tokenHash},${found.customer.id},'CASHIER',NOW()+INTERVAL '15 minutes')
+      `;
+      return jsonResponse(
+        {enrollment_code:enrollmentCode,expires_in_seconds:900,message:"اعرض رمز التفعيل للعميل لإعداد PIN جديد. لا يمكن استخدام الرمز مرة أخرى."},
+        201,guard.sessionHeaders
+      );
     }
 
     // API: Unified Cashier Customer Identification (QR Token or Manual Query)
@@ -690,11 +832,17 @@ export default {
         ORDER BY id DESC
         LIMIT 10
       `;
+      const vouchers = await sql`
+        SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at
+        FROM vouchers WHERE customer_id=${found.customer.id}
+        ORDER BY issued_at DESC,id DESC LIMIT 100
+      `;
 
       return jsonResponse(
         {
           customer: serializeCustomer(found.customer, { scope: "staff" }),
           transactions: txs,
+          vouchers,
         },
         200,
         guard.sessionHeaders
@@ -735,11 +883,13 @@ export default {
         String(body.note || "").trim() || (Number(body.multiplier) === 2 ? "نقاط مضاعفة" : "شراء");
 
       try {
-        const result = await applyEarnTransaction(txRunner, {
+        const result = await createSaleInvoice(txRunner, {
           customerId: found.customer.id,
-          amountLyd,
-          pointsPerLyd,
+          amountLyd: rawAmount,
+          discountLyd: String(body.discount_lyd ?? "0"),
+          voucherCode: body.voucher_code,
           multiplier: body.multiplier,
+          paymentMethod: body.payment_method,
           note,
           operationId: body.operation_id,
         });
@@ -748,6 +898,9 @@ export default {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
             earned_points: result.earnedPoints,
             duplicate: result.duplicate,
+            invoice: result.invoice,
+            voucher_applied_lyd: result.voucherAppliedLyd,
+            voucher_remaining_lyd: result.voucherRemainingLyd,
             transaction: result.transaction,
           },
           200,
@@ -810,6 +963,7 @@ export default {
             redeemed_points: result.redeemedPoints,
             voucher_count: result.voucherCount,
             voucher_value_lyd: result.voucherValueLyd,
+            vouchers: result.vouchers,
             duplicate: result.duplicate,
             discount_lyd: result.discountLyd,
             transaction: result.transaction,
@@ -871,11 +1025,19 @@ export default {
           transactionId,
           note: String(body.note || "").trim(),
         });
+        const vouchers = await sql`
+          SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at
+          FROM vouchers WHERE customer_id=${found.customer.id}
+          ORDER BY issued_at DESC,id DESC
+        `;
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
             reversed_points: result.reversedPoints,
             reversed_tx_id: result.reversedTxId,
+            restored_voucher_lyd: result.restoredVoucherLyd || 0,
+            cancelled_voucher_lyd: result.cancelledVoucherLyd || 0,
+            vouchers,
             transaction: result.transaction,
           },
           200,

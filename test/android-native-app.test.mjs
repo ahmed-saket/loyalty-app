@@ -40,6 +40,13 @@ test("native manager downloads stream CSV, XLSX and PDF in bounded chunks withou
   assert.ok(activity.includes("public String beginReportTransfer"));
   assert.ok(activity.includes("public boolean appendReportTransferChunk"));
   assert.ok(activity.includes("public boolean finishReportTransfer"));
+  assert.ok(activity.includes("showReportOpenShareDialog"));
+  assert.ok(activity.includes("openSavedReport"));
+  assert.ok(activity.includes("shareSavedReport"));
+  assert.ok(activity.includes("Intent.ACTION_VIEW"));
+  assert.ok(activity.includes("Intent.ACTION_SEND"));
+  assert.ok(activity.includes("Intent.EXTRA_STREAM"));
+  assert.ok(activity.includes("Intent.FLAG_GRANT_READ_URI_PERMISSION"));
   assert.ok(activity.includes("MAX_REPORT_BYTES = 100L * 1024L * 1024L"));
   assert.ok(activity.includes("MAX_REPORT_CHUNK_BASE64_CHARS = 64 * 1024"));
   assert.ok(activity.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));

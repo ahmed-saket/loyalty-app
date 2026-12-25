@@ -1,3 +1,4 @@
+import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "./store.js";
 function headMarkup(manifestHref) {
   return `
 <link rel="manifest" href="${manifestHref}">
@@ -260,8 +261,9 @@ ${navigation}
 })();
 </script>
 <footer class="app-contact-footer" aria-label="معلومات التواصل">
-  <span>للتواصل والاستفسار: </span>
-  <a href="tel:0918574829" dir="ltr" aria-label="اتصل على 0918574829">0918574829</a>
+  <span>نفائس الدار</span>
+  <a href="tel:${STORE_CONTACT_PHONE}" dir="ltr" aria-label="اتصل على ${STORE_CONTACT_PHONE}">${STORE_CONTACT_PHONE}</a>
+  <span>${STORE_ADDRESS}</span>
 </footer>
 `;
 }

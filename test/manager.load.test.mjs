@@ -196,8 +196,8 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     const expected = (await client.query(
       `SELECT
          COUNT(*)::int AS transactions,
-         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0)::numeric AS gross_purchases,
-         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0)::numeric AS purchase_refunds,
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0)::numeric AS eligible_purchases,
+         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0)::numeric AS eligible_purchase_refunds,
          COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0)::numeric AS redemptions,
          COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0)::numeric AS reversed_redemptions
        FROM transactions t
@@ -211,8 +211,8 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
       "manager overview"
     );
     assert.equal(Number(overview.data.customers), CUSTOMER_COUNT);
-    assert.equal(Number(overview.data.gross_purchase_value), Number(expected.gross_purchases));
-    assert.equal(Number(overview.data.purchase_refund_value), Number(expected.purchase_refunds));
+    assert.equal(Number(overview.data.eligible_purchase_value), Number(expected.eligible_purchases));
+    assert.equal(Number(overview.data.eligible_purchase_refunds), Number(expected.eligible_purchase_refunds));
     assert.equal(Number(overview.data.purchase_count), CUSTOMER_COUNT * 8);
     assert.equal(Number(overview.data.gross_redemption_value), Number(expected.redemptions));
     assert.equal(Number(overview.data.reversed_redemption_value), Number(expected.reversed_redemptions));
@@ -224,7 +224,7 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     assert.equal(analytics.data.rows.length, DAYS);
     assert.equal(
       analytics.data.rows.reduce((sum,row) => sum + Number(row.purchases),0),
-      Number(expected.gross_purchases)
+      Number(expected.eligible_purchases)
     );
 
     const firstCustomerPage = await call(
@@ -255,8 +255,8 @@ test("manager APIs handle 10,000 customers and 100,000 realistic transactions", 
     assert.equal(firstTransactionPage.data.rows.length, 100);
     assert.equal(lastTransactionPage.data.total, TRANSACTION_COUNT);
     assert.equal(lastTransactionPage.data.rows.length, 100);
-    assert.equal(Number(firstTransactionPage.data.totals.gross_purchases), Number(expected.gross_purchases));
-    assert.equal(Number(firstTransactionPage.data.totals.purchase_refunds), Number(expected.purchase_refunds));
+    assert.equal(Number(firstTransactionPage.data.totals.eligible_purchases), Number(expected.eligible_purchases));
+    assert.equal(Number(firstTransactionPage.data.totals.eligible_purchase_refunds), Number(expected.eligible_purchase_refunds));
     const firstTransactionIds = new Set(firstTransactionPage.data.rows.map((row) => Number(row.id)));
     assert.ok(lastTransactionPage.data.rows.every((row) => !firstTransactionIds.has(Number(row.id))),
       "first and last transaction pages must not overlap");

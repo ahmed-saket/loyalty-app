@@ -26,7 +26,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   const count = (results, status) => results.filter((r) => r.status === status).length;
   const register_ = (name, phone, ip) =>
-    call("/api/register", { body: { full_name: name, phone }, ip });
+    call("/api/register", { body: { full_name: name, phone, pin: "246810", pin_confirmation: "246810" }, ip });
 
   async function cashier() {
     const res = await call("/api/staff/pin/verify", { body: { pin: "4321" }, ip: "10.9.9.9" });
@@ -52,7 +52,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   beforeEach(async () => {
     await db.query(
       "TRUNCATE customers, transactions, customer_qr_history, staff_sessions, " +
-      "staff_pin_attempts, registration_rate_limits, manager_sessions, staff_security_config RESTART IDENTITY CASCADE"
+      "staff_pin_attempts, customer_pin_attempts, registration_rate_limits, manager_sessions, staff_security_config RESTART IDENTITY CASCADE"
     );
   });
 
@@ -67,7 +67,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
       const { data: reg } = await register_("Test Person", "0910000001");
       const headers = await cashier();
       const qr_token = reg.customer.qr_token;
-      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "250", operation_id: randomUUID() } });
+      await call("/api/staff/earn", { headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() } });
       const body = kind === "earn"
         ? { qr_token, amount_lyd: "10", operation_id: randomUUID() }
         : { qr_token, points: "200", operation_id: randomUUID() };
@@ -87,7 +87,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     const headers = await cashier();
     const qr_token = reg.customer.qr_token;
     const earn = await call("/api/staff/earn", {
-      headers, body: { qr_token, amount_lyd: "200", operation_id: randomUUID() },
+      headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() },
     });
     assert.equal(earn.status, 200);
     assert.equal(earn.data.customer.points, 200);
@@ -116,6 +116,79 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.equal(refund.status, 200);
     assert.equal(refund.data.customer.points, 200);
     assert.equal(await txCount(), 3);
+  });
+
+  test("voucher balances support partial invoice use and exact restoration across refunds", async () => {
+    const { data: reg } = await register_("Invoice Voucher Customer", "0910000098");
+    const headers = await cashier();
+    const qr_token = reg.customer.qr_token;
+
+    const earn = await call("/api/staff/earn", {
+      headers, body: { qr_token, amount_lyd: "1000", operation_id: randomUUID() },
+    });
+    assert.equal(earn.status, 200);
+    assert.equal(earn.data.earned_points, 200);
+
+    const redeem = await call("/api/staff/redeem", {
+      headers, body: { qr_token, points: "200", operation_id: randomUUID() },
+    });
+    assert.equal(redeem.status, 200);
+    assert.equal(redeem.data.vouchers.length, 1);
+    const voucherCode = redeem.data.vouchers[0].voucher_code;
+
+    const firstInvoice = await call("/api/staff/earn", {
+      headers, body: {
+        qr_token, amount_lyd: "40", voucher_code: voucherCode,
+        operation_id: randomUUID(), payment_method: "CASH",
+      },
+    });
+    assert.equal(firstInvoice.status, 200);
+    assert.equal(firstInvoice.data.invoice.amount_collected_lyd, "0.00");
+    assert.equal(firstInvoice.data.invoice.eligible_purchase_lyd, "0.00");
+    assert.equal(firstInvoice.data.voucher_applied_lyd, 40);
+    assert.equal(firstInvoice.data.voucher_remaining_lyd, 60);
+
+    const secondInvoice = await call("/api/staff/earn", {
+      headers, body: {
+        qr_token, amount_lyd: "80", voucher_code: voucherCode,
+        operation_id: randomUUID(), payment_method: "CASH",
+      },
+    });
+    assert.equal(secondInvoice.status, 200);
+    assert.equal(secondInvoice.data.invoice.amount_collected_lyd, "20.00");
+    assert.equal(secondInvoice.data.invoice.eligible_purchase_lyd, "20.00");
+    assert.equal(secondInvoice.data.earned_points, 4);
+    assert.equal(secondInvoice.data.voucher_remaining_lyd, 0);
+
+    const secondRefund = await call("/api/staff/refund", {
+      headers, body: { qr_token, transaction_id: secondInvoice.data.transaction.id },
+    });
+    assert.equal(secondRefund.status, 200);
+    assert.equal(secondRefund.data.restored_voucher_lyd, 60);
+    assert.equal(Number(secondRefund.data.vouchers[0].remaining_value_lyd), 60);
+
+    const firstRefund = await call("/api/staff/refund", {
+      headers, body: { qr_token, transaction_id: firstInvoice.data.transaction.id },
+    });
+    assert.equal(firstRefund.status, 200);
+    assert.equal(firstRefund.data.restored_voucher_lyd, 40);
+    assert.equal(Number(firstRefund.data.vouchers[0].remaining_value_lyd), 100);
+    assert.equal(firstRefund.data.vouchers[0].status, "AVAILABLE");
+  });
+
+  test("customer registration and login require a six-digit PIN and issue an HttpOnly session", async () => {
+    const response = await register_("PIN Customer", "0910000097");
+    assert.equal(response.status, 201);
+    const setCookie = response.headers.get("set-cookie") || "";
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Strict/);
+    assert.doesNotMatch(JSON.stringify(response.data), /customer_pin_hash|customer_pin_salt|246810/);
+
+    const wrongPin = await call("/api/login", { body: { phone: "0910000097", pin: "000000" } });
+    assert.equal(wrongPin.status, 401);
+    const correctPin = await call("/api/login", { body: { phone: "0910000097", pin: "246810" } });
+    assert.equal(correctPin.status, 200);
+    assert.match(correctPin.headers.get("set-cookie") || "", /HttpOnly/);
   });
 
   test("money operations never select a customer by partial name", async () => {
@@ -169,13 +242,13 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
   test("phone enumeration is throttled but successful logins are not", async () => {
     await register_("Real Person", "0910000004");
     for (let i = 0; i < 30; i++) {
-      assert.equal((await call("/api/login", { body: { phone: "0910000004" }, ip: "10.1.1.1" })).status, 200);
+      assert.equal((await call("/api/login", { body: { phone: "0910000004", pin: "246810" }, ip: "10.1.1.1" })).status, 200);
     }
     const misses = [];
     for (let i = 0; i < 30; i++) {
-      misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0") }, ip: "10.2.2.2" }));
+      misses.push(await call("/api/login", { body: { phone: "09300000" + String(i).padStart(2, "0"), pin: "246810" }, ip: "10.2.2.2" }));
     }
-    assert.ok(count(misses, 404) <= 20);
+    assert.ok(count(misses, 401) <= 20);
     assert.ok(count(misses, 429) >= 10);
   });
 
@@ -222,7 +295,7 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
 
   test("database outage returns a generic error", async () => {
     const res = await worker.fetch(new Request("https://app.test/api/login", {
-      method: "POST", body: JSON.stringify({ phone: "0910000000" }),
+      method: "POST", body: JSON.stringify({ phone: "0910000000", pin: "246810" }),
     }), { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" });
     assert.equal(res.status, 500);
     assert.doesNotMatch(await res.text(), /ECONNREFUSED|127\.0\.0\.1/);

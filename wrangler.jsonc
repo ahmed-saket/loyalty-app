@@ -17,14 +17,12 @@
   "vars": {
     "BRAND_NAME": "نفائس الدار",
     "CURRENCY": "د.ل",
-    "POINTS_PER_LYD": "1",
     "SESSION_TTL_SECONDS": "900"
   },
   "previews": {
     "vars": {
       "BRAND_NAME": "نفائس الدار",
       "CURRENCY": "د.ل",
-      "POINTS_PER_LYD": "1",
       "SESSION_TTL_SECONDS": "900"
     }
   }

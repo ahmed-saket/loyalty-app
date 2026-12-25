@@ -1018,6 +1018,11 @@ export default {
           transactionId,
           note: String(body.note || "").trim(),
         });
+        const vouchers = await sql`
+          SELECT id,voucher_code,face_value_lyd,remaining_value_lyd,status,issued_at
+          FROM vouchers WHERE customer_id=${found.customer.id}
+          ORDER BY issued_at DESC,id DESC
+        `;
         return jsonResponse(
           {
             customer: serializeCustomer(result.customer, { scope: "staff" }),
@@ -1025,6 +1030,7 @@ export default {
             reversed_tx_id: result.reversedTxId,
             restored_voucher_lyd: result.restoredVoucherLyd || 0,
             cancelled_voucher_lyd: result.cancelledVoucherLyd || 0,
+            vouchers,
             transaction: result.transaction,
           },
           200,

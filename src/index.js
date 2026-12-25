@@ -12,6 +12,7 @@ import {
   getSecurityConfig,
   hashPin,
   isValidPinFormat,
+  sha256Hex,
   recordFailedAttempt,
   reserveAttempt,
   validateStaffRequest,
@@ -33,7 +34,6 @@ import {
   serializeCustomer,
 } from "./qr.js";
 import {
-  applyEarnTransaction,
   applyRedeemTransaction,
   applyRefundReversal,
 } from "./loyalty.js";

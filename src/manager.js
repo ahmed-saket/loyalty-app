@@ -130,7 +130,7 @@ WITH days AS (
 )
 SELECT days.day::text AS day,
   COALESCE(tx.eligible_purchases,0) AS purchases,
-  COALESCE(tx.eligible_purchase_refunds,0) AS purchase_refunds,
+  COALESCE(tx.eligible_purchase_refunds,0) AS eligible_purchase_refunds,
   COALESCE(tx.eligible_purchases,0)-COALESCE(tx.eligible_purchase_refunds,0) AS net_eligible_purchase_value,
   COALESCE(cash_sales.amount_collected,0) AS amount_collected,
   COALESCE(cash_refunds.amount_collected_refunded,0) AS amount_collected_refunded,
@@ -253,8 +253,8 @@ async function queryTransactions(sql, query, timeZone, page, size) {
   if (filter.error) return filter;
   const totals = await sql(
     `SELECT COUNT(*)::bigint AS total,
-      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS gross_purchases,
-      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS purchase_refunds,
+      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS eligible_purchases,
+      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS eligible_purchase_refunds,
       COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0) AS redemptions,
       COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0) AS reversed_redemptions
     FROM transactions t
@@ -281,8 +281,8 @@ async function queryTransactions(sql, query, timeZone, page, size) {
     page,
     size,
     totals: {
-      gross_purchases: totals[0]?.gross_purchases || 0,
-      purchase_refunds: totals[0]?.purchase_refunds || 0,
+      eligible_purchases: totals[0]?.eligible_purchases || 0,
+      eligible_purchase_refunds: totals[0]?.eligible_purchase_refunds || 0,
       redemptions: totals[0]?.redemptions || 0,
       reversed_redemptions: totals[0]?.reversed_redemptions || 0,
     },
@@ -351,7 +351,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     if (range.error) return range;
     const [summary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
     if (reportType === "financial") {
-      headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","النقد المحصل الإجمالي","المبالغ النقدية المرتجعة","صافي المبيعات الفعلية","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
+      headers = ["الفترة من","الفترة إلى","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","إجمالي المبلغ المحصل","المبالغ المحصلة المرتجعة","صافي المبيعات الفعلية","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
       rows = [[range.from,range.to,summary.eligible_purchase_value,summary.eligible_purchase_refunds,summary.net_eligible_purchase_value,summary.gross_amount_collected,summary.amount_collected_refunded,summary.actual_net_sales,summary.purchase_count,summary.average_eligible_purchase_value,summary.voucher_face_value_issued,summary.voucher_value_applied,summary.voucher_value_restored]];
     } else {
       headers = ["الفترة من","الفترة إلى","النقاط المكتسبة من المشتريات","هدية التسجيل","النقاط المستبدلة","النقاط المستعادة","النقاط المكتسبة المعكوسة","صافي حركة النقاط","النقاط الحالية المحتفظ بها","عدد القسائم الصادرة","القيمة الاسمية للقسائم","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
@@ -729,8 +729,8 @@ export async function handleManager(request, {
 
     const [activity] = await sql(
       `SELECT
-        COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS gross_purchases,
-        COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS purchase_refunds,
+        COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS eligible_purchases,
+        COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS eligible_purchase_refunds,
         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0)
           - COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS net_purchases,
         COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0) AS redemptions,

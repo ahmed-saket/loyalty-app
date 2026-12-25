@@ -37,6 +37,10 @@ export function renderRegistrationPage({ brandName, currency }) {
         <label>رقم الهاتف المحمول *</label>
         <input id="r-phone" type="tel" placeholder="091xxxxxxx" required />
 
+        <label>إنشاء رمز PIN (6 أرقام) *</label>
+        <input id="r-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required />
+        <label>تأكيد رمز PIN *</label>
+        <input id="r-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required />
         <label>البريد الإلكتروني (اختياري)</label>
         <input id="r-email" type="email" placeholder="name@example.com" />
 
@@ -49,6 +53,7 @@ export function renderRegistrationPage({ brandName, currency }) {
         </label>
 
         <button type="button" id="r-submit" class="full">${lucideIcon("userPlus")} إتمام التسجيل وإصدار رمز QR</button>
+        <div class="muted" style="margin-top:8px">خلال 1–31 يناير 2027 يحصل العضو الجديد على هدية تسجيل 25 نقطة.</div>
         <div id="r-msg" class="msg"></div>
 
       </div>
@@ -59,17 +64,13 @@ export function renderRegistrationPage({ brandName, currency }) {
           <strong id="s-cust-name"></strong>
           <div class="muted" style="color:#e8d7b7;margin-top:4px">رقم العضوية: <span id="s-cust-member"></span></div>
           <div class="muted" style="color:#efe6d8;margin-top:4px">المستوى: <span id="s-cust-tier"></span> | الرصيد: <span id="s-cust-pts">0</span> نقطة</div>
+          <div id="registration-bonus-message" class="muted" style="color:#f8dfa8;margin-top:8px"></div>
         </div>
         <div class="qr-box">
           <div style="font-weight:700;margin-bottom:8px">رمز QR الشخصي للعضوية</div>
           <div id="s-qr-wrap" class="qr-canvas-wrap"></div>
           <div class="muted" style="margin-top:10px;line-height:1.6">
-            طريقة الاستخدام: ابرز رمز QR للكاشير عند الشراء لتسجيل النقاط أو استبدالها، واحفظه أو اطبعه للرجوع إليه لاحقاً.
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px" class="no-print">
-            <button type="button" id="s-dl-qr" class="ghost">${lucideIcon("download")} تحميل QR</button>
-            <button type="button" id="s-print-qr" class="ghost">${lucideIcon("printer")} طباعة QR</button>
-          </div>
+            اعرض رمز QR للكاشير عند الشراء. يتم حفظ البطاقة في حسابك المحمي برمز PIN.
         </div>
       </div>
     </div>
@@ -95,15 +96,15 @@ export function renderRegistrationPage({ brandName, currency }) {
             phone: submittedPhone,
             email: document.getElementById("r-email").value.trim(),
             date_of_birth: document.getElementById("r-dob").value.trim(),
-            accept_terms: document.getElementById("r-terms").checked
+            accept_terms: document.getElementById("r-terms").checked,
+            pin: document.getElementById("r-pin").value,
+            pin_confirmation: document.getElementById("r-pin-confirm").value
           })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { msg.textContent = data.error || "تعذر التسجيل"; return; }
 
         const c = data.customer;
-        const phoneToStore = c.phone || submittedPhone;
-        if (phoneToStore) localStorage.setItem("nafaes_phone", phoneToStore);
         lastMemberNo = c.membership_number || "";
         lastQrSvg = buildQrSvg(c.qr_token || "", 184);
 
@@ -111,6 +112,10 @@ export function renderRegistrationPage({ brandName, currency }) {
         document.getElementById("s-cust-member").textContent = lastMemberNo;
         document.getElementById("s-cust-tier").textContent = c.tier;
         document.getElementById("s-cust-pts").textContent = c.points;
+        document.getElementById("registration-bonus-message").textContent =
+          data.registration_bonus_points > 0
+            ? "تهانينا! حصلت على هدية التسجيل: 25 نقطة."
+            : "تم إعداد حسابك. استخدم رقم الهاتف ورمز PIN للدخول."
         document.getElementById("s-qr-wrap").innerHTML = lastQrSvg;
         document.getElementById("reg-form-view").classList.add("hidden");
         document.getElementById("reg-success-view").classList.remove("hidden");
@@ -119,15 +124,6 @@ export function renderRegistrationPage({ brandName, currency }) {
       }
     });
 
-    document.getElementById("s-dl-qr").addEventListener("click", () => {
-      if (lastQrSvg) downloadQrSvg(lastQrSvg, "qr-" + (lastMemberNo || "member") + ".svg");
-    });
-    function printRegistrationCard() {
-      if (window.AndroidApp && typeof window.AndroidApp.printCurrentPage === "function" &&
-          window.AndroidApp.printCurrentPage("بطاقة عضوية جديدة")) return;
-      window.print();
-    }
-    document.getElementById("s-print-qr").addEventListener("click", printRegistrationCard);
   </script>
 </body>
 </html>`;

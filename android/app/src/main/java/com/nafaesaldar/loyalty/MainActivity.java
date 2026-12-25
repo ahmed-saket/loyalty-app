@@ -2,6 +2,7 @@ package com.nafaesaldar.loyalty;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -706,6 +707,7 @@ public class MainActivity extends Activity {
             if (getContentResolver().update(reportUri, values, null, null) <= 0) {
                 throw new IOException("Could not publish the download file.");
             }
+            showReportOpenShareDialog(reportUri, mimeType, fileName);
             return true;
         } catch (Exception exception) {
             if (reportUri != null) getContentResolver().delete(reportUri, null, null);
@@ -729,11 +731,59 @@ public class MainActivity extends Activity {
                     this,
                     new String[]{destination.getAbsolutePath()},
                     new String[]{mimeType},
-                    null
+                    (paths, uris) -> {
+                        if (uris != null && uris.length > 0 && uris[0] != null) {
+                            showReportOpenShareDialog(uris[0], mimeType, fileName);
+                        } else {
+                            runOnUiThread(() -> Toast.makeText(
+                                    this,
+                                    "تم حفظ التقرير في مجلد التنزيلات. يمكنك فتحه من تطبيق الملفات.",
+                                    Toast.LENGTH_LONG
+                            ).show());
+                        }
+                    }
             );
             return true;
         } catch (Exception exception) {
             return false;
+        }
+    }
+
+    private void showReportOpenShareDialog(Uri reportUri, String mimeType, String fileName) {
+        if (reportUri == null) return;
+        runOnUiThread(() -> new AlertDialog.Builder(this)
+                .setTitle("تم حفظ التقرير")
+                .setMessage(fileName + "\nتم حفظ الملف في مجلد التنزيلات. هل تريد فتحه أو مشاركته؟")
+                .setPositiveButton("فتح", (dialog, which) -> openSavedReport(reportUri, mimeType))
+                .setNeutralButton("مشاركة", (dialog, which) -> shareSavedReport(reportUri, mimeType))
+                .setNegativeButton("لاحقاً", (dialog, which) -> { })
+                .show());
+    }
+
+    private void openSavedReport(Uri reportUri, String mimeType) {
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(reportUri, mimeType);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException exception) {
+            Toast.makeText(
+                    this,
+                    "تم حفظ الملف، لكن لا يوجد تطبيق قادر على فتح هذا النوع من التقارير. يمكنك فتحه من مجلد التنزيلات أو مشاركته.",
+                    Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
+    private void shareSavedReport(Uri reportUri, String mimeType) {
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_STREAM, reportUri);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(intent, "مشاركة التقرير"));
+        } catch (ActivityNotFoundException | SecurityException exception) {
+            Toast.makeText(this, "تم حفظ الملف، لكن تعذرت مشاركته من هذا الجهاز.", Toast.LENGTH_LONG).show();
         }
     }
 

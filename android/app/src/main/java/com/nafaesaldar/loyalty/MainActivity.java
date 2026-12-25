@@ -731,9 +731,9 @@ public class MainActivity extends Activity {
                     this,
                     new String[]{destination.getAbsolutePath()},
                     new String[]{mimeType},
-                    (paths, uris) -> {
-                        if (uris != null && uris.length > 0 && uris[0] != null) {
-                            showReportOpenShareDialog(uris[0], mimeType, fileName);
+                    (scannedPath, scannedUri) -> {
+                        if (scannedUri != null) {
+                            showReportOpenShareDialog(scannedUri, mimeType, fileName);
                         } else {
                             runOnUiThread(() -> Toast.makeText(
                                     this,

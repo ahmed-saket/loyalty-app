@@ -105,6 +105,8 @@ export function renderStaffPage({ brandName, currency }) {
           الرصيد: <span id="sc-points">0</span> نقطة | المستوى: <span id="sc-tier"></span> | QR: <span id="sc-qr-status"></span>
         </div>
         <div id="sc-tx-list" class="muted" style="margin-top:8px"></div>
+        <div id="sc-voucher-list" class="muted" style="margin-top:8px"></div>
+        <button type="button" id="btn-customer-pin-code" class="ghost full no-print" style="margin-top:10px">إصدار رمز تفعيل PIN لمرة واحدة</button>
         <button type="button" id="staff-wa-btn" class="secondary full no-print" style="margin-top:10px">${lucideIcon("gift")} مشاركة الرصيد عبر واتساب</button>
       </div>
 
@@ -114,8 +116,20 @@ export function renderStaffPage({ brandName, currency }) {
         <button type="button" id="btn-search-customer" class="ghost" style="white-space:nowrap">بحث</button>
       </div>
 
-      <label>قيمة الفاتورة (${safeCurrency}) — لإضافة النقاط</label>
+      <label>قيمة الفاتورة قبل الخصم (${safeCurrency})</label>
       <input id="s-amount" type="number" step="0.01" min="0.01" placeholder="100" />
+
+      <label>خصم إضافي على الفاتورة (${safeCurrency})</label>
+      <input id="s-discount" type="number" step="0.01" min="0" value="0" />
+      <label>رمز قسيمة مشتريات لاستخدامها في هذه الفاتورة (اختياري)</label>
+      <input id="s-voucher-code" type="text" placeholder="NFD-..." autocomplete="off" />
+      <label>طريقة الدفع</label>
+      <select id="s-payment-method">
+        <option value="CASH">نقداً</option>
+        <option value="CARD">بطاقة مصرفية</option>
+        <option value="TRANSFER">تحويل مصرفي</option>
+        <option value="OTHER">أخرى</option>
+      </select>
 
       <label>نوع احتساب النقاط</label>
       <select id="s-mult">
@@ -125,7 +139,7 @@ export function renderStaffPage({ brandName, currency }) {
 
       <label>عدد النقاط — إصدار قسائم المشتريات</label>
       <input id="s-redeem-pts" type="number" step="200" min="200" placeholder="200" />
-      <div class="muted" style="margin-top:6px">كل 200 نقطة = قسيمة مشتريات بقيمة 100 ${safeCurrency}. يمكن إصدار أكثر من قسيمة في العملية الواحدة.</div>
+      <div class="muted" style="margin-top:6px">كل 5 ${safeCurrency} من قيمة الشراء المؤهلة بعد الخصومات تمنح نقطة واحدة (ويمكن تفعيل 2x). كل 200 نقطة = قسيمة بقيمة 100 ${safeCurrency}.</div>
       <div id="s-voucher-preview" class="muted" role="status" aria-live="polite" style="margin-top:4px">أدخل 200 نقطة أو مضاعفاتها لمعاينة قيمة القسيمة.</div>
 
       <label>ملاحظة العملية (اختياري)</label>

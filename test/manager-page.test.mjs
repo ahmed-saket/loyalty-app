@@ -54,6 +54,11 @@ test("manager reports download CSV, XLSX and real PDF files without opening prin
   assert.ok(html.includes('data-format="csv"'));
   assert.ok(html.includes('data-format="xlsx"'));
   assert.ok(html.includes('data-format="pdf"'));
+  assert.ok(html.includes('data-tab="vouchers"'));
+  assert.ok(html.includes('data-export="vouchers"'));
+  assert.ok(html.includes('actual_net_sales'));
+  assert.ok(html.includes('eligible_purchase_value'));
+  assert.ok(html.includes('REPORT_EXPORT'));
   assert.ok(html.includes('<script src="/report-export.js"></script>'));
   assert.ok(html.includes("NafaisReportExport.createPdfBlob"));
   assert.equal(html.includes("window.print()"), false);

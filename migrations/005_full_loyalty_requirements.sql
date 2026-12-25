@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS invoice_refunds (
   invoice_id BIGINT NOT NULL REFERENCES sales_invoices(id) ON DELETE RESTRICT,
   refund_transaction_id INTEGER NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE RESTRICT,
   operation_id UUID NOT NULL UNIQUE,
-  collected_refunded_lyd NUMERIC(14,2) NOT NULL CHECK (cash_refunded_lyd >= 0),
+  collected_refunded_lyd NUMERIC(14,2) NOT NULL CHECK (collected_refunded_lyd >= 0),
   voucher_restored_lyd NUMERIC(14,2) NOT NULL CHECK (voucher_restored_lyd >= 0),
   created_by TEXT NOT NULL DEFAULT 'CASHIER',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

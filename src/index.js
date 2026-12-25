@@ -196,14 +196,25 @@ export default {
     const appUpdateResponse = await handleAppUpdate(request);
     if (appUpdateResponse) return appUpdateResponse;
 
+    const brandName = env.BRAND_NAME || "نفائس الدار";
+    const currency = env.CURRENCY || "د.ل";
+
+    // Customer-facing shell pages are static HTML and remain available during database
+    // outages, including on isolated Cloudflare Previews without production credentials.
+    if (request.method === "GET" && pathname === "/") {
+      return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });
+    }
+
+    if (request.method === "GET" && pathname === "/register") {
+      return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });
+    }
+
     if (!env.DATABASE_URL) {
       return jsonResponse({ error: "DATABASE_URL is not configured." }, 500);
     }
 
     const sql = neon(env.DATABASE_URL);
     const txRunner = createPoolTxRunner(env.DATABASE_URL);
-    const brandName = env.BRAND_NAME || "نفائس الدار";
-    const currency = env.CURRENCY || "د.ل";
     const pointsPerLyd = Number(env.POINTS_PER_LYD || "1");
 
     try {
@@ -212,15 +223,6 @@ export default {
       return await handleManager(request, {
         sql, env, isHttps, requireAdminAuth, json: jsonResponse, html: htmlResponse, csv: csvResponse,
       });
-    }
-
-    // Customer-facing pages: only the customer card and self-registration.
-    if (request.method === "GET" && pathname === "/") {
-      return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });
-    }
-
-    if (request.method === "GET" && pathname === "/register") {
-      return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });
     }
 
     // Internal application pages: same underlying UI, with the full staff/manager navigation.

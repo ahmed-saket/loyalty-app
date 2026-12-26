@@ -39,6 +39,7 @@ import {
   isJanuary2027RegistrationBonusEligible,
   JANUARY_2027_REGISTRATION_BONUS_POINTS,
 } from "./loyalty.js";
+import { DEFAULT_TIER, determineTier } from "./domain/policies/tier-policy.js";
 import { handleManager } from "./manager.js";
 import { handleAppUpdate } from "./app-update.js";
 import {
@@ -593,9 +594,9 @@ export default {
           const inserted = await query(
             "INSERT INTO customers (full_name,phone,email,date_of_birth,terms_accepted_at,points," +
             "total_spent_lyd,tier,qr_token,qr_status,qr_created_at,customer_pin_hash,customer_pin_salt,customer_pin_version) " +
-            "VALUES ($1,$2,$3,$4,NOW(),0,0,'برونزي',$5,'ACTIVE',NOW(),$6,$7,'PBKDF2-SHA256-100000-v1') " +
+            "VALUES ($1,$2,$3,$4,NOW(),0,0,$8,$5,'ACTIVE',NOW(),$6,$7,'PBKDF2-SHA256-100000-v1') " +
             "ON CONFLICT (phone) DO NOTHING RETURNING *",
-            [fullName,phone,email,dobRaw,qrToken,hashHex,saltHex]
+            [fullName,phone,email,dobRaw,qrToken,hashHex,saltHex,DEFAULT_TIER]
           );
           if (!inserted.rows.length) {
             throw Object.assign(new Error("هذا الرقم مسجل مسبقاً. استخدم تسجيل الدخول بدلاً من إنشاء سجل جديد."), { status: 409 });
@@ -621,8 +622,8 @@ export default {
             : 0;
           if (bonusPoints > 0) {
             const bonusUpdate = await query(
-              "UPDATE customers SET points=points+$1,tier='برونزي' WHERE id=$2 RETURNING *",
-              [bonusPoints,customer.id]
+              "UPDATE customers SET points=points+$1,tier=$3 WHERE id=$2 RETURNING *",
+              [bonusPoints,customer.id,determineTier(bonusPoints)]
             );
             customer = bonusUpdate.rows[0];
             await query(

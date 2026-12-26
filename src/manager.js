@@ -3,6 +3,14 @@ import { sha256Hex } from "./auth.js";
 import { toXlsx } from "./export-formats.js";
 import { normalizePhone } from "./qr.js";
 import { renderManagerPage } from "./manager-page.js";
+import { TIER_NAMES, TIER_THRESHOLDS, VALID_TIERS } from "./domain/policies/tier-policy.js";
+
+const TIER_ORDER_SQL = "CASE tier " +
+  TIER_THRESHOLDS.map((entry, idx) => `WHEN '${entry.name}' THEN ${idx + 1}`).join(" ") +
+  ` ELSE ${TIER_THRESHOLDS.length + 1} END`;
+const EXPECTED_TIER_SQL = "CASE " +
+  [...TIER_THRESHOLDS].reverse().slice(0, -1).map((entry) => `WHEN expected_points>=${entry.min} THEN '${entry.name}'`).join(" ") +
+  ` ELSE '${TIER_THRESHOLDS[0].name}' END`;
 
 const COOKIE = "nafaes_mgr_sid";
 const TTL = 1800;
@@ -80,9 +88,9 @@ SELECT activity.*,
       AND c.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)) AS new_customers,
   (SELECT COALESCE(SUM(points),0) FROM customers) AS points_held,
   (SELECT COALESCE(AVG(total_spent_lyd),0) FROM customers) AS avg_lifetime,
-  (SELECT COUNT(*) FROM customers WHERE tier='برونزي') AS bronze,
-  (SELECT COUNT(*) FROM customers WHERE tier='فضي') AS silver,
-  (SELECT COUNT(*) FROM customers WHERE tier='ذهبي') AS gold
+  (SELECT COUNT(*) FROM customers WHERE tier='${TIER_NAMES.BRONZE}') AS bronze,
+  (SELECT COUNT(*) FROM customers WHERE tier='${TIER_NAMES.SILVER}') AS silver,
+  (SELECT COUNT(*) FROM customers WHERE tier='${TIER_NAMES.GOLD}') AS gold
 FROM activity CROSS JOIN sales CROSS JOIN voucher_activity`;
 
 const ANALYTICS = `
@@ -153,7 +161,7 @@ ORDER BY days.day`;
 
 const FIELDS = `c.id, c.full_name, c.phone, c.email, c.date_of_birth, c.created_at, c.tier, c.points, c.total_spent_lyd, c.qr_status`;
 const SORTS = { created: "c.created_at", spent: "c.total_spent_lyd", points: "c.points", activity: "last_activity" };
-const CUSTOMER_TIERS = new Set(["برونزي", "فضي", "ذهبي"]);
+const CUSTOMER_TIERS = VALID_TIERS;
 const TRANSACTION_TYPES = new Set(["EARN", "REDEEM", "BONUS", "REFUND"]);
 
 function getBusinessTimeZone(value) {
@@ -427,7 +435,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     rows = records.map((item) => [item.voucher_code,item.full_name,item.phone,item.points_converted,item.face_value_lyd,item.remaining_value_lyd,item.status,item.issued_at,item.source_transaction_id]);
     auditFilters = { from: range.from, to: range.to, status };
   } else if (reportType === "tiers") {
-    const tierRows = await sql("SELECT tier,COUNT(*)::bigint AS customers FROM customers GROUP BY tier ORDER BY CASE tier WHEN 'برونزي' THEN 1 WHEN 'فضي' THEN 2 WHEN 'ذهبي' THEN 3 ELSE 4 END,tier", []);
+    const tierRows = await sql(`SELECT tier,COUNT(*)::bigint AS customers FROM customers GROUP BY tier ORDER BY ${TIER_ORDER_SQL},tier`, []);
     headers = ["مستوى الولاء","عدد العملاء"];
     rows = tierRows.map((item) => [item.tier,item.customers]);
     auditFilters = { scope: "current_snapshot" };
@@ -467,11 +475,11 @@ async function integrityReport(sql) {
       SELECT id AS customer_id,full_name AS customer_name,stored_points,expected_points,
         stored_points-expected_points AS points_difference,stored_spending,expected_spending,
         ROUND(stored_spending-expected_spending,2) AS spending_difference,stored_tier,
-        CASE WHEN expected_points>=1000 THEN 'ذهبي' WHEN expected_points>=300 THEN 'فضي' ELSE 'برونزي' END AS expected_tier
+        ${EXPECTED_TIER_SQL} AS expected_tier
       FROM ledger
       WHERE stored_points<>expected_points
         OR ROUND(stored_spending-expected_spending,2)<>0
-        OR stored_tier<>CASE WHEN expected_points>=1000 THEN 'ذهبي' WHEN expected_points>=300 THEN 'فضي' ELSE 'برونزي' END
+        OR stored_tier<>${EXPECTED_TIER_SQL}
         OR stored_points<0 OR expected_points<0 OR stored_spending<0 OR expected_spending<0
       ORDER BY id
     `, []),

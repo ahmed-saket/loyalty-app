@@ -1,3 +1,7 @@
+import { computeTier } from "./domain/policies/tier-policy.js";
+
+export { computeTier };
+
 const RATE_SCALE = 100000000n;
 const MONEY_SCALE = 100n;
 const MAX_MONEY_CENTS = 99999999999999n;
@@ -66,13 +70,6 @@ function validateOperationId(value) {
     throw Object.assign(new Error("معرّف العملية غير صالح. يرجى إعادة المحاولة."), { status: 400 });
   }
   return id;
-}
-
-export function computeTier(points) {
-  const pts = Math.max(0, Number(points || 0));
-  if (pts >= 1000) return { tier: "ذهبي", nextTier: null, min: 1000, max: 1000 };
-  if (pts >= 300) return { tier: "فضي", nextTier: "ذهبي", min: 300, max: 1000 };
-  return { tier: "برونزي", nextTier: "فضي", min: 0, max: 300 };
 }
 
 export function roundMoney(value) {

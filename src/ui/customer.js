@@ -137,12 +137,17 @@ export function renderCustomerPage({ brandName, currency }) {
       const progText = document.getElementById("tier-progress-text");
       const bar = document.getElementById("tier-bar");
       if (!customer.nextTier) {
-        progText.textContent = "لقد وصلت إلى أعلى مستوى (ذهبي)";
+        progText.textContent = "لقد وصلت إلى أعلى مستوى (" + (customer.tier || "") + ")";
         bar.style.width = "100%";
       } else {
         const span = Math.max(1, customer.max - customer.min);
-        const pct = Math.min(100, Math.max(0, ((customer.points - customer.min) / span) * 100));
-        progText.textContent = "المتبقي للمستوى " + customer.nextTier + ": " + Math.max(0, customer.max - customer.points) + " نقطة";
+        const pct = typeof customer.progressPercent === "number"
+          ? customer.progressPercent
+          : Math.min(100, Math.max(0, ((customer.points - customer.min) / span) * 100));
+        const remaining = typeof customer.pointsRemaining === "number"
+          ? customer.pointsRemaining
+          : Math.max(0, customer.max - customer.points);
+        progText.textContent = "المتبقي للمستوى " + customer.nextTier + ": " + remaining + " نقطة";
         bar.style.width = pct + "%";
       }
 

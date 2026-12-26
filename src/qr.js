@@ -1,4 +1,4 @@
-import { computeTier } from "./loyalty.js";
+import { calculateTierProgress } from "./domain/policies/tier-policy.js";
 
 export function toAsciiDigits(raw = "") {
   return String(raw ?? "")
@@ -82,7 +82,7 @@ export function isValidDob(dob) {
 }
 
 export function serializeCustomer(row, { scope = "staff" } = {}) {
-  const tierInfo = computeTier(row.points);
+  const { points: _tierPts, ...tierInfo } = calculateTierProgress(row.points);
   const base = {
     membership_number: formatMembershipNumber(row.id),
     full_name: row.full_name,

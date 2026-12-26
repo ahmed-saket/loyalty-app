@@ -1,4 +1,5 @@
 import { calculateEarnedPoints } from "./loyalty.js";
+import { determineTier } from "./domain/policies/tier-policy.js";
 
 const MONEY_SCALE = 100n;
 const MAX_MONEY_CENTS = 99999999999999n;
@@ -22,12 +23,6 @@ function validateOperationId(value) {
     throw Object.assign(new Error("معرّف العملية غير صالح. يرجى إعادة المحاولة."), { status: 400 });
   }
   return id;
-}
-
-function tierFor(points) {
-  if (points >= 1000) return "ذهبي";
-  if (points >= 300) return "فضي";
-  return "برونزي";
 }
 
 export async function createSaleInvoice(txRunner, {
@@ -148,7 +143,7 @@ export async function createSaleInvoice(txRunner, {
     }
     const updatedCustomer = await query(
       "UPDATE customers SET points=$1,total_spent_lyd=$2::numeric,tier=$3 WHERE id=$4 RETURNING *",
-      [nextPoints,formatCents(nextSpent),tierFor(nextPoints),customerId]
+      [nextPoints,formatCents(nextSpent),determineTier(nextPoints),customerId]
     );
 
     const insertedTx = await query(

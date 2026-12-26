@@ -1,4 +1,5 @@
 import { sha256Hex } from "./auth.js";
+import { toAsciiDigits } from "./qr.js";
 
 const COOKIE = "nafaes_customer_sid";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -9,8 +10,12 @@ function hex(bytes) {
   return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export function normalizeCustomerPin(pin) {
+  return toAsciiDigits(pin);
+}
+
 export function isCustomerPinValid(pin) {
-  return /^\d{6}$/.test(String(pin || ""));
+  return /^\d{6}$/.test(normalizeCustomerPin(pin));
 }
 
 export function newCustomerSecret(bytes = 24) {

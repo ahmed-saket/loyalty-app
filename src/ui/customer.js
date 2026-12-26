@@ -183,12 +183,31 @@ export function renderCustomerPage({ brandName, currency }) {
       renderCustomer(data.customer, data.transactions || [], vouchers);
     }
 
+    function toAsciiDigits(value) {
+      return String(value ?? "")
+        .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+        .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+        .replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - 0xff10));
+    }
+
+    function bindDigitNormalizer(inputId) {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      input.addEventListener("input", function() {
+        const normalized = toAsciiDigits(input.value);
+        if (input.value !== normalized) input.value = normalized;
+      });
+    }
+
+    ["phone-input", "pin-input", "customer-new-pin", "customer-new-pin-confirm"]
+      .forEach(bindDigitNormalizer);
+
     async function doCustomerLogin() {
       const authMsg = document.getElementById("auth-msg");
       authMsg.textContent = "";
-      const phone = document.getElementById("phone-input").value.trim();
-      const pin = document.getElementById("pin-input").value.trim();
-      if (!phone || !/^\d{6}$/.test(pin)) {
+      const phone = toAsciiDigits(document.getElementById("phone-input").value).trim();
+      const pin = toAsciiDigits(document.getElementById("pin-input").value).trim();
+      if (!phone || !/^[0-9]{6}$/.test(pin)) {
         authMsg.textContent = "يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام.";
         return;
       }
@@ -222,11 +241,11 @@ export function renderCustomerPage({ brandName, currency }) {
     document.getElementById("customer-pin-enroll-btn").addEventListener("click", async function() {
       const message = document.getElementById("customer-pin-enroll-message");
       message.textContent = "";
-      const phone = document.getElementById("phone-input").value.trim();
-      const pin = document.getElementById("customer-new-pin").value;
-      const pin_confirmation = document.getElementById("customer-new-pin-confirm").value;
+      const phone = toAsciiDigits(document.getElementById("phone-input").value).trim();
+      const pin = toAsciiDigits(document.getElementById("customer-new-pin").value).trim();
+      const pin_confirmation = toAsciiDigits(document.getElementById("customer-new-pin-confirm").value).trim();
       const enrollment_code = document.getElementById("customer-enrollment-code").value.trim().toLowerCase();
-      if (!phone || !/^\d{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
+      if (!phone || !/^[0-9]{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
         message.textContent = "تحقق من الهاتف ورمز التفعيل وتطابق رمزي PIN المكوّنين من 6 أرقام.";
         return;
       }

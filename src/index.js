@@ -43,7 +43,7 @@ import { handleManager } from "./manager.js";
 import { handleAppUpdate } from "./app-update.js";
 import {
   clearCustomerSessionCookie, createCustomerSession, destroyCustomerSession,
-  isCustomerPinValid, newCustomerSecret, reserveCustomerPinRequest,
+  isCustomerPinValid, normalizeCustomerPin, newCustomerSecret, reserveCustomerPinRequest,
   releaseCustomerPinRequest, validateCustomerSession,
 } from "./customer-security.js";
 import { createSaleInvoice } from "./sales.js";
@@ -552,8 +552,8 @@ export default {
       const phone = normalizePhone(body.phone);
       const email = String(body.email || "").trim().toLowerCase() || null;
       const dobRaw = String(body.date_of_birth || "").trim() || null;
-      const pin = String(body.pin || "");
-      const pinConfirmation = String(body.pin_confirmation || "");
+      const pin = normalizeCustomerPin(body.pin);
+      const pinConfirmation = normalizeCustomerPin(body.pin_confirmation);
       const acceptedTerms = body.accept_terms === undefined ? true : Boolean(body.accept_terms);
 
       if (!fullName || fullName.length < 2 || !isValidPhone(phone)) {
@@ -659,7 +659,7 @@ export default {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
       const candidates = phoneCandidates(body.phone);
-      const pin = String(body.pin || "");
+      const pin = normalizeCustomerPin(body.pin);
       if (!phone || !candidates.length || !isCustomerPinValid(pin)) {
         return jsonResponse({error:"يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام."},400);
       }
@@ -706,8 +706,8 @@ export default {
     if (request.method === "POST" && pathname === "/api/customer/pin/enroll") {
       const body = await request.json().catch(() => ({}));
       const phone = normalizePhone(body.phone);
-      const pin = String(body.pin || "");
-      const pinConfirmation = String(body.pin_confirmation || "");
+      const pin = normalizeCustomerPin(body.pin);
+      const pinConfirmation = normalizeCustomerPin(body.pin_confirmation);
       const enrollmentCode = String(body.enrollment_code || "").trim().toLowerCase();
       if (!phone || !/^[0-9a-f]{48}$/.test(enrollmentCode) ||
           !isCustomerPinValid(pin) || pin !== pinConfirmation) {

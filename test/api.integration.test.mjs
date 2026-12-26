@@ -191,6 +191,22 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.match(correctPin.headers.get("set-cookie") || "", /HttpOnly/);
   });
 
+  test("customer PIN login accepts Arabic-Indic, Persian, and localized phone digits", async () => {
+    await register_("Localized PIN Customer", "0910000113");
+
+    const arabicDigits = await call("/api/login", {
+      body: { phone: "٠٩١٠٠٠٠١١٣", pin: "٢٤٦٨١٠" },
+      ip: "10.1.1.13",
+    });
+    assert.equal(arabicDigits.status, 200);
+
+    const persianDigits = await call("/api/login", {
+      body: { phone: "0910000113", pin: "۲۴۶۸۱۰" },
+      ip: "10.1.1.14",
+    });
+    assert.equal(persianDigits.status, 200);
+  });
+
   test("customer card login and session restore survive transaction-history query failures", async () => {
     const registration = await register_("History Failure Customer", "0910000111");
     assert.equal(registration.status, 201);

@@ -1,9 +1,10 @@
 import { computeTier } from "./loyalty.js";
 
-function toAsciiDigits(raw = "") {
-  return String(raw)
+export function toAsciiDigits(raw = "") {
+  return String(raw ?? "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[０-９]/g, (d) => String(d.charCodeAt(0) - 0xff10));
 }
 
 export function normalizePhone(raw = "") {

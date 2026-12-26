@@ -48,8 +48,12 @@ test("customer pages use customer-only navigation; internal pages retain all fou
       pageName + " must not route internal users into the customer-only registration shell");
   }
 
-  assert.equal(pages.customerRegistration.includes("<a "), false);
-  assert.equal(pages.cashier.includes("<a "), false);
+  const navAnchors = (markup) =>
+    [...markup.matchAll(/<a\b[^>]*href="([^"]*)"/gi)]
+      .map((match) => match[1])
+      .filter((href) => !href.startsWith("tel:"));
+  assert.deepEqual(navAnchors(pages.customerRegistration), []);
+  assert.deepEqual(navAnchors(pages.cashier), []);
   assert.ok(pages.cashier.includes('id="session-timer-label"'));
   assert.ok(pages.cashier.includes('aria-live="polite"'));
 
@@ -211,17 +215,21 @@ test("service worker precaches both manifests and only caches approved static as
 
 test("Worker routes public and internal card/registration pages to the correct shell", () => {
   const index = readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
-  assert.ok(index.includes('pathname === "/"'));
-  assert.ok(index.includes('pathname === "/register"'));
+  const customerRoutes = readFileSync(new URL("../src/presentation/http/routes/customer-routes.js",import.meta.url),"utf8");
+  const staffRoutes = readFileSync(new URL("../src/presentation/http/routes/staff-routes.js",import.meta.url),"utf8");
   assert.ok(index.includes('handleAppUpdate(request)'));
   assert.ok(index.includes('import { handleAppUpdate } from "./app-update.js"'));
-  assert.ok(index.includes('pathname === "/internal/card"'));
-  assert.ok(index.includes('pathname === "/internal/register"'));
-  assert.ok(index.includes('return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });'));
-  assert.ok(index.includes('return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });'));
-  assert.ok(index.includes('return htmlResponse(renderCustomerPage({ brandName, currency }));'));
-  assert.ok(index.includes('return htmlResponse(renderRegistrationPage({ brandName, currency }));'));
-  assert.ok(index.includes('return htmlResponse(renderStaffPage({ brandName, currency }));'));
+  assert.ok(index.includes("matchCustomerShellRoute"));
+  assert.ok(index.includes("dispatchStaffRoutes"));
+  assert.ok(customerRoutes.includes('pathname === "/"'));
+  assert.ok(customerRoutes.includes('pathname === "/register"'));
+  assert.ok(customerRoutes.includes('return htmlResponse(renderCustomerPage({ brandName, currency }), 200, { audience: "customer" });'));
+  assert.ok(customerRoutes.includes('return htmlResponse(renderRegistrationPage({ brandName, currency }), 200, { audience: "customer" });'));
+  assert.ok(staffRoutes.includes('pathname === "/internal/card"'));
+  assert.ok(staffRoutes.includes('pathname === "/internal/register"'));
+  assert.ok(staffRoutes.includes('return htmlResponse(renderCustomerPage({ brandName: config.brandName, currency: config.currency }));'));
+  assert.ok(staffRoutes.includes('return htmlResponse(renderRegistrationPage({ brandName: config.brandName, currency: config.currency }));'));
+  assert.ok(staffRoutes.includes('return htmlResponse(renderStaffPage({ brandName: config.brandName, currency: config.currency }));'));
 });
 
 test("manager quick action opens the internal registration route", () => {

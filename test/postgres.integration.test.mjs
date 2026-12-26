@@ -57,7 +57,8 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
         face_value_lyd NUMERIC(14,2) NOT NULL,
         remaining_value_lyd NUMERIC(14,2) NOT NULL,
         status TEXT NOT NULL,
-        issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        issued_by TEXT NOT NULL DEFAULT 'CASHIER'
       );
       CREATE TABLE voucher_events (
         id BIGSERIAL PRIMARY KEY,
@@ -68,8 +69,10 @@ test("PostgreSQL transaction locking, idempotency, rollback and refund integrity
         amount_lyd NUMERIC(14,2) NOT NULL,
         previous_balance_lyd NUMERIC(14,2) NOT NULL,
         new_balance_lyd NUMERIC(14,2) NOT NULL,
+        invoice_id BIGINT,
         operation_id TEXT NOT NULL UNIQUE,
-        actor_role TEXT NOT NULL
+        actor_role TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
     const seed = await admin.query(

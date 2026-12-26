@@ -207,7 +207,7 @@ export function renderCustomerPage({ brandName, currency }) {
       authMsg.textContent = "";
       const phone = toAsciiDigits(document.getElementById("phone-input").value).trim();
       const pin = toAsciiDigits(document.getElementById("pin-input").value).trim();
-      if (!phone || !/^\d{6}$/.test(pin)) {
+      if (!phone || !/^[0-9]{6}$/.test(pin)) {
         authMsg.textContent = "يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام.";
         return;
       }
@@ -245,7 +245,7 @@ export function renderCustomerPage({ brandName, currency }) {
       const pin = toAsciiDigits(document.getElementById("customer-new-pin").value).trim();
       const pin_confirmation = toAsciiDigits(document.getElementById("customer-new-pin-confirm").value).trim();
       const enrollment_code = document.getElementById("customer-enrollment-code").value.trim().toLowerCase();
-      if (!phone || !/^\d{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
+      if (!phone || !/^[0-9]{6}$/.test(pin) || pin !== pin_confirmation || !/^[0-9a-f]{48}$/i.test(enrollment_code)) {
         message.textContent = "تحقق من الهاتف ورمز التفعيل وتطابق رمزي PIN المكوّنين من 6 أرقام.";
         return;
       }

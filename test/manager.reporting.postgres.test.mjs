@@ -261,12 +261,64 @@ test("overview classifies purchase refunds and redemption reversals by original 
     assert.equal(analytics.rows.length,1);
     assert.equal(analytics.rows[0].day,"2026-12-15");
     assert.equal(Number(analytics.rows[0].purchases),150);
-    assert.equal(Number(analytics.rows[0].purchase_refunds),100);
+    assert.equal(Number(analytics.rows[0].eligible_purchase_refunds),100);
+    assert.equal(Number(analytics.rows[0].eligible_purchase_refunds),Number(report.eligible_purchase_refunds));
     assert.equal(Number(analytics.rows[0].net_eligible_purchase_value),50);
     assert.equal(Number(analytics.rows[0].amount_collected),0);
+    assert.equal(Number(analytics.rows[0].amount_collected_refunded),0);
     assert.equal(Number(analytics.rows[0].actual_net_sales),0);
+    assert.equal(Number(analytics.rows[0].redemption_refunds),6);
+    assert.equal(Number(analytics.rows[0].redemption_refunds),Number(report.reversed_redemption_value));
     assert.equal(Number(analytics.rows[0].registration_bonus_points),0);
     assert.equal(Number(analytics.rows[0].new_customers),1);
+
+    // Ensure no undefined or NaN values appear anywhere in overview or analytics contracts.
+    for (const [key, value] of Object.entries(report)) {
+      assert.notEqual(value, undefined, "overview." + key + " must not be undefined");
+      assert.equal(Number.isFinite(Number(value)), true, "overview." + key + " must be finite");
+    }
+    for (const [key, value] of Object.entries(analytics.rows[0])) {
+      assert.notEqual(value, undefined, "analytics." + key + " must not be undefined");
+      if (key !== "day") {
+        assert.equal(Number.isFinite(Number(value)), true, "analytics." + key + " must be finite");
+      }
+    }
+
+    // Verify CSV, XLSX, and PDF exports report identical financial figures and record audit events.
+    for (const format of ["csv", "xlsx", "pdf"]) {
+      const exportRes = await handleManager(
+        new Request(
+          "https://shop.test/api/manager/export/financial?from=2026-12-15&to=2026-12-15&format=" + format,
+          { headers: { Cookie: "nafaes_mgr_sid=" + token } }
+        ),
+        {
+          ...deps,
+          csv: (body, name) => new Response(body, {
+            headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="' + name + '"' },
+          }),
+        }
+      );
+      assert.equal(exportRes.status, 200, "financial export " + format);
+      if (format === "pdf") {
+        const pdfPayload = await exportRes.json();
+        assert.equal(Number(pdfPayload.rows[0][6]), Number(report.eligible_purchase_value));
+        assert.equal(Number(pdfPayload.rows[0][7]), Number(report.eligible_purchase_refunds));
+        assert.equal(Number(pdfPayload.rows[0][8]), Number(report.net_eligible_purchase_value));
+        assert.equal(Number(pdfPayload.rows[0][11]), Number(report.actual_net_sales));
+      } else if (format === "csv") {
+        const csvText = await exportRes.text();
+        assert.ok(csvText.includes('"150.00"'));
+        assert.ok(csvText.includes('"100.00"'));
+        assert.ok(csvText.includes('"50.00"'));
+      } else {
+        const bytes = await exportRes.arrayBuffer();
+        assert.ok(bytes.byteLength > 0);
+      }
+    }
+    const auditRows = await client.query(
+      "SELECT export_format FROM manager_audit_events WHERE event_type='REPORT_EXPORT' AND report_type='financial' ORDER BY id"
+    );
+    assert.deepEqual(auditRows.rows.map((r) => r.export_format), ["CSV", "XLSX", "PDF"]);
   } finally {
     await client.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE').catch(() => {});
     await client.end();

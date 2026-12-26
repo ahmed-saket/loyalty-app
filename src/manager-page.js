@@ -398,7 +398,7 @@ function chartCard(title, rows, series) {
 function renderCharts(rows, overviewData) {
   const charts = [
     chartCard("اتجاه قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"القيمة المؤهلة للولاء",color:"#8b6234"}]),
-    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
+    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"eligible_purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
     chartCard("صافي المبالغ المحصلة بعد المرتجعات", rows, [{key:"amount_collected",label:"المبلغ المحصل",color:"#607d5b"},{key:"amount_collected_refunded",label:"المبلغ المعاد",color:"#b65b4a"}]),
     chartCard("اتجاه صافي المبيعات الفعلية", rows, [{key:"actual_net_sales",label:"صافي المبيعات الفعلية",color:"#8b6234"}]),
     chartCard("هدية التسجيل خلال الفترة", rows, [{key:"registration_bonus_points",label:"نقاط هدية التسجيل",color:"#78906b"}]),

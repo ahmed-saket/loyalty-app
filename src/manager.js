@@ -249,13 +249,49 @@ function transactionFilters(query, timeZone) {
   return { values, where: clauses.length ? clauses.join(" AND ") : "TRUE", range, type, search, customerId, transactionId, originalId };
 }
 
+function safeReportValue(value) {
+  if (value === null || value === undefined || value === "") return 0;
+  const n = Number(value);
+  return Number.isFinite(n) ? value : 0;
+}
+
+const OVERVIEW_KEYS = [
+  "eligible_purchase_value", "eligible_purchase_refunds", "net_eligible_purchase_value",
+  "purchase_count", "purchase_refund_count", "average_eligible_purchase_value",
+  "gross_redemption_value", "reversed_redemption_value", "net_redemption_value",
+  "points_earned", "registration_bonus_points", "points_redeemed", "points_restored",
+  "points_earned_reversed", "net_points_movement", "buyers", "repeat_customers",
+  "gross_amount_collected", "amount_collected_refunded", "actual_net_sales",
+  "vouchers_issued", "voucher_face_value_issued", "voucher_value_applied", "voucher_value_restored",
+  "customers", "new_customers", "points_held", "avg_lifetime", "bronze", "silver", "gold",
+];
+
+const ANALYTICS_NUMERIC_KEYS = [
+  "purchases", "eligible_purchase_refunds", "net_eligible_purchase_value",
+  "amount_collected", "amount_collected_refunded", "actual_net_sales",
+  "redemptions", "redemption_refunds", "points_earned", "registration_bonus_points",
+  "points_redeemed", "points_reversed", "points_restored", "new_customers",
+];
+
+export function normalizeOverviewRow(row = {}) {
+  const out = {};
+  for (const key of OVERVIEW_KEYS) out[key] = safeReportValue(row[key]);
+  return out;
+}
+
+export function normalizeAnalyticsRow(row = {}) {
+  const out = { day: String(row.day ?? "") };
+  for (const key of ANALYTICS_NUMERIC_KEYS) out[key] = safeReportValue(row[key]);
+  return out;
+}
+
 async function queryTransactions(sql, query, timeZone, page, size) {
   const filter = transactionFilters(query, timeZone);
   if (filter.error) return filter;
   const totals = await sql(
     `SELECT COUNT(*)::bigint AS total,
-      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN'),0) AS eligible_purchases,
-      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN'),0) AS eligible_purchase_refunds,
+      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='EARN' AND t.amount_lyd>0),0) AS eligible_purchases,
+      COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='EARN' AND t.amount_lyd>0),0) AS eligible_purchase_refunds,
       COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REDEEM'),0) AS redemptions,
       COALESCE(SUM(t.amount_lyd) FILTER (WHERE t.tx_type='REFUND' AND original.tx_type='REDEEM'),0) AS reversed_redemptions
     FROM transactions t
@@ -282,10 +318,10 @@ async function queryTransactions(sql, query, timeZone, page, size) {
     page,
     size,
     totals: {
-      eligible_purchases: totals[0]?.eligible_purchases || 0,
-      eligible_purchase_refunds: totals[0]?.eligible_purchase_refunds || 0,
-      redemptions: totals[0]?.redemptions || 0,
-      reversed_redemptions: totals[0]?.reversed_redemptions || 0,
+      eligible_purchases: safeReportValue(totals[0]?.eligible_purchases),
+      eligible_purchase_refunds: safeReportValue(totals[0]?.eligible_purchase_refunds),
+      redemptions: safeReportValue(totals[0]?.redemptions),
+      reversed_redemptions: safeReportValue(totals[0]?.reversed_redemptions),
     },
     filter,
   };
@@ -350,7 +386,8 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
   } else if (["financial","loyalty"].includes(reportType)) {
     const range = getDateRange(query, true);
     if (range.error) return range;
-    const [summary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
+    const [rawSummary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
+    const summary = normalizeOverviewRow(rawSummary || {});
     if (reportType === "financial") {
       headers = ["الفترة من","الفترة إلى","ملاحظة البيانات التاريخية","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","إجمالي المبلغ المحصل","المبالغ المحصلة المرتجعة","صافي المبيعات الفعلية (من الفواتير المسجلة فقط)","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
       rows = [[range.from,range.to,
@@ -580,14 +617,14 @@ export async function handleManager(request, {
     const range = getDateRange(query, true);
     if (range.error) return json({ error: range.error }, 400);
     const [data] = await sql(OVERVIEW, [range.from,range.to,businessTimeZone]);
-    return json(data || {});
+    return json(normalizeOverviewRow(data || {}));
   }
 
   if (path === "/api/manager/analytics") {
     const range = getDateRange(query, true);
     if (range.error) return json({ error: range.error }, 400);
     const rows = await sql(ANALYTICS, [range.from,range.to,businessTimeZone]);
-    return json({ rows });
+    return json({ rows: (rows || []).map(normalizeAnalyticsRow) });
   }
 
   if (path === "/api/manager/transactions") {
@@ -758,8 +795,18 @@ export async function handleManager(request, {
       [id,transactionPage.size,transactionPage.offset]
     );
     return json({
-      customer,activity,transactions,transactionTotal:Number(transactionCount?.total || 0),
-      transactionPage:transactionPage.page,transactionSize:transactionPage.size,
+      customer,
+      activity: {
+        eligible_purchases: safeReportValue(activity?.eligible_purchases),
+        eligible_purchase_refunds: safeReportValue(activity?.eligible_purchase_refunds),
+        net_purchases: safeReportValue(activity?.net_purchases),
+        redemptions: safeReportValue(activity?.redemptions),
+        last_activity: activity?.last_activity ?? null,
+      },
+      transactions,
+      transactionTotal: Number(transactionCount?.total || 0),
+      transactionPage: transactionPage.page,
+      transactionSize: transactionPage.size,
     });
   }
   return json({ error: "Not found" }, 404);

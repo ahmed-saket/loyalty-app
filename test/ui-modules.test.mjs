@@ -36,3 +36,13 @@ test("customer membership card renders when the optional voucher request fails",
   assert.match(renderer, /catch\s*\(_\)\s*\{/);
   assert.match(renderer, /renderCustomer\(data\.customer, data\.transactions \|\| \[\], vouchers\)/);
 });
+
+test("customer login normalizes Arabic, Persian, and full-width digits before PIN validation", () => {
+  const html = customer({ brandName: "نفائس الدار", currency: "د.ل" });
+  assert.match(html, /function toAsciiDigits\\(value\\)/);
+  assert.match(html, /replace\\(\\/[٠-٩]\\//);
+  assert.match(html, /replace\\(\\/[۰-۹]\\//);
+  assert.match(html, /replace\\(\\/[０-９]\\//);
+  assert.match(html, /toAsciiDigits\\(document\\.getElementById\\("pin-input"\\)\\.value\\)\\.trim\\(\\)/);
+  assert.match(html, /forEach\\(bindDigitNormalizer\\)/);
+});

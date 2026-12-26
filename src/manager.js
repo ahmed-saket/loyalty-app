@@ -4,6 +4,11 @@ import { toXlsx } from "./export-formats.js";
 import { normalizePhone } from "./qr.js";
 import { renderManagerPage } from "./manager-page.js";
 import { TIER_NAMES, TIER_THRESHOLDS, VALID_TIERS } from "./domain/policies/tier-policy.js";
+import {
+  normalizeOverviewReport,
+  normalizeAnalyticsReportRow,
+  safeReportValue,
+} from "./application/use-cases/generate-manager-report.js";
 
 const TIER_ORDER_SQL = "CASE tier " +
   TIER_THRESHOLDS.map((entry, idx) => `WHEN '${entry.name}' THEN ${idx + 1}`).join(" ") +
@@ -257,41 +262,10 @@ function transactionFilters(query, timeZone) {
   return { values, where: clauses.length ? clauses.join(" AND ") : "TRUE", range, type, search, customerId, transactionId, originalId };
 }
 
-function safeReportValue(value) {
-  if (value === null || value === undefined || value === "") return 0;
-  const n = Number(value);
-  return Number.isFinite(n) ? value : 0;
-}
-
-const OVERVIEW_KEYS = [
-  "eligible_purchase_value", "eligible_purchase_refunds", "net_eligible_purchase_value",
-  "purchase_count", "purchase_refund_count", "average_eligible_purchase_value",
-  "gross_redemption_value", "reversed_redemption_value", "net_redemption_value",
-  "points_earned", "registration_bonus_points", "points_redeemed", "points_restored",
-  "points_earned_reversed", "net_points_movement", "buyers", "repeat_customers",
-  "gross_amount_collected", "amount_collected_refunded", "actual_net_sales",
-  "vouchers_issued", "voucher_face_value_issued", "voucher_value_applied", "voucher_value_restored",
-  "customers", "new_customers", "points_held", "avg_lifetime", "bronze", "silver", "gold",
-];
-
-const ANALYTICS_NUMERIC_KEYS = [
-  "purchases", "eligible_purchase_refunds", "net_eligible_purchase_value",
-  "amount_collected", "amount_collected_refunded", "actual_net_sales",
-  "redemptions", "redemption_refunds", "points_earned", "registration_bonus_points",
-  "points_redeemed", "points_reversed", "points_restored", "new_customers",
-];
-
-export function normalizeOverviewRow(row = {}) {
-  const out = {};
-  for (const key of OVERVIEW_KEYS) out[key] = safeReportValue(row[key]);
-  return out;
-}
-
-export function normalizeAnalyticsRow(row = {}) {
-  const out = { day: String(row.day ?? "") };
-  for (const key of ANALYTICS_NUMERIC_KEYS) out[key] = safeReportValue(row[key]);
-  return out;
-}
+export {
+  normalizeOverviewReport as normalizeOverviewRow,
+  normalizeAnalyticsReportRow as normalizeAnalyticsRow,
+};
 
 async function queryTransactions(sql, query, timeZone, page, size) {
   const filter = transactionFilters(query, timeZone);
@@ -395,7 +369,7 @@ async function exportReport(reportType, query, sql, timeZone, format = "csv") {
     const range = getDateRange(query, true);
     if (range.error) return range;
     const [rawSummary] = await sql(OVERVIEW, [range.from,range.to,timeZone]);
-    const summary = normalizeOverviewRow(rawSummary || {});
+    const summary = normalizeOverviewReport(rawSummary || {});
     if (reportType === "financial") {
       headers = ["الفترة من","الفترة إلى","ملاحظة البيانات التاريخية","قيمة المشتريات المؤهلة للولاء","مرتجعات القيمة المؤهلة","صافي القيمة المؤهلة","إجمالي المبلغ المحصل","المبالغ المحصلة المرتجعة","صافي المبيعات الفعلية (من الفواتير المسجلة فقط)","عدد عمليات الشراء","متوسط قيمة الشراء المؤهلة","إصدار القسائم بقيمتها الاسمية","قيمة القسائم المستخدمة","قيمة القسائم المعادة"];
       rows = [[range.from,range.to,
@@ -625,14 +599,14 @@ export async function handleManager(request, {
     const range = getDateRange(query, true);
     if (range.error) return json({ error: range.error }, 400);
     const [data] = await sql(OVERVIEW, [range.from,range.to,businessTimeZone]);
-    return json(normalizeOverviewRow(data || {}));
+    return json(normalizeOverviewReport(data || {}));
   }
 
   if (path === "/api/manager/analytics") {
     const range = getDateRange(query, true);
     if (range.error) return json({ error: range.error }, 400);
     const rows = await sql(ANALYTICS, [range.from,range.to,businessTimeZone]);
-    return json({ rows: (rows || []).map(normalizeAnalyticsRow) });
+    return json({ rows: (rows || []).map(normalizeAnalyticsReportRow) });
   }
 
   if (path === "/api/manager/transactions") {

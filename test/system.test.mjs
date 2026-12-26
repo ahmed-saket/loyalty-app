@@ -331,10 +331,10 @@ test("Loyalty transactions validate inputs, run inside txRunner, and guard again
         if (tx.tx_type === "REFUND") state.reversals.add(params[4]);
         return { rows: [tx] };
       }
-      if (text.includes("FROM transactions") && text.includes("WHERE id = $1 AND customer_id = $2")) {
+      if (text.includes("FROM transactions") && text.replace(/\s+/g, "").includes("WHEREid=$1ANDcustomer_id=$2")) {
         return { rows: state.txs.filter((tx) => tx.id === params[0] && tx.customer_id === params[1]) };
       }
-      if (text.includes("FROM transactions") && text.includes("tx_type IN ('EARN', 'REDEEM')")) {
+      if (text.includes("FROM transactions") && text.replace(/\s+/g, "").includes("tx_typeIN('EARN','REDEEM')")) {
         return { rows: state.txs };
       }
       if (text.includes("WHERE reference_tx_id")) {

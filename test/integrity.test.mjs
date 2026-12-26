@@ -111,7 +111,7 @@ test("EARN refund that would create a negative points balance is rejected before
   const query = async (sql) => {
     calls.push(sql);
     if (sql.includes("FROM customers") && sql.includes("FOR UPDATE")) return { rows: [customer] };
-    if (sql.includes("FROM transactions") && sql.includes("WHERE id = $1")) {
+    if (sql.includes("FROM transactions") && (sql.includes("WHERE id=$1") || sql.includes("WHERE id = $1"))) {
       return { rows: [{ id: 8, customer_id: 2, tx_type: "EARN", amount_lyd: "10.00", points_delta: 10 }] };
     }
     if (sql.includes("WHERE reference_tx_id")) return { rows: [] };
@@ -130,7 +130,7 @@ test("REFUND of REDEEM restores points without changing lifetime purchase spendi
   let refundInsertParams = null;
   const query = async (sql, params) => {
     if (sql.includes("FROM customers") && sql.includes("FOR UPDATE")) return { rows: [{ ...customer }] };
-    if (sql.includes("FROM transactions") && sql.includes("WHERE id = $1")) {
+    if (sql.includes("FROM transactions") && (sql.includes("WHERE id=$1") || sql.includes("WHERE id = $1"))) {
       return { rows: [{ id: 9, customer_id: 3, tx_type: "REDEEM", amount_lyd: "20.00", points_delta: -200 }] };
     }
     if (sql.includes("WHERE reference_tx_id")) return { rows: [] };

@@ -1,7 +1,10 @@
 import { STORE_CONTACT_PHONE, STORE_ADDRESS } from "./store.js";
+import { TIER_NAMES, TIER_THRESHOLDS } from "./domain/policies/tier-policy.js";
 export function renderManagerPage(currency, timeZone) {
   const safeCurrency = JSON.stringify(String(currency || "د.ل")).replace(/</g, "\\u003c");
   const safeTimeZone = JSON.stringify(String(timeZone || "Africa/Tripoli")).replace(/</g, "\\u003c");
+  const tierOptionsHtml = TIER_THRESHOLDS.map((entry) => `<option>${entry.name}</option>`).join("");
+  const safeTierNames = JSON.stringify(TIER_NAMES).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -161,7 +164,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
     <h2>إدارة العملاء</h2>
     <div class="bar">
       <input id="search" placeholder="ابحث بالاسم أو الهاتف">
-      <select id="tier"><option value="">كل المستويات</option><option>برونزي</option><option>فضي</option><option>ذهبي</option></select>
+      <select id="tier"><option value="">كل المستويات</option>${tierOptionsHtml}</select>
       <select id="sort"><option value="created">الأحدث تسجيلاً</option><option value="spent">الأعلى إنفاقاً</option><option value="points">الأكثر نقاطاً</option><option value="activity">آخر نشاط</option></select>
       <button id="customer-apply" type="button">بحث</button>
     </div>
@@ -231,6 +234,7 @@ dialog h3{margin:6px 0 12px;font-size:19px}
 const $ = (id) => document.getElementById(id);
 const CUR = ${safeCurrency};
 const TZ=${safeTimeZone};
+const TIERS = ${safeTierNames};
 const esc = (value) => String(value ?? "—").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const numeric = (value) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 const fullNum = (value) => numeric(value).toLocaleString("en", { maximumFractionDigits: 2 });
@@ -398,7 +402,7 @@ function chartCard(title, rows, series) {
 function renderCharts(rows, overviewData) {
   const charts = [
     chartCard("اتجاه قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"القيمة المؤهلة للولاء",color:"#8b6234"}]),
-    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
+    chartCard("صافي قيمة المشتريات المؤهلة للولاء", rows, [{key:"purchases",label:"قيمة مؤهلة",color:"#8b6234"},{key:"eligible_purchase_refunds",label:"مرتجعات مؤهلة",color:"#b65b4a"}]),
     chartCard("صافي المبالغ المحصلة بعد المرتجعات", rows, [{key:"amount_collected",label:"المبلغ المحصل",color:"#607d5b"},{key:"amount_collected_refunded",label:"المبلغ المعاد",color:"#b65b4a"}]),
     chartCard("اتجاه صافي المبيعات الفعلية", rows, [{key:"actual_net_sales",label:"صافي المبيعات الفعلية",color:"#8b6234"}]),
     chartCard("هدية التسجيل خلال الفترة", rows, [{key:"registration_bonus_points",label:"نقاط هدية التسجيل",color:"#78906b"}]),
@@ -406,7 +410,7 @@ function renderCharts(rows, overviewData) {
     chartCard("تسجيل العملاء الجدد يومياً", rows, [{key:"new_customers",label:"عملاء جدد",color:"#607d5b"}]),
     chartCard("النقاط المكتسبة والمستبدلة والمعكوسة", rows, [{key:"points_earned",label:"مكتسبة",color:"#8b6234"},{key:"points_redeemed",label:"مستبدلة",color:"#b9874b"},{key:"points_reversed",label:"معكوسة (EARN)",color:"#b65b4a"},{key:"points_restored",label:"مستعادة (REDEEM)",color:"#607d5b"}]),
     chartCard("توزيع مستويات الولاء الحالي", [
-      {day:"برونزي",tier_count:overviewData.bronze},{day:"فضي",tier_count:overviewData.silver},{day:"ذهبي",tier_count:overviewData.gold}
+      {day:TIERS.BRONZE,tier_count:overviewData.bronze},{day:TIERS.SILVER,tier_count:overviewData.silver},{day:TIERS.GOLD,tier_count:overviewData.gold}
     ], [{key:"tier_count",label:"العملاء",color:"#8b6234"}])
   ];
   let cumulative = 0;

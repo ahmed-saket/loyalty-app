@@ -170,9 +170,17 @@ export function renderCustomerPage({ brandName, currency }) {
     }
 
     async function renderAuthenticatedCustomer(data) {
-      const response = await fetch("/api/customer/vouchers", { credentials: "same-origin" });
-      const voucherData = response.ok ? await response.json().catch(() => ({})) : {};
-      renderCustomer(data.customer, data.transactions || [], voucherData.vouchers || []);
+      let vouchers = [];
+      try {
+        const response = await fetch("/api/customer/vouchers", { credentials: "same-origin" });
+        if (response.ok) {
+          const voucherData = await response.json().catch(() => ({}));
+          if (Array.isArray(voucherData.vouchers)) vouchers = voucherData.vouchers;
+        }
+      } catch (_) {
+        // Voucher display is optional; the authenticated membership card must still render.
+      }
+      renderCustomer(data.customer, data.transactions || [], vouchers);
     }
 
     async function doCustomerLogin() {

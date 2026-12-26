@@ -42,9 +42,9 @@ import {
 import { handleManager } from "./manager.js";
 import { handleAppUpdate } from "./app-update.js";
 import {
-  clearCustomerPinAttempts, clearCustomerSessionCookie, createCustomerSession,
-  customerPinAttemptKey, destroyCustomerSession, isCustomerPinValid, newCustomerSecret,
-  recordCustomerPinFailure, reserveCustomerPinAttempt, validateCustomerSession,
+  clearCustomerSessionCookie, createCustomerSession, destroyCustomerSession,
+  isCustomerPinValid, newCustomerSecret, reserveCustomerPinRequest,
+  releaseCustomerPinRequest, validateCustomerSession,
 } from "./customer-security.js";
 import { createSaleInvoice } from "./sales.js";
 
@@ -91,6 +91,23 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
       ...extraHeaders,
     },
   });
+}
+
+async function loadCustomerTransactions(sql, customerId) {
+  try {
+    return await sql`
+      SELECT id,tx_type,amount_lyd,points_delta,note,created_at
+      FROM transactions WHERE customer_id=${customerId}
+      ORDER BY id DESC LIMIT 20
+    `;
+  } catch (error) {
+    // History is supplementary: never turn a valid login/session into an auth failure.
+    console.error(JSON.stringify({
+      event: "customer_history_load_failed",
+      message: error instanceof Error ? error.message : String(error),
+    }));
+    return [];
+  }
 }
 
 function htmlResponse(html, status = 200, { audience = "internal" } = {}) {
@@ -618,11 +635,7 @@ export default {
         });
 
         const session = await createCustomerSession(sql,result.customer.id,isHttps);
-        const txs = await sql`
-          SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-          FROM transactions WHERE customer_id=${result.customer.id}
-          ORDER BY id DESC LIMIT 20
-        `;
+        const txs = await loadCustomerTransactions(sql,result.customer.id);
         return jsonResponse({
           customer: serializeCustomer(result.customer,{scope:"customer"}),
           transactions: txs,
@@ -651,8 +664,7 @@ export default {
         return jsonResponse({error:"يرجى إدخال رقم الهاتف ورمز PIN المكوّن من 6 أرقام."},400);
       }
 
-      const attemptKey = await customerPinAttemptKey(getClientIp(request),phone);
-      const rate = await reserveCustomerPinAttempt(sql,attemptKey);
+      const rate = await reserveCustomerPinRequest(sql,getClientIp(request),phone);
       if (!rate.allowed) {
         return jsonResponse(
           {error:"تم قفل المحاولة مؤقتاً. يرجى المحاولة بعد "+rate.retryAfterSeconds+" ثانية."},
@@ -662,7 +674,6 @@ export default {
 
       const rows = await sql`SELECT * FROM customers WHERE phone=ANY(${candidates}) ORDER BY id LIMIT 2`;
       if (rows.length !== 1) {
-        await recordCustomerPinFailure(sql,attemptKey);
         return jsonResponse({error:"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},401);
       }
       const existing = rows[0];
@@ -677,22 +688,13 @@ export default {
       }
       const verified = await verifyPinHash(pin,existing.customer_pin_salt,existing.customer_pin_hash);
       if (!verified) {
-        const failure = await recordCustomerPinFailure(sql,attemptKey);
-        const locked = failure?.locked_until && new Date(failure.locked_until).getTime()>Date.now();
-        return jsonResponse(
-          {error:locked?"تم قفل المحاولة مؤقتاً لمدة 5 دقائق.":"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},
-          locked?429:401
-        );
+        return jsonResponse({error:"تعذر تسجيل الدخول. تحقق من رقم الهاتف ورمز PIN."},401);
       }
-      await clearCustomerPinAttempts(sql,attemptKey);
+      await releaseCustomerPinRequest(sql,rate);
       const ensured = await ensureCustomerQr(txRunner,existing.id,"CUSTOMER_LOGIN");
       const customerRow = {...existing,...ensured};
       const session = await createCustomerSession(sql,customerRow.id,isHttps);
-      const txs = await sql`
-        SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-        FROM transactions WHERE customer_id=${customerRow.id}
-        ORDER BY id DESC LIMIT 20
-      `;
+      const txs = await loadCustomerTransactions(sql,customerRow.id);
       return jsonResponse(
         {customer:serializeCustomer(customerRow,{scope:"customer"}),transactions:txs},
         200,
@@ -711,8 +713,7 @@ export default {
           !isCustomerPinValid(pin) || pin !== pinConfirmation) {
         return jsonResponse({error:"رقم الهاتف أو رمز التفعيل أو PIN غير صالح."},400);
       }
-      const attemptKey = await customerPinAttemptKey(getClientIp(request),phone);
-      const rate = await reserveCustomerPinAttempt(sql,attemptKey);
+      const rate = await reserveCustomerPinRequest(sql,getClientIp(request),phone);
       if (!rate.allowed) return jsonResponse({error:"تم قفل المحاولة مؤقتاً."},429);
       const candidates = phoneCandidates(phone);
       const {saltHex:newSalt,hashHex:newHash} = await hashPin(pin);
@@ -744,7 +745,7 @@ export default {
           );
           return updated.rows[0];
         });
-        await clearCustomerPinAttempts(sql,attemptKey);
+        await releaseCustomerPinRequest(sql,rate);
         const session=await createCustomerSession(sql,customer.id,isHttps);
         return jsonResponse(
           {customer:serializeCustomer(customer,{scope:"customer"}),message:"تم إعداد رمز PIN وتفعيل حسابك بنجاح."},
@@ -763,11 +764,7 @@ export default {
       if(!session.ok) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
       const rows=await sql`SELECT * FROM customers WHERE id=${session.customerId}`;
       if(!rows.length) return jsonResponse({authenticated:false},401,{"Set-Cookie":clearCustomerSessionCookie({secure:isHttps})});
-      const txs=await sql`
-        SELECT id,tx_type,amount_lyd,points_delta,note,created_at
-        FROM transactions WHERE customer_id=${session.customerId}
-        ORDER BY id DESC LIMIT 20
-      `;
+      const txs=await loadCustomerTransactions(sql,session.customerId);
       return jsonResponse({authenticated:true,customer:serializeCustomer(rows[0],{scope:"customer"}),transactions:txs});
     }
 

@@ -25,3 +25,14 @@ test("cashier QR scanning has a decoder fallback when BarcodeDetector is unavail
   assert.match(html, /window\.jsQR\(frame\.data, width, height/);
   assert.match(html, /operation-actions/);
 });
+
+test("customer membership card renders when the optional voucher request fails", () => {
+  const html = customer({ brandName: "نفائس الدار", currency: "د.ل" });
+  const start = html.indexOf("async function renderAuthenticatedCustomer(data)");
+  const end = html.indexOf("async function doCustomerLogin()", start);
+  assert.ok(start >= 0 && end > start, "authenticated customer renderer is present");
+  const renderer = html.slice(start, end);
+  assert.match(renderer, /try\s*\{/);
+  assert.match(renderer, /catch\s*\(_\)\s*\{/);
+  assert.match(renderer, /renderCustomer\(data\.customer, data\.transactions \|\| \[\], vouchers\)/);
+});

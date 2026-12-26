@@ -191,6 +191,42 @@ describe("Worker API against PostgreSQL", { skip: !databaseUrl }, () => {
     assert.match(correctPin.headers.get("set-cookie") || "", /HttpOnly/);
   });
 
+  test("customer card login and session restore survive transaction-history query failures", async () => {
+    const registration = await register_("History Failure Customer", "0910000111");
+    assert.equal(registration.status, 201);
+
+    await db.query("ALTER TABLE transactions RENAME TO transactions_unavailable");
+    try {
+      const login = await call("/api/login", {
+        body: { phone: "0910000111", pin: "246810" },
+        ip: "10.1.1.11",
+      });
+      assert.equal(login.status, 200);
+      assert.deepEqual(login.data.transactions, []);
+      const cookie = (login.headers.get("set-cookie") || "").split(";")[0];
+      assert.ok(cookie);
+
+      const restored = await call("/api/customer/session", { headers: { Cookie: cookie } });
+      assert.equal(restored.status, 200);
+      assert.equal(restored.data.authenticated, true);
+      assert.deepEqual(restored.data.transactions, []);
+    } finally {
+      await db.query("ALTER TABLE transactions_unavailable RENAME TO transactions");
+    }
+  });
+
+  test("parallel customer PIN attempts are atomically throttled by phone and IP", async () => {
+    await register_("PIN Rate Limit Customer", "0910000112");
+    const results = await Promise.all(Array.from({ length: 40 }, () =>
+      call("/api/login", {
+        body: { phone: "0910000112", pin: "000000" },
+        ip: "10.1.1.12",
+      })
+    ));
+    assert.ok(count(results, 401) <= 4, `${count(results, 401)} guesses were evaluated`);
+    assert.equal(count(results, 401) + count(results, 429), 40);
+  });
+
   test("money operations never select a customer by partial name", async () => {
     await register_("Mohamed Example", "0910000002");
     const headers = await cashier();

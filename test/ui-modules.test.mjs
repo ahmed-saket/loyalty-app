@@ -45,4 +45,6 @@ test("customer login normalizes Arabic, Persian, and full-width digits before PI
   assert.ok(html.includes(".replace(/[０-９]/g"));
   assert.ok(html.includes('toAsciiDigits(document.getElementById("pin-input").value).trim()'));
   assert.ok(html.includes("forEach(bindDigitNormalizer)"));
+  assert.equal(html.split("!/^[0-9]{6}$/.test(pin)").length - 1, 2,
+    "both login and PIN enrollment must emit a real six-digit check");
 });

@@ -67,7 +67,8 @@ test("customer pages use customer-only navigation; internal pages retain all fou
   ]) {
     const enhanced = withPwaShell(page,options);
     assert.ok(enhanced.includes('name="theme-color" content="#251a12"'));
-    assert.ok(enhanced.includes('href="/pwa-icon.svg"'));
+    assert.ok(enhanced.includes('href="/logo.jpg"'));
+    assert.equal(enhanced.includes("/pwa-icon"), false, "all app icon metadata must use the shop logo");
     assert.ok(enhanced.includes('navigator.serviceWorker.register("/sw.js"'));
     assert.ok(enhanced.includes('id="pwa-install-button"'));
     assert.ok(enhanced.includes('id="native-update-banner"'));
@@ -194,15 +195,20 @@ test("the customer manifest exposes only card and registration, while the intern
   assert.equal(internalManifest.scope,"/");
   assert.deepEqual(internalManifest.shortcuts.map(x=>x.url), ["/internal/register","/staff","/manager"]);
 
-  for (const manifest of [customerManifest,internalManifest]) {
-    assert.ok(manifest.icons.some(x=>x.src==="/pwa-icon-192.svg" && x.sizes==="192x192"));
-    assert.ok(manifest.icons.some(x=>x.src==="/pwa-icon.svg" && x.sizes==="512x512"));
+  for (const manifest of [customerManifest, internalManifest]) {
+    assert.deepEqual(manifest.icons, [{ src: "/logo.jpg", type: "image/jpeg", purpose: "any" }]);
+    assert.equal(JSON.stringify(manifest).includes("/pwa-icon"), false);
+    for (const shortcut of manifest.shortcuts) {
+      assert.ok(shortcut.icons.some(icon => icon.src === "/logo.jpg" && icon.type === "image/jpeg"));
+    }
   }
 });
 
 test("service worker precaches both manifests and only caches approved static assets", () => {
   const worker = readFileSync(new URL("../static/sw.js",import.meta.url),"utf8");
-  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v5";'));
+  assert.ok(worker.includes('const CACHE_NAME = "nafaes-pwa-shell-v6";'));
+  assert.ok(worker.includes('"/logo.jpg"'));
+  assert.equal(worker.includes("/pwa-icon"), false);
   assert.ok(worker.includes('event.data.type === "SKIP_WAITING"'));
   assert.ok(worker.includes('"/customer-manifest.webmanifest"'));
   assert.ok(worker.includes('"/manifest.webmanifest"'));

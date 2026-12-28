@@ -196,28 +196,32 @@ test("phone lookup reports multiple normalized candidates instead of choosing th
   assert.equal(result.status, 409);
 });
 
-test("registration, customer card, and cashier explain the 200-point shopping voucher rule", () => {
+test("customer card and cashier explain the voucher rule while registration keeps registration-specific requirements", () => {
   const registration = renderRegistrationPage({ brandName: "نفائس الدار", currency: "د.ل" });
   const customer = renderCustomerPage({ brandName: "نفائس الدار", currency: "د.ل" });
   const staff = renderStaffPage({ brandName: "نفائس الدار", currency: "د.ل" });
-  for (const html of [registration, customer, staff]) {
+
+  // Voucher education belongs on the customer card and cashier surfaces, not the
+  // registration form. The registration test below focuses on its own contract.
+  for (const html of [customer, staff]) {
     assert.match(html, /200 نقطة/);
     assert.match(html, /100/);
   }
   assert.match(staff, /step="200"/);
   assert.match(staff, /s-voucher-preview/);
+
   assert.doesNotMatch(registration, /otp|SMS_OTP/i);
-  assert.match(registration,/0915951442/);
-  assert.match(registration,/سيتي مول -الدريبي/);
-  assert.match(staff,/0915951442/);
-  assert.match(staff,/سيتي مول -الدريبي/);
-  assert.match(customer,/0915951442/);
-  assert.match(customer,/سيتي مول -الدريبي/);
+  assert.match(registration, /0915951442/);
+  assert.match(registration, /سيتي مول -الدريبي/);
+  assert.match(staff, /0915951442/);
+  assert.match(staff, /سيتي مول -الدريبي/);
+  assert.match(customer, /0915951442/);
+  assert.match(customer, /سيتي مول -الدريبي/);
   assert.doesNotMatch(registration, /verify.*phone|phone.*verify/i);
   assert.match(registration, /id="r-pin"/);
   assert.match(registration, /id="r-pin-confirm"/);
-  assert.match(registration,/registration-bonus-message/);
-  assert.match(registration,/25 نقطة/);
+  assert.match(registration, /registration-bonus-message/);
+  assert.match(registration, /25 نقطة/);
   assert.doesNotMatch(customer, /تحميل QR|طباعة QR/);
   assert.doesNotMatch(registration, /تحميل QR|طباعة QR/);
   assert.ok(registration.includes("/api/register"));

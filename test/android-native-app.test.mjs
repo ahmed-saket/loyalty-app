@@ -7,28 +7,61 @@ const activity = readFileSync(new URL("../android/app/src/main/java/com/nafaesal
 const gradle = readFileSync(new URL("../android/app/build.gradle", import.meta.url), "utf8");
 const releaseWorkflow = readFileSync(new URL("../.github/workflows/release-android.yml", import.meta.url), "utf8");
 const legacyIconPath = new URL("../android/app/src/main/res/mipmap-anydpi/ic_launcher.xml", import.meta.url);
+const roundLegacyIconPath = new URL("../android/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml", import.meta.url);
 const adaptiveIconPath = new URL("../android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", import.meta.url);
+const roundAdaptiveIconPath = new URL("../android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml", import.meta.url);
 const foregroundPath = new URL("../android/app/src/main/res/drawable/ic_launcher_foreground.xml", import.meta.url);
+const oldVectorPath = new URL("../android/app/src/main/res/drawable/ic_launcher.xml", import.meta.url);
+const logoAssetPath = new URL("../android/app/src/main/res/mipmap-nodpi/ic_launcher_logo.jpg", import.meta.url);
+const officialLogoPath = new URL("../static/logo.jpg", import.meta.url);
 const colorsPath = new URL("../android/app/src/main/res/values/colors.xml", import.meta.url);
 
-test("Android launcher uses a full-size legacy icon and a branded adaptive icon", () => {
+test("Android launcher uses the exact official shop logo for legacy, round and adaptive icons", () => {
   assert.ok(manifest.includes('android:icon="@mipmap/ic_launcher"'));
-  assert.ok(manifest.includes('android:roundIcon="@mipmap/ic_launcher"'));
-  for (const path of [legacyIconPath, adaptiveIconPath, foregroundPath, colorsPath]) {
+  assert.ok(manifest.includes('android:roundIcon="@mipmap/ic_launcher_round"'));
+  for (const path of [
+    legacyIconPath,
+    roundLegacyIconPath,
+    adaptiveIconPath,
+    roundAdaptiveIconPath,
+    foregroundPath,
+    logoAssetPath
+  ]) {
     assert.equal(existsSync(path), true);
   }
+  assert.equal(existsSync(oldVectorPath), false);
+
+  const officialLogo = readFileSync(officialLogoPath);
+  const launcherLogo = readFileSync(logoAssetPath);
+  assert.deepEqual(launcherLogo, officialLogo, "Android icon source must be byte-identical to static/logo.jpg");
+
   const legacy = readFileSync(legacyIconPath, "utf8");
-  const adaptive = readFileSync(adaptiveIconPath, "utf8");
+  const roundLegacy = readFileSync(roundLegacyIconPath, "utf8");
+  assert.ok(legacy.includes("<bitmap"));
+  assert.ok(legacy.includes('@mipmap/ic_launcher_logo'));
+  assert.ok(roundLegacy.includes("<layer-list"));
+  assert.ok(roundLegacy.includes("@color/ic_launcher_background"));
+  assert.ok(roundLegacy.includes('@mipmap/ic_launcher_logo'));
+  for (const edge of ["left", "top", "right", "bottom"]) {
+    assert.ok(roundLegacy.includes(`android:${edge}="10dp"`));
+  }
+
+  for (const path of [adaptiveIconPath, roundAdaptiveIconPath]) {
+    const adaptive = readFileSync(path, "utf8");
+    assert.ok(adaptive.includes("<adaptive-icon"));
+    assert.ok(adaptive.includes("@color/ic_launcher_background"));
+    assert.ok(adaptive.includes("@drawable/ic_launcher_foreground"));
+    assert.equal(adaptive.includes("<monochrome"), false);
+  }
+
   const foreground = readFileSync(foregroundPath, "utf8");
   const colors = readFileSync(colorsPath, "utf8");
-  assert.ok(legacy.includes("#251A12"));
-  assert.ok(legacy.includes("#C7A56A"));
-  assert.ok(adaptive.includes("<adaptive-icon"));
-  assert.ok(adaptive.includes("@color/ic_launcher_background"));
-  assert.ok(adaptive.includes("@drawable/ic_launcher_foreground"));
-  assert.ok(foreground.includes("#C7A56A"));
-  assert.ok(foreground.includes("pathData"));
-  assert.ok(colors.includes("#251A12"));
+  assert.ok(foreground.includes("<inset"));
+  assert.ok(foreground.includes('@mipmap/ic_launcher_logo'));
+  for (const edge of ["Left", "Top", "Right", "Bottom"]) {
+    assert.ok(foreground.includes(`android:inset${edge}="10dp"`));
+  }
+  assert.ok(colors.includes("#1B1B1D"));
 });
 
 test("native manager downloads stream CSV, XLSX and PDF in bounded chunks without a print bridge", () => {

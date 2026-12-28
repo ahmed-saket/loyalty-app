@@ -16,11 +16,20 @@
 | Manager reporting | PASS | Fixed `purchase_refunds` vs `eligible_purchase_refunds` chart/test mismatch; normalized all reporting endpoints against `undefined`/`NaN`; updated XLSX numeric/money header classification; verified overview/analytics/CSV/XLSX/PDF consistency and `REPORT_EXPORT` audit rows against PostgreSQL 16. |
 | Financial & database integrity | PASS | All PostgreSQL 16 integration tests, locking/idempotency tests, migration tests, and `schema.sql` verification pass. |
 | API & APK/PWA compatibility | PASS | All API integration, UI module, PWA shell/manifest/service worker, QR, and Android native app tests pass. |
-| Cloudflare scheduled trigger (repo) | PASS | `wrangler.jsonc` contains no `triggers`/`crons` block and the codebase contains no `scheduled()` handler. |
-| Cloudflare scheduled trigger (live Worker) | BLOCKED | No Cloudflare API credentials configured in this environment. Operator must verify/remove any leftover remote cron trigger via Cloudflare dashboard or `wrangler`. |
+| Cloudflare scheduled trigger (repo) | PASS | `wrangler.jsonc` explicitly sets `triggers.crons: []`; no `scheduled()` handler exists. |
+| Cloudflare scheduled trigger (live Worker) | BLOCKED | Live Worker still has `*/5 * * * *`; API write was denied because this connection lacks Workers Scripts Write/Admin/Editor scope. Remove after reconnecting with that scope. |
 | Obsolete VAPID secrets (repo & GitHub Actions) | PASS | Zero references to `VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` in repo source, `wrangler.jsonc`, `.github/workflows/`, or GitHub repository secrets/vars. |
-| Obsolete VAPID secrets (live Worker) | BLOCKED | No Cloudflare API credentials configured in this environment. Operator commands are listed below. |
-| Neon production schema inspection | BLOCKED | No Neon production credentials configured in this environment; all schema/migration checks ran against an isolated local PostgreSQL 16 instance. |
+| Obsolete VAPID secrets (live Worker) | BLOCKED | `VAPID_PRIVATE_KEY` and `VAPID_PUBLIC_KEY` remain attached; deletion API requires Workers Scripts Write/Admin/Editor scope. |
+| Neon production schema inspection | PASS | Read-only dependency checks completed on production; migration `006_decommission_legacy_notifications.sql` was tested on a temporary Neon branch, applied to production, and all eight relations verified absent. Backup branch retained. |
+
+## Legacy Notification Decommission (2026-12-28)
+
+- Created Neon backup branch `backup/pre-notification-decommission-2026-12-28` before schema removal. The branch contains all eight legacy relations and the one existing `notification_settings` row; seven other legacy tables were empty. The backup branch is not protected because branch protection is unavailable on the current Neon plan. Keep it until the post-release verification and retention decision.
+- Added `migrations/006_decommission_legacy_notifications.sql`; it drops `notification_delivery_attempts`, `notification_outbox`, `push_subscriptions`, `customer_visits`, `customer_notification_events`, `notification_settings`, `notification_campaigns`, and `customer_devices` without `CASCADE`.
+- Verified no application-code references, view/function/RLS-policy/trigger/publication dependencies, and no inbound foreign keys from active tables. The legacy tables reference core customers/transactions only; their foreign-key relationships are internal to the drop set or outward to core tables.
+- Applied the migration to Neon `production`; `to_regclass` returned `NULL` for all eight legacy relations. Canonical `schema.sql` did not contain these relations before or after the change.
+- Set `triggers.crons: []` in `wrangler.jsonc`. The deployed Worker still reports a `*/5 * * * *` trigger. Cloudflare API removal was denied for missing Workers Scripts Write/Admin/Editor scope; it remains an operator action.
+- Live Worker still has the two unused VAPID secret names. This connection lacks the same Worker Scripts Write/Admin/Editor scope, so those secrets remain until removed after reconnection.
 
 ## Separate Secret Audit Finding (Non-Notification)
 
@@ -30,15 +39,10 @@
 
 ## Remaining Operator Actions (Require Cloudflare / Neon Credentials)
 
-1. Confirm no orphaned cron trigger exists on the deployed `nafaes-aldaar` Worker (if present, redeploy from authoritative `wrangler.jsonc` which defines no `triggers`).
-2. Inspect deployed secret names on `nafaes-aldaar` and delete obsolete VAPID secrets if still attached:
-   ```bash
-   npx wrangler secret list --name nafaes-aldaar
-   npx wrangler secret delete VAPID_PRIVATE_KEY --name nafaes-aldaar
-   npx wrangler secret delete VAPID_PUBLIC_KEY --name nafaes-aldaar
-   ```
-   Deleting a secret creates a new Worker version; validate login, customer session, cashier flows, and manager dashboard afterward.
-3. Run read-only reconciliation against production Neon after deployment approval:
+1. Reconnect Cloudflare with Workers Scripts Write/Admin/Editor permission and remove the deployed `*/5 * * * *` schedule from `nafaes-aldaar` (the repository config now declares `triggers.crons: []`). Verify the live schedule list is empty.
+2. Remove the unused deployed `VAPID_PRIVATE_KEY` and `VAPID_PUBLIC_KEY` secrets. Each deletion creates a Worker version; validate login, customer session, cashier flows, manager dashboard, and APK/PWA entry points afterward.
+3. Keep the Neon backup branch until post-release checks and restore planning are complete. Do not drop it as part of this change.
+4. Run read-only reconciliation against production Neon after deployment:
    ```bash
    DATABASE_URL="<neon-url>" npm run reconcile
    ```

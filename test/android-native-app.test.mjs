@@ -35,10 +35,15 @@ test("Android launcher uses the exact official shop logo for legacy, round and a
   const launcherLogo = readFileSync(logoAssetPath);
   assert.deepEqual(launcherLogo, officialLogo, "Android icon source must be byte-identical to static/logo.jpg");
 
-  for (const path of [legacyIconPath, roundLegacyIconPath]) {
-    const legacy = readFileSync(path, "utf8");
-    assert.ok(legacy.includes("<bitmap"));
-    assert.ok(legacy.includes('@mipmap/ic_launcher_logo'));
+  const legacy = readFileSync(legacyIconPath, "utf8");
+  const roundLegacy = readFileSync(roundLegacyIconPath, "utf8");
+  assert.ok(legacy.includes("<bitmap"));
+  assert.ok(legacy.includes('@mipmap/ic_launcher_logo'));
+  assert.ok(roundLegacy.includes("<layer-list"));
+  assert.ok(roundLegacy.includes("@color/ic_launcher_background"));
+  assert.ok(roundLegacy.includes('@mipmap/ic_launcher_logo'));
+  for (const edge of ["left", "top", "right", "bottom"]) {
+    assert.ok(roundLegacy.includes(`android:${edge}="10dp"`));
   }
 
   for (const path of [adaptiveIconPath, roundAdaptiveIconPath]) {
@@ -51,11 +56,14 @@ test("Android launcher uses the exact official shop logo for legacy, round and a
 
   const foreground = readFileSync(foregroundPath, "utf8");
   const colors = readFileSync(colorsPath, "utf8");
-  assert.ok(foreground.includes("<bitmap"));
+  assert.ok(foreground.includes("<inset"));
   assert.ok(foreground.includes('@mipmap/ic_launcher_logo'));
-  assert.ok(foreground.includes('android:gravity="fill"'));
+  for (const edge of ["Left", "Top", "Right", "Bottom"]) {
+    assert.ok(foreground.includes(`android:inset${edge}="10dp"`));
+  }
   assert.ok(colors.includes("#1B1B1D"));
 });
+
 test("native manager downloads stream CSV, XLSX and PDF in bounded chunks without a print bridge", () => {
   assert.ok(activity.includes("class NativeDownloadBridge"));
   assert.ok(activity.includes("public boolean ensureReportStoragePermission()"));

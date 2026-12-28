@@ -55,7 +55,25 @@ test("domain layer has zero external, infrastructure, application, or presentati
 
 test("application layer depends only on domain and application modules (no SQL, Neon, HTTP, or Cloudflare)", () => {
   const files = walkJs(join(srcRoot, "application"));
-  assert.ok(files.length >= 13);
+  assert.ok(
+    files.some((file) => file.endsWith("/ports/unit-of-work.js")),
+    "application layer must retain its active unit-of-work port"
+  );
+  for (const useCase of [
+    "register-customer",
+    "login-customer",
+    "earn-points",
+    "redeem-points",
+    "refund-transaction",
+    "create-sale-invoice",
+    "manage-voucher",
+    "generate-manager-report",
+  ]) {
+    assert.ok(
+      files.some((file) => file.endsWith(`/use-cases/${useCase}.js`)),
+      `application layer is missing use case: ${useCase}`
+    );
+  }
   for (const file of files) {
     const code = readFileSync(file, "utf8");
     for (const specifier of importsOf(file)) {

@@ -16,7 +16,7 @@ flowchart LR
 
   subgraph Application["Application Layer"]
     UseCases["src/application/use-cases/*"]
-    Ports["src/application/ports/*"]
+    Ports["src/application/ports/unit-of-work.js"]
   end
 
   subgraph Domain["Domain Layer (pure JS)"]
@@ -65,7 +65,7 @@ Dependency direction is strictly enforced by automated tests in `test/clean-arch
 | Domain | `src/domain/entities/transaction.js` | Operation idempotency matching, reversal eligibility, earn/redeem/refund state transitions. |
 | Domain | `src/domain/entities/invoice.js` | Sale invoice validation, idempotency matching, eligible points math, invoice numbering. |
 | Domain | `src/domain/entities/voucher.js` | Voucher status constants, UUID check, manager correction reason validation. |
-| Application | `src/application/ports/*` | Contract definitions for `unit-of-work`, `customer-repository`, `transaction-repository`, `invoice-repository`, and `voucher-repository`. |
+| Application | `src/application/ports/unit-of-work.js` | Structural contract for atomic transactional execution, consumed by application use cases. |
 | Application | `src/application/use-cases/*` | `register-customer`, `login-customer`, `earn-points`, `redeem-points`, `refund-transaction`, `create-sale-invoice`, `manage-voucher`, `generate-manager-report`. |
 | Infrastructure | `src/infrastructure/persistence/neon/*` | PostgreSQL/Neon adapters for customers, transactions, invoices, vouchers, and `postgres-unit-of-work.js` (enforcing `BEGIN`, `lock_timeout='5s'`, `statement_timeout='15s'`, `COMMIT`, and `ROLLBACK`). |
 | Infrastructure | `src/infrastructure/security/*` | Web Crypto adapter (PBKDF2-SHA256 100k iterations, SHA-256, constant-time compare, UUID/token/voucher-code generation) and session/rate-limit adapter. |

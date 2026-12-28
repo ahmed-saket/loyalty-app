@@ -30,8 +30,7 @@ export function renderRegistrationPage({ brandName, currency }) {
       <div id="reg-form-view">
         <h2 style="margin:0 0 4px;font-size:17px">تسجيل ذاتي في برنامج الولاء</h2>
         <div class="muted">أنشئ بطاقتك واحصل على رمز QR الخاص بك فوراً.</div>
-        <div class="muted" style="margin-top:8px">مكافأة البرنامج: كل 5 ${safeCurrency} من الشراء المؤهل تمنح نقطة واحدة. كل 200 نقطة = قسيمة مشتريات بقيمة 100 ${safeCurrency}، ويمكن استبدالها لدى الكاشير.</div>
-
+      
         <label>الاسم الكامل *</label>
         <input id="r-name" type="text" placeholder="الاسم الثلاثي أو الكامل" required />
 
@@ -42,10 +41,10 @@ export function renderRegistrationPage({ brandName, currency }) {
         <input id="r-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required />
         <label>تأكيد رمز PIN *</label>
         <input id="r-pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required />
-        <label>البريد الإلكتروني (اختياري)</label>
+        <label>البريد الإلكتروني </label>
         <input id="r-email" type="email" placeholder="name@example.com" />
 
-        <label>تاريخ الميلاد (اختياري)</label>
+        <label>تاريخ الميلاد </label>
         <input id="r-dob" type="date" />
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-weight:500;margin-top:12px">
@@ -71,7 +70,7 @@ export function renderRegistrationPage({ brandName, currency }) {
           <div style="font-weight:700;margin-bottom:8px">رمز QR الشخصي للعضوية</div>
           <div id="s-qr-wrap" class="qr-canvas-wrap"></div>
           <div class="muted" style="margin-top:10px;line-height:1.6">
-            اعرض رمز QR للكاشير عند الشراء. يتم حفظ البطاقة في حسابك المحمي برمز PIN.
+            اعرض رمز QR للكاشير عند الشراء. يتم حفظ البطاقة في حسابك  .
           </div>
         </div>
       </div>

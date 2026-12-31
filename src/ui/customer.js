@@ -13,7 +13,7 @@ export function renderCustomerPage({ brandName, currency }) {
   <link rel="icon" type="image/jpeg" href="/logo.jpg" />
   <title>${safeBrand} — بطاقة الولاء</title>
 
-  <style>\${sharedStyles()}
+  <style>${sharedStyles()}
     .customer-tiktok {
       position: relative;
       isolation: isolate;

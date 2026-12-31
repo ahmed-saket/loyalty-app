@@ -52,9 +52,9 @@ test("customer login normalizes Arabic, Persian, and full-width digits before PI
 
 test("customer TikTok CTA remains in the shared page shell for login and card views", () => {
   const html = customer({ brandName: "نفائس الدار", currency: "د.ل" });
-  const ctaIndex = html.indexOf('<a class="customer-tiktok"');
+  const ctaIndex = html.indexOf('class="customer-tiktok"');
   assert.ok(ctaIndex >= 0, "TikTok CTA is rendered");
-  assert.ok(html.indexOf("</div>\n\n      <a class=\"customer-tiktok\"") >= 0,
+  assert.ok(html.indexOf("</div>\n\n      <a\n        class=\"customer-tiktok\"") >= 0,
     "TikTok CTA follows the brand header");
   assert.ok(ctaIndex < html.indexOf('<div id="customer-pin-enrollment"'),
     "TikTok CTA is outside the PIN enrollment section");

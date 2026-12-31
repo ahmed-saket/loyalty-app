@@ -12,7 +12,102 @@ export function renderCustomerPage({ brandName, currency }) {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" type="image/jpeg" href="/logo.jpg" />
   <title>${safeBrand} — بطاقة الولاء</title>
-  <style>${sharedStyles()}</style>
+
+  <style>${sharedStyles()}
+    .customer-tiktok {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      width: 100%;
+      min-width: 0;
+      min-height: 78px;
+      margin: -7px 0 20px;
+      padding: 13px 15px;
+      overflow: hidden;
+      border: 1px solid rgba(216, 184, 117, .52);
+      border-radius: 17px;
+      background: linear-gradient(110deg, #171717 0%, #252525 70%, #171717 100%);
+      color: #fff;
+      text-decoration: none;
+      box-shadow: 0 9px 22px rgba(37, 26, 18, .13);
+      animation: customer-tiktok-glow 5s ease-in-out infinite;
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .customer-tiktok::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(105deg, transparent 35%, rgba(37, 244, 238, .09) 48%, rgba(254, 44, 85, .09) 55%, transparent 70%);
+    }
+    .customer-tiktok > * { position: relative; z-index: 1; }
+    .customer-tiktok:hover {
+      transform: translateY(-2px);
+      border-color: rgba(37, 244, 238, .62);
+      box-shadow: 0 14px 28px rgba(37, 26, 18, .2);
+      animation-play-state: paused;
+    }
+    .customer-tiktok:active { transform: translateY(0); }
+    .customer-tiktok-icon {
+      display: grid;
+      place-items: center;
+      flex: 0 0 46px;
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: #080808;
+      box-shadow: 3px 0 0 rgba(37, 244, 238, .82), -3px 0 0 rgba(254, 44, 85, .82);
+    }
+    .customer-tiktok-icon svg {
+      display: block;
+      width: 26px;
+      height: 26px;
+      fill: #fff;
+      filter: drop-shadow(1.5px 0 0 #25f4ee) drop-shadow(-1.5px 0 0 #fe2c55);
+    }
+    .customer-tiktok-copy {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      line-height: 1.4;
+    }
+    .customer-tiktok-copy strong { color: #fff; font-size: 14px; font-weight: 800; }
+    .customer-tiktok-copy span { color: rgba(255,255,255,.76); font-size: 12px; direction: ltr; text-align: right; }
+    .customer-tiktok-action {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 10px;
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 999px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 750;
+      white-space: nowrap;
+      background: rgba(255,255,255,.08);
+    }
+    .customer-tiktok-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    @keyframes customer-tiktok-glow {
+      0%, 100% { box-shadow: 0 9px 22px rgba(37, 26, 18, .13); }
+      50% { box-shadow: 0 11px 26px rgba(37, 244, 238, .12), 0 0 0 3px rgba(254, 44, 85, .045); }
+    }
+    @media (max-width: 420px) {
+      .customer-tiktok { gap: 10px; min-height: 72px; padding: 12px; }
+      .customer-tiktok-icon { flex-basis: 42px; width: 42px; height: 42px; }
+      .customer-tiktok-copy strong { font-size: 13px; }
+      .customer-tiktok-action { gap: 4px; padding: 7px 8px; font-size: 10px; }
+      .customer-tiktok-action svg { width: 13px; height: 13px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .customer-tiktok { animation: none; transition: none; }
+    }
+  </style>
 </head>
 <body class="customer-page" data-brand="${safeBrand}" data-currency="${safeCurrency}">
   <div class="wrap">
@@ -26,6 +121,29 @@ export function renderCustomerPage({ brandName, currency }) {
           </div>
         </div>
       </div>
+
+      <a
+        class="customer-tiktok"
+        href="https://www.tiktok.com/@florya2022"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="تابعونا على تيك توك @florya2022"
+        title="تابعونا على تيك توك @florya2022"
+      >
+        <span class="customer-tiktok-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false">
+            <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.4v13.67a2.9 2.9 0 0 1-2.9 2.9 2.9 2.9 0 0 1-2.9-2.9 2.9 2.9 0 0 1 2.9-2.9c.18 0 .36.02.53.05V9.35a6.34 6.34 0 0 0-.53-.03 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.71a8.2 8.2 0 0 0 4.8 1.54V6.84a4.85 4.85 0 0 1-1.07-.15z" />
+          </svg>
+        </span>
+        <span class="customer-tiktok-copy">
+          <strong>تابعونا على تيك توك</strong>
+          <span dir="ltr">@florya2022</span>
+        </span>
+        <span class="customer-tiktok-action">
+          افتح الحساب
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6" /></svg>
+        </span>
+      </a>
 
       <div id="customer-pin-enrollment" class="hidden" style="margin-top:14px;padding:12px;border:1px solid #e8dfd1;border-radius:12px">
         <strong>تفعيل PIN للحساب القديم</strong>

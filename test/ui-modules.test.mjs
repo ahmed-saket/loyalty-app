@@ -48,3 +48,23 @@ test("customer login normalizes Arabic, Persian, and full-width digits before PI
   assert.equal(html.split("!/^[0-9]{6}$/.test(pin)").length - 1, 2,
     "both login and PIN enrollment must emit a real six-digit check");
 });
+
+
+test("customer TikTok CTA remains in the shared page shell for login and card views", () => {
+  const html = customer({ brandName: "نفائس الدار", currency: "د.ل" });
+  const ctaIndex = html.indexOf('class="customer-tiktok"');
+  assert.ok(ctaIndex >= 0, "TikTok CTA is rendered");
+  assert.ok(html.indexOf("</div>\n\n      <a\n        class=\"customer-tiktok\"") >= 0,
+    "TikTok CTA follows the brand header");
+  assert.ok(ctaIndex < html.indexOf('<div id="customer-pin-enrollment"'),
+    "TikTok CTA is outside the PIN enrollment section");
+  assert.ok(ctaIndex < html.indexOf('<div id="auth-section">'),
+    "TikTok CTA is outside the login section");
+  assert.ok(ctaIndex < html.indexOf('<div id="card-section" class="hidden">'),
+    "TikTok CTA is outside the loyalty-card section");
+  assert.match(html, /href="https:\/\/www\.tiktok\.com\/@florya2022"/);
+  assert.match(html, /target="_blank"\s+rel="noopener noreferrer"/);
+  assert.match(html, /تابعونا على تيك توك/);
+  assert.match(html, /@florya2022/);
+  assert.match(html, /<svg viewBox="0 0 24 24" focusable="false">/);
+});
